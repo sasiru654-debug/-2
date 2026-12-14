@@ -99,7 +99,20 @@ function Invoke-WorkflowStep2 {
         Copy-Item -LiteralPath $parentScene -Destination (Join-Path $devDateDir "scene.txt") -Force
     }
 
-    $allDirs = Get-ChildItem -LiteralPath $ImportDateFolder -Directory -Recurse
+    $parentInfo = Join-Path $ImportDateFolder "写真情報.txt"
+    if (Test-Path -LiteralPath $parentInfo) {
+        Copy-Item -LiteralPath $parentInfo -Destination (Join-Path $devDateDir "写真情報.txt") -Force
+    }
+
+    $rootFiles = @(Get-ChildItem -LiteralPath $ImportDateFolder -File -ErrorAction SilentlyContinue)
+    foreach ($rf in $rootFiles) {
+        if ($rawExts -contains $rf.Extension.ToUpper()) {
+            Move-Item -LiteralPath $rf.FullName -Destination (Join-Path $rawDateDir $rf.Name) -Force
+            $movedRaw++
+        }
+    }
+
+    $allDirs = @(Get-ChildItem -LiteralPath $ImportDateFolder -Directory -Recurse -ErrorAction SilentlyContinue)
     foreach ($dir in $allDirs) {
         $relPath = $dir.FullName.Substring($ImportDateFolder.Length).TrimStart("\")
         $targetRawSub = Join-Path $rawDateDir $relPath
@@ -118,7 +131,7 @@ function Invoke-WorkflowStep2 {
             Copy-Item -LiteralPath $infoSrc -Destination (Join-Path $targetDevSub "写真情報.txt") -Force
         }
 
-        $files = Get-ChildItem -LiteralPath $dir.FullName -File
+        $files = @(Get-ChildItem -LiteralPath $dir.FullName -File -ErrorAction SilentlyContinue)
         foreach ($f in $files) {
             if ($rawExts -contains $f.Extension.ToUpper()) {
                 Move-Item -LiteralPath $f.FullName -Destination (Join-Path $targetRawSub $f.Name) -Force

@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 # ==============================================================================
-# PhotoInfoHelper.ps1 - PhotoInfo read/write and legacy migration (100% ASCII)
+# PhotoInfoHelper.ps1 - PhotoInfo read/write and legacy migration (UTF-8 BOM / CRLF)
 # ==============================================================================
 Set-StrictMode -Version Latest
 
@@ -66,19 +66,44 @@ function ConvertTo-SafeCleanModelName {
     return $n
 }
 
+function Resolve-PhotoInfoDateFromFolderName {
+    param([string]$FolderName)
+    if ([string]::IsNullOrWhiteSpace($FolderName)) { return "" }
+    $leaf = $FolderName.Trim()
+    $m = [regex]::Match($leaf, '^(\d{4})[-_/.年](\d{1,2})[-_/.月](\d{1,2})(?!\d)')
+    if (-not $m.Success) {
+        $m = [regex]::Match($leaf, '^(\d{4})(\d{2})(\d{2})(?!\d)')
+    }
+    if ($m.Success) {
+        $yy = [int]$m.Groups[1].Value
+        $mo = [int]$m.Groups[2].Value
+        $dy = [int]$m.Groups[3].Value
+        if ($yy -ge 1990 -and $yy -le 2100 -and $mo -ge 1 -and $mo -le 12 -and $dy -ge 1 -and $dy -le 31) {
+            try {
+                $dt = New-Object System.DateTime($yy, $mo, $dy)
+                return $dt.ToString("yyyy_MM_dd")
+            } catch {}
+        }
+    }
+    return ""
+}
+
 function New-EmptyPhotoInfo {
     param([string]$FolderPath = "")
     $dateStr = ""
     if (-not [string]::IsNullOrWhiteSpace($FolderPath)) {
-        $curr = $FolderPath
-        for ($i = 0; $i -lt 5; $i++) {
+        $curr = $FolderPath.TrimEnd('\', '/')
+        for ($i = 0; $i -lt 8; $i++) {
             if ([string]::IsNullOrWhiteSpace($curr)) { break }
             $leaf = Split-Path $curr -Leaf
-            if ($leaf.Length -ge 10) {
-                $dateStr = $leaf.Substring(0, 10).Replace('-', '_').Replace('.', '_')
+            $resolved = Resolve-PhotoInfoDateFromFolderName -FolderName $leaf
+            if (-not [string]::IsNullOrWhiteSpace($resolved)) {
+                $dateStr = $resolved
                 break
             }
-            $curr = Split-Path $curr -Parent
+            $parent = Split-Path $curr -Parent
+            if ([string]::IsNullOrWhiteSpace($parent) -or $parent -eq $curr) { break }
+            $curr = $parent
         }
     }
     $persons = New-Object System.Collections.Generic.List[hashtable]
@@ -89,7 +114,7 @@ function New-EmptyPhotoInfo {
         FolderName    = if ([string]::IsNullOrWhiteSpace($FolderPath)) { "" } else { Split-Path -Leaf $FolderPath }
         ShootDate     = $dateStr
         DateStr       = $dateStr
-        Category      = (Get-Tag @(0x30A4, 0x30D9, 0x30F3, 0x30C8))
+        Category      = ""
         EventName     = ""
         CostumeOrChar = ""
         Persons       = $persons
@@ -123,12 +148,14 @@ function Read-PhotoInfoTxt {
     }
 
     $rawText = try { [System.IO.File]::ReadAllText($txtPath, [System.Text.Encoding]::UTF8) } catch { "" }
+    if ($null -ne $rawText) { $rawText = $rawText.TrimStart([char]0xFEFF) }
     if ([string]::IsNullOrWhiteSpace($rawText)) {
         return $info
     }
 
     $lines = $rawText -split "`r?`n"
     $isBracketFormat = $rawText.Contains((Get-Tag @(0x3010)))
+    $seenLegacyTypoTag = $false
 
     if ($isBracketFormat) {
         $persons = New-Object System.Collections.Generic.List[hashtable]
@@ -142,49 +169,56 @@ function Read-PhotoInfoTxt {
         $seenEmptyXWithUrl = $false
         $seenMismatchedXUrl = $false
 
-        $tCat   = Get-Tag @(0x3010, 0x64EE, 0x5F71, 0x533A, 0x5206, 0x3011)
-        $tDate1 = Get-Tag @(0x3010, 0x64EE, 0x5F71, 0x65E5, 0x3011)
-        $tDate2 = Get-Tag @(0x3010, 0x65E5, 0x4ED8, 0x3011)
-        $tEv1   = Get-Tag @(0x3010, 0x30A4, 0x30D9, 0x30F3, 0x30C8, 0x540D, 0x3011)
-        $tEv2   = Get-Tag @(0x3010, 0x30A4, 0x30D9, 0x30F3, 0x30C8, 0x30FB, 0x5834, 0x6240, 0x3011)
-        $tSts   = Get-Tag @(0x3010, 0x30B9, 0x30BF, 0x30B8, 0x30AA, 0x540D, 0x3011)
-        $tAse   = Get-Tag @(0x3010, 0x4F75, 0x305B, 0x540D, 0x3011)
-        $tPlc   = Get-Tag @(0x3010, 0x5834, 0x6245, 0x3011)
-        $tSai   = Get-Tag @(0x3010, 0x50AC, 0x4E8B, 0x30FB, 0x5834, 0x6245, 0x540D, 0x3011)
-        $tMega1 = Get-Tag @(0x3010, 0x004D, 0x0045, 0x0047, 0x30A2, 0x30EA, 0x30F3, 0x30AF, 0x3011)
-        $tMega2 = Get-Tag @(0x3010, 0x004D, 0x0045, 0x0047, 0x0041, 0x5171, 0x6709, 0x0055, 0x0052, 0x004C, 0x3011)
-        $tMega3 = Get-Tag @(0x3010, 0x004D, 0x0045, 0x0047, 0x0041, 0x30EA, 0x30F3, 0x30AF, 0x3011)
-        $tGiga1 = Get-Tag @(0x3010, 0x30AE, 0x30AC, 0x30D5, 0x30A1, 0x30A4, 0xEB, 0x4FBF, 0x30EA, 0x30F3, 0x30AF, 0x3011)
-        $tGiga2 = Get-Tag @(0x3010, 0x30AE, 0x30AC, 0x30D5, 0x30A1, 0x30A4, 0xEB, 0x0055, 0x0052, 0x004C, 0x3011)
-        $tGiga3 = Get-Tag @(0x3010, 0x30AE, 0x30AC, 0x30D5, 0x30A1, 0x30A4, 0x30EB, 0x4FBF, 0x30EA, 0x30F3, 0x30AF, 0x3011)
-        $tGiga4 = Get-Tag @(0x3010, 0x30AE, 0x30AC, 0x30D5, 0x30A1, 0x30A4, 0x30EB, 0x4FBF, 0x0055, 0x0052, 0x004C, 0x3011)
-        $tUrl   = Get-Tag @(0x3010, 0x5171, 0x6709, 0x0055, 0x0052, 0x004C, 0x3011)
-        $tDlPw1 = Get-Tag @(0x3010, 0x0044, 0x004C, 0x30D1, 0x30B9, 0x30EF, 0x30FC, 0x30C9, 0x3011)
-        $tDlPw2 = Get-Tag @(0x3010, 0x30D1, 0x30B9, 0x30EF, 0x30FC, 0x30C9, 0x3011)
-        $tExp1  = Get-Tag @(0x3010, 0x4FDD, 0x6301, 0x671F, 0x9650, 0x3011)
-        $tExp2  = Get-Tag @(0x3010, 0x4FDD, 0x6301, 0x671F, 0x9593, 0x3011)
-        $tSent1 = Get-Tag @(0x3010, 0x30C7, 0x30FC, 0x30BF, 0x9001, 0x4ED8, 0x72B6, 0x6CC1, 0x3011)
-        $tSent2 = Get-Tag @(0x3010, 0x9001, 0x4ED8, 0x72B6, 0x6CC1, 0x3011)
-        $tUpd   = Get-Tag @(0x3010, 0x6700, 0x7D42, 0x66F4, 0x65B0, 0x65E5, 0x6642, 0x3011)
-        $tCos1  = Get-Tag @(0x3010, 0x8863, 0x88C5, 0x30FB, 0x30AD, 0x30E3, 0x30E9, 0x3011)
-        $tCos2  = Get-Tag @(0x3010, 0x8863, 0x88C5, 0x540D, 0x004F, 0x0052, 0x30AD, 0x30E3, 0x30E9, 0x540D, 0x3011)
-        $tCos3  = Get-Tag @(0x3010, 0x8863, 0x88C5, 0x3011)
-        $tCos4  = Get-Tag @(0x3010, 0x30AD, 0x30E3, 0x30E9, 0x540D, 0x3011)
-        $tNam1  = Get-Tag @(0x3010, 0x540D, 0x524D, 0x3011)
-        $tNam2  = Get-Tag @(0x3010, 0x30E2, 0x30C7, 0x30EB, 0x540D, 0x3011)
-        $tX1    = Get-Tag @(0x3010, 0x0058, 0x3011)
-        $tX2    = Get-Tag @(0x3010, 0x0058, 0x30A2, 0x30AB, 0x30A6, 0x30F3, 0x30C8, 0x3011)
-        $tX3    = Get-Tag @(0x3010, 0x30A2, 0x30AB, 0x30A6, 0x30F3, 0x30C8, 0x3011)
-        $tX4    = Get-Tag @(0x3010, 0x30A2, 0x30AB, 0x30A6, 0x30F3, 0x30C8, 0x540D, 0x3011)
-        $tX5    = Get-Tag @(0x3010, 0x0054, 0x0077, 0x0069, 0x0074, 0x0074, 0x0065, 0x0072, 0x3011)
-        $tXUrl  = Get-Tag @(0x3010, 0x0058, 0x005F, 0x0055, 0x0052, 0x004C, 0x3011)
-        $tMemo  = Get-Tag @(0x3010, 0x30E1, 0x30ED, 0x3011)
-        $tCom   = Get-Tag @(0x3010, 0x30B3, 0x30E1, 0x30F3, 0x30C8, 0x3011)
-        $tRem   = Get-Tag @(0x3010, 0x5099, 0x8003, 0x3011)
-        $bClose = [string][char]0x3011
+        $tCatReal  = "【撮影区分】"
+        $tCatTypo  = Get-Tag @(0x3010, 0x64EE, 0x5F71, 0x533A, 0x5206, 0x3011)
+        $tDateReal = "【撮影日】"
+        $tDateTypo = Get-Tag @(0x3010, 0x64EE, 0x5F71, 0x65E5, 0x3011)
+        $tDate2    = "【日付】"
+        $tEv1      = "【イベント名】"
+        $tEv2      = "【イベント・場所】"
+        $tSaiReal  = "【催事・場所名】"
+        $tSaiShort = "【催事名】"
+        $tSts      = "【スタジオ名】"
+        $tAse      = "【併せ名】"
+        $tPlcReal  = "【場所】"
+        $tPlcTypo  = Get-Tag @(0x3010, 0x5834, 0x6245, 0x3011)
+        $tSaiTypo  = Get-Tag @(0x3010, 0x50AC, 0x4E8B, 0x30FB, 0x5834, 0x6245, 0x540D, 0x3011)
+        $tMegaTypo = Get-Tag @(0x3010, 0x004D, 0x0045, 0x0047, 0x30A2, 0x30EA, 0x30F3, 0x30AF, 0x3011)
+        $tMega2    = "【MEGA共有URL】"
+        $tMega3    = "【MEGAリンク】"
+        $tGigaTyp1 = Get-Tag @(0x3010, 0x30AE, 0x30AC, 0x30D5, 0x30A1, 0x30A4, 0xEB, 0x4FBF, 0x30EA, 0x30F3, 0x30AF, 0x3011)
+        $tGigaTyp2 = Get-Tag @(0x3010, 0x30AE, 0x30AC, 0x30D5, 0x30A1, 0x30A4, 0xEB, 0x0055, 0x0052, 0x004C, 0x3011)
+        $tGiga3    = "【ギガファイル便リンク】"
+        $tGiga4    = "【ギガファイル便URL】"
+        $tUrl      = "【共有URL】"
+        $tDlPw1    = "【DLパスワード】"
+        $tDlPw2    = "【パスワード】"
+        $tExp1     = "【保持期限】"
+        $tExp2     = "【保持期間】"
+        $tSent1    = "【データ送付状況】"
+        $tSent2    = "【送付状況】"
+        $tUpd      = "【最終更新日時】"
+        $tCos1     = "【衣装・キャラ】"
+        $tCos2     = "【衣装名ORキャラ名】"
+        $tCos3     = "【衣装】"
+        $tCos4     = "【キャラ名】"
+        $tCos5     = "【衣装・キャラクター】"
+        $tNam1     = "【名前】"
+        $tNam2     = "【モデル名】"
+        $tX1       = "【X】"
+        $tX2       = "【Xアカウント】"
+        $tX3       = "【アカウント】"
+        $tX4       = "【アカウント名】"
+        $tX5       = "【Twitter】"
+        $tXUrl     = "【X_URL】"
+        $tMemoReal = "【メモ】"
+        $tMemoTypo = Get-Tag @(0x3010, 0x30E1, 0x30ED, 0x3011)
+        $tCom      = "【コメント】"
+        $tRem      = "【備考】"
+        $bClose    = "】"
 
         foreach ($line in $lines) {
-            $trim = $line.Trim()
+            $trim = $line.Trim().TrimStart([char]0xFEFF)
             if ($trim.Length -ge 5 -and $trim.Trim('-') -eq "") {
                 if ($null -ne $curPerson) {
                     $curPerson.Comment = $curPerson.Comment.TrimEnd("`r", "`n")
@@ -196,7 +230,11 @@ function Read-PhotoInfoTxt {
                 continue
             }
 
-            if ($trim.StartsWith($tCat)) {
+            if ($trim.StartsWith($tCatTypo) -or $trim.StartsWith($tDateTypo) -or $trim.StartsWith($tPlcTypo) -or $trim.StartsWith($tSaiTypo) -or $trim.StartsWith($tMegaTypo) -or $trim.StartsWith($tGigaTyp1) -or $trim.StartsWith($tGigaTyp2) -or $trim.StartsWith($tMemoTypo)) {
+                $seenLegacyTypoTag = $true
+            }
+
+            if ($trim.StartsWith($tCatReal) -or $trim.StartsWith($tCatTypo)) {
                 $inPersonComment = $false; $inHeaderMemo = $false
                 $colonIdx = $trim.IndexOf($bClose)
                 if ($colonIdx -ge 0) {
@@ -204,7 +242,7 @@ function Read-PhotoInfoTxt {
                     if (-not [string]::IsNullOrWhiteSpace($v)) { $info.Category = $v }
                 }
             }
-            elseif ($trim.StartsWith($tDate1) -or $trim.StartsWith($tDate2)) {
+            elseif ($trim.StartsWith($tDateReal) -or $trim.StartsWith($tDateTypo) -or $trim.StartsWith($tDate2)) {
                 $inPersonComment = $false; $inHeaderMemo = $false
                 $colonIdx = $trim.IndexOf($bClose)
                 if ($colonIdx -ge 0) {
@@ -215,17 +253,17 @@ function Read-PhotoInfoTxt {
                     }
                 }
             }
-            elseif ($trim.StartsWith($tEv1) -or $trim.StartsWith($tEv2) -or $trim.StartsWith($tSts) -or $trim.StartsWith($tAse) -or $trim.StartsWith($tPlc) -or $trim.StartsWith($tSai)) {
+            elseif ($trim.StartsWith($tEv1) -or $trim.StartsWith($tEv2) -or $trim.StartsWith($tSaiReal) -or $trim.StartsWith($tSaiShort) -or $trim.StartsWith($tSts) -or $trim.StartsWith($tAse) -or $trim.StartsWith($tPlcReal) -or $trim.StartsWith($tPlcTypo) -or $trim.StartsWith($tSaiTypo)) {
                 $inPersonComment = $false; $inHeaderMemo = $false
                 $colonIdx = $trim.IndexOf($bClose)
                 if ($colonIdx -ge 0) { $info.EventName = $trim.Substring($colonIdx + 1).Trim() }
             }
-            elseif ($trim.StartsWith($tMega1) -or $trim.StartsWith($tMega2) -or $trim.StartsWith($tMega3)) {
+            elseif ($trim.StartsWith($tMega3) -or $trim.StartsWith($tMega2) -or $trim.StartsWith($tMegaTypo)) {
                 $inPersonComment = $false; $inHeaderMemo = $false
                 $colonIdx = $trim.IndexOf($bClose)
                 if ($colonIdx -ge 0) { $info.MegaLink = $trim.Substring($colonIdx + 1).Trim() }
             }
-            elseif ($trim.StartsWith($tGiga1) -or $trim.StartsWith($tGiga2) -or $trim.StartsWith($tGiga3) -or $trim.StartsWith($tGiga4) -or $trim.StartsWith($tUrl)) {
+            elseif ($trim.StartsWith($tGiga3) -or $trim.StartsWith($tGiga4) -or $trim.StartsWith($tGigaTyp1) -or $trim.StartsWith($tGigaTyp2) -or $trim.StartsWith($tUrl)) {
                 $inPersonComment = $false; $inHeaderMemo = $false
                 $colonIdx = $trim.IndexOf($bClose)
                 if ($colonIdx -ge 0) {
@@ -264,7 +302,7 @@ function Read-PhotoInfoTxt {
                 $colonIdx = $trim.IndexOf($bClose)
                 if ($colonIdx -ge 0) { $info.UpdatedAt = $trim.Substring($colonIdx + 1).Trim() }
             }
-            elseif ($trim.StartsWith($tCos1) -or $trim.StartsWith($tCos2) -or $trim.StartsWith($tCos3) -or $trim.StartsWith($tCos4)) {
+            elseif ($trim.StartsWith($tCos1) -or $trim.StartsWith($tCos2) -or $trim.StartsWith($tCos3) -or $trim.StartsWith($tCos4) -or $trim.StartsWith($tCos5)) {
                 $inPersonComment = $false; $inHeaderMemo = $false
                 $colonIdx = $trim.IndexOf($bClose)
                 if ($colonIdx -ge 0) {
@@ -327,7 +365,7 @@ function Read-PhotoInfoTxt {
                     $curPerson.XUrl = "https://x.com/" + ([string]$curPerson.XAccount).TrimStart('@')
                 }
             }
-            elseif ($trim.StartsWith($tMemo) -or $trim.StartsWith($tCom) -or $trim.StartsWith($tRem)) {
+            elseif ($trim.StartsWith($tMemoReal) -or $trim.StartsWith($tMemoTypo) -or $trim.StartsWith($tCom) -or $trim.StartsWith($tRem)) {
                 $colonIdx = $trim.IndexOf($bClose)
                 $memoVal = if ($colonIdx -ge 0) { $trim.Substring($colonIdx + 1).Trim() } else { "" }
                 if ($null -ne $curPerson) {
@@ -397,39 +435,45 @@ function Read-PhotoInfoTxt {
             if ($colonIdx -ge 0) {
                 $key = $line.Substring(0, $colonIdx).Trim()
                 $val = $line.Substring($colonIdx + 1).Trim()
-                $kDate = Get-Tag @(0x64EE, 0x5F71, 0x65E5)
-                $kCat = Get-Tag @(0x64EE, 0x5F71, 0x533A, 0x5206)
-                $kDiv = Get-Tag @(0x533A, 0x5206)
-                $kEv = Get-Tag @(0x30A4, 0x30D9, 0x30F3, 0x30C8, 0x540D)
-                $kStsName = Get-Tag @(0x30B9, 0x30BF, 0x30B8, 0x30AA, 0x540D)
-                $kAseName = Get-Tag @(0x4F75, 0x305B, 0x540D)
-                $kPlcName = Get-Tag @(0x5834, 0x6245)
-                $kCosName = Get-Tag @(0x8863, 0x88C5, 0x540D, 0x004F, 0x0052, 0x30AD, 0x30E3, 0x30E9, 0x540D)
-                $kCharOnly = Get-Tag @(0x30AD, 0x30E3, 0x30E9, 0x540D)
-                $kCosOnly = Get-Tag @(0x8863, 0x88C5)
-                $kModel = Get-Tag @(0x30E2, 0x30C7, 0x30EB)
-                $kModelInfo = Get-Tag @(0x30E2, 0x30C7, 0x30EB, 0x60C5, 0x5831)
-                $kShare = Get-Tag @(0x5171, 0x6709, 0x0055, 0x0052, 0x004C)
-                $kGiga = Get-Tag @(0x30AE, 0x30AC, 0x30D5, 0x30A1, 0x30A4, 0xEB, 0x0055, 0x0052, 0x004C)
-                $kMega = Get-Tag @(0x004D, 0x0045, 0x0047, 0x0041, 0x30EA, 0x30F3, 0x30AF)
-                $kMegaU = Get-Tag @(0x004D, 0x0045, 0x0047, 0x0041, 0x5171, 0x6709, 0x0055, 0x0052, 0x004C)
-                $kPass = Get-Tag @(0x0044, 0x004C, 0x30D1, 0x30B9, 0x30EF, 0x30FC, 0x30C9)
-                $kPass2 = Get-Tag @(0x30D1, 0x30B9, 0x30EF, 0x30FC, 0x30C9)
-                $kExp1 = Get-Tag @(0x4FDD, 0x6301, 0x671F, 0x9650)
-                $kExp2 = Get-Tag @(0x4FDD, 0x6301, 0x671F, 0x9593)
-                $kSent = Get-Tag @(0x9001, 0x4ED8, 0x72B6, 0x6CC1)
-                $kSentD = Get-Tag @(0x30C7, 0x30FC, 0x30BF, 0x9001, 0x4ED8, 0x72B6, 0x6CC1)
-                $kSentDon = Get-Tag @(0x9001, 0x4ED8, 0x6E08)
-                $kSentDonF = Get-Tag @(0x9001, 0x4ED8, 0x6E08, 0x307F)
-                $kStatus = Get-Tag @(0x72B6, 0x614B)
-                $kStatusS = Get-Tag @(0x30B9, 0x30C6, 0x30FC, 0x30BF, 0x30B9)
-                $kComment = Get-Tag @(0x30B3, 0x30E1, 0x30F3, 0x30C8)
-                $kMemo = Get-Tag @(0x30E1, 0x30ED)
-                $kUpdTime = Get-Tag @(0x6700, 0x7D42, 0x66F4, 0x65B0, 0x65E5, 0x6642)
+                $kDate = "撮影日"
+                $kDateTypo = Get-Tag @(0x64EE, 0x5F71, 0x65E5)
+                $kCat = "撮影区分"
+                $kCatTypo = Get-Tag @(0x64EE, 0x5F71, 0x533A, 0x5206)
+                $kDiv = "区分"
+                $kEv = "イベント名"
+                $kSaiName = "催事・場所名"
+                $kStsName = "スタジオ名"
+                $kAseName = "併せ名"
+                $kPlcName = "場所"
+                $kPlcTypo = Get-Tag @(0x5834, 0x6245)
+                $kCosName = "衣装名ORキャラ名"
+                $kCharOnly = "キャラ名"
+                $kCosOnly = "衣装"
+                $kModel = "モデル"
+                $kModelInfo = "モデル情報"
+                $kShare = "共有URL"
+                $kGiga = "ギガファイル便URL"
+                $kGigaTypo = Get-Tag @(0x30AE, 0x30AC, 0x30D5, 0x30A1, 0x30A4, 0xEB, 0x0055, 0x0052, 0x004C)
+                $kMega = "MEGAリンク"
+                $kMegaU = "MEGA共有URL"
+                $kPass = "DLパスワード"
+                $kPass2 = "パスワード"
+                $kExp1 = "保持期限"
+                $kExp2 = "保持期間"
+                $kSent = "送付状況"
+                $kSentD = "データ送付状況"
+                $kSentDon = "送付済"
+                $kSentDonF = "送付済み"
+                $kStatus = "状態"
+                $kStatusS = "ステータス"
+                $kComment = "コメント"
+                $kMemo = "メモ"
+                $kMemoTypo = Get-Tag @(0x30E1, 0x30ED)
+                $kUpdTime = "最終更新日時"
 
-                if ($key -eq $kDate -or $key -eq "ShootDate") { $info.ShootDate = $val; $info.DateStr = $val }
-                elseif ($key -eq $kCat -or $key -eq $kDiv -or $key -eq "Category") { if ($val -ne "") { $info.Category = $val } }
-                elseif ($key -eq $kEv -or $key -eq $kStsName -or $key -eq $kAseName -or $key -eq $kPlcName -or $key -eq "EventName") { $info.EventName = $val }
+                if ($key -eq $kDate -or $key -eq $kDateTypo -or $key -eq "ShootDate") { $info.ShootDate = $val; $info.DateStr = $val }
+                elseif ($key -eq $kCat -or $key -eq $kCatTypo -or $key -eq $kDiv -or $key -eq "Category") { if ($val -ne "") { $info.Category = $val } }
+                elseif ($key -eq $kEv -or $key -eq $kSaiName -or $key -eq $kStsName -or $key -eq $kAseName -or $key -eq $kPlcName -or $key -eq $kPlcTypo -or $key -eq "EventName") { $info.EventName = $val }
                 elseif ($key -eq $kCosName -or $key -eq $kCharOnly -or $key -eq $kCosOnly -or $key -eq "CostumeOrChar") {
                     $info.CostumeOrChar = $val
                     $hasCostumeField = $true
@@ -444,18 +488,18 @@ function Read-PhotoInfoTxt {
                         $legacyModels += @{ Name = $mName; CostumeOrChar = $mChar; XAccount = $mX; XUrl = $mXUrl; Comment = "" }
                     }
                 }
-                elseif ($key -eq $kShare -or $key -eq $kGiga -or $key -eq "URL" -or $key -eq "ShareUrl") { $info.ShareUrl = $val; $info.GigaFileLink = $val }
+                elseif ($key -eq $kShare -or $key -eq $kGiga -or $key -eq $kGigaTypo -or $key -eq "URL" -or $key -eq "ShareUrl") { $info.ShareUrl = $val; $info.GigaFileLink = $val }
                 elseif ($key -eq $kMega -or $key -eq $kMegaU) { $info.MegaLink = $val }
                 elseif ($key -eq $kPass -or $key -eq $kPass2 -or $key -eq "DlPassword") { $info.DlPassword = $val }
                 elseif ($key -eq $kExp1 -or $key -eq $kExp2 -or $key -eq "GigaFileExpiry") { $info.GigaFileExpiry = $val }
                 elseif ($key -eq $kSent -or $key -eq $kSentD -or $key -eq $kSentDon -or $key -eq $kSentDonF -or $key -eq "IsSent") {
                     if ($val -ne "") { $hasExplicitSentStatus = $true }
-                    $sentDone = Get-Tag @(0x9001, 0x4ED8, 0x6E08, 0x307F)
-                    $info.IsSent = ($val -eq "True" -or $val -eq $sentDone -or $val -eq $sentDon -or $val -eq "1" -or $val -eq [string][char]0x25CF)
-                    $info.SentStatus = if ($info.IsSent) { $sentDone } else { Get-Tag @(0x672A, 0x9001, 0x4ED8) }
+                    $sentDone = "送付済み"
+                    $info.IsSent = ($val -eq "True" -or $val -eq $sentDone -or $val -eq $kSentDon -or $val -eq "1" -or $val -eq [string][char]0x25CF)
+                    $info.SentStatus = if ($info.IsSent) { $sentDone } else { "未送付" }
                 }
                 elseif ($key -eq $kStatus -or $key -eq $kStatusS -or $key -eq "Status") { if ($val -ne "") { $info.Status = $val } }
-                elseif ($key -eq $kComment -or $key -eq $kMemo -or $key -eq "Comment") { $info.Notes = $val; $info.Comment = $val }
+                elseif ($key -eq $kComment -or $key -eq $kMemo -or $key -eq $kMemoTypo -or $key -eq "Comment") { $info.Notes = $val; $info.Comment = $val }
                 elseif ($key -eq $kUpdTime -or $key -eq "UpdatedAt") { $info.UpdatedAt = $val }
             }
         }
@@ -514,15 +558,15 @@ function Read-PhotoInfoTxt {
     }
     $hasAnyInfo = (-not [string]::IsNullOrWhiteSpace($info.EventName)) -or (@($modelsArr).Count -gt 0) -or (-not [string]::IsNullOrWhiteSpace($info.CostumeOrChar))
     if ($hasAnyInfo) {
-        $info.Status = Get-Tag @(0x767B, 0x6E08)
+        $info.Status = "登録済"
         $info.IsRegistered = $true
     }
     $info.Comment = $info.Notes
 
-    # 既存データの自動マイグレーション: 【X】がURL記載または【X_URL】未記載ならアクセス時に自動修正
+    # 既存データの自動マイグレーション: 【X】がURL記載・【X_URL】未記載・または旧文字コード誤記タグを含む場合はアクセス時に自動修正
     $needsXMigration = $false
     if ($isBracketFormat) {
-        if ($seenXTagWithUrl -or $seenEmptyXWithUrl -or $seenMismatchedXUrl -or ($seenXUrlTagCount -lt $info.Persons.Count)) {
+        if ($seenLegacyTypoTag -or $seenXTagWithUrl -or $seenEmptyXWithUrl -or $seenMismatchedXUrl -or ($seenXUrlTagCount -lt $info.Persons.Count)) {
             $needsXMigration = $true
         }
     } else {
@@ -573,7 +617,7 @@ function Write-PhotoInfoTxt {
         return $Fallback
     }
 
-    $catVal   = & $getProp $Info "Category" (Get-Tag @(0x30A4, 0x30D9, 0x30F3, 0x30C8))
+    $catVal   = & $getProp $Info "Category" ""
     $dateVal  = & $getProp $Info "DateStr" (& $getProp $Info "ShootDate" "")
     $eventVal = & $getProp $Info "EventName" ""
     $megaVal  = & $getProp $Info "MegaLink" ""
@@ -668,21 +712,21 @@ function Write-PhotoInfoTxt {
         }
     }
 
-    $tCatTag   = Get-Tag @(0x3010, 0x64EE, 0x5F71, 0x533A, 0x5206, 0x3011)
-    $tDateTag  = Get-Tag @(0x3010, 0x64EE, 0x5F71, 0x65E5, 0x3011)
-    $tEvTag    = Get-Tag @(0x3010, 0x30A4, 0x30D9, 0x30F3, 0x30C8, 0x540D, 0x3011)
-    $tSentTag  = Get-Tag @(0x3010, 0x30C7, 0x30FC, 0x30BF, 0x9001, 0x4ED8, 0x72B6, 0x6CC1, 0x3011)
-    $tMegaTag  = Get-Tag @(0x3010, 0x004D, 0x0045, 0x0047, 0x30A2, 0x30EA, 0x30F3, 0x30AF, 0x3011)
-    $tGigaTag  = Get-Tag @(0x3010, 0x30AE, 0x30AC, 0x30D5, 0x30A1, 0x30A4, 0xEB, 0x4FBF, 0x30EA, 0x30F3, 0x30AF, 0x3011)
-    $tDlPwTag  = Get-Tag @(0x3010, 0x0044, 0x004C, 0x30D1, 0x30B9, 0x30EF, 0x30FC, 0x30C9, 0x3011)
-    $tExpTag   = Get-Tag @(0x3010, 0x4FDD, 0x6301, 0x671F, 0x9650, 0x3011)
-    $tMemoTag  = Get-Tag @(0x3010, 0x30E1, 0x30ED, 0x3011)
-    $tUpdTag   = Get-Tag @(0x3010, 0x6700, 0x7D42, 0x66F4, 0x65B0, 0x65E5, 0x6642, 0x3011)
-    $tNameTag  = Get-Tag @(0x3010, 0x540D, 0x524D, 0x3011)
-    $tCosTag   = Get-Tag @(0x3010, 0x8863, 0x88C5, 0x30FB, 0x30AD, 0x30E3, 0x30E9, 0x3011)
-    $tXTag     = Get-Tag @(0x3010, 0x0058, 0x3011)
-    $tXUrlTag  = Get-Tag @(0x3010, 0x0058, 0x005F, 0x0055, 0x0052, 0x004C, 0x3011)
-    $tComTag   = Get-Tag @(0x3010, 0x30B3, 0x30E1, 0x30F3, 0x30C8, 0x3011)
+    $tCatTag   = "【撮影区分】"
+    $tDateTag  = "【撮影日】"
+    $tEvTag    = "【イベント名】"
+    $tSentTag  = "【データ送付状況】"
+    $tMegaTag  = "【MEGAリンク】"
+    $tGigaTag  = "【ギガファイル便リンク】"
+    $tDlPwTag  = "【DLパスワード】"
+    $tExpTag   = "【保持期限】"
+    $tMemoTag  = "【メモ】"
+    $tUpdTag   = "【最終更新日時】"
+    $tNameTag  = "【名前】"
+    $tCosTag   = "【衣装・キャラ】"
+    $tXTag     = "【X】"
+    $tXUrlTag  = "【X_URL】"
+    $tComTag   = "【コメント】"
 
     $existingUpd = & $getProp $Info "UpdatedAt" ""
     $updToWrite = if ($PreserveUpdatedAt -and -not [string]::IsNullOrWhiteSpace($existingUpd)) { $existingUpd } else { $nowStr }

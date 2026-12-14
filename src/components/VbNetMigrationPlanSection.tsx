@@ -119,9 +119,9 @@ const DATA_COMPAT_ROWS: DataCompatRow[] = [
   },
   {
     asset: '写真管理一覧.xlsx',
-    format: 'OpenXML (.xlsx) 全18列 / phototools:// リンク',
-    strategy: 'Excel COM 非依存を厳守し、OpenXML 直接読み書きで一意キー（パス＋モデル名＋人物連番）と列構造を完全維持',
-    coexistence: '既存の台帳ファイルを変換不要でそのまま追記・更新可能',
+    format: 'OpenXML (.xlsx) 全22列 / HYPERLINK数式 / readOnlyRecommended',
+    strategy: 'Excel COM 非依存・外部NuGetゼロの System.IO.Compression + System.Xml で22列（O/P/Qベースパス分離 + T/U/V HYPERLINK数式）を読み書き。PS版と同一名のOS Mutex・10回リトライ・閲覧用コピー自動出力・全8ルート横断補完＆リンク切れ修復を搭載',
+    coexistence: '既存の台帳ファイルを変換不要でそのまま並行運用可能（旧18列も自動移行）',
   },
   {
     asset: 'ログ出力 (data/logs/*.log)',
@@ -278,69 +278,61 @@ const MODULE_MAPPINGS: ModuleMappingRow[] = [
   },
 ];
 
-const SOLUTION_TREE = `PhotoTools.Net/
-├── PhotoTools.sln
-├── README.md                              # Windows でのビルド・発行手順
+const SOLUTION_TREE = `phototools_net/                            # Visual Studio 2026 (.NET 11.0 / 外部NuGetゼロ)
+├── PhotoTools.sln                         # VS 2026 Format 12.00 (4プロジェクト構成)
+├── README.md                              # Visual Studio 2026 ビルド・フォームデザイナー編集手順
 ├── src/
-│   ├── PhotoTools.Core/                   # net10.0 業務ロジック層 (UI非依存・テスト可能)
-│   │   ├── PhotoTools.Core.vbproj         # OptionStrict=On / Nullable対策 / OpenXML
+│   ├── PhotoTools.Core/                   # net11.0-windows 業務ロジック層 (UI非依存・ゼロNuGet)
+│   │   ├── PhotoTools.Core.vbproj         # OptionStrict=On / 標準BCLのみ
 │   │   ├── Models/
 │   │   │   ├── AppConfig.vb               # settings.ini 全項目モデル
-│   │   │   ├── PhotoInfoDocument.vb       # 写真情報.txt (共通項目 + 人物リスト)
-│   │   │   ├── FolderPair.vb              # Import1/2・RAW・Developed 3ルート紐づけ
-│   │   │   ├── LedgerRow.vb               # 写真管理一覧.xlsx 18列モデル
-│   │   │   └── WorkflowModels.vb          # Step3保留情報 / Step4比較結果 / 診断結果
+│   │   │   ├── PhotoInfoDocument.vb       # 写真情報.txt / scene.txt / FolderPair
+│   │   │   ├── LedgerModels.vb            # 写真管理一覧.xlsx 22列・全8ルート補完モデル
+│   │   │   └── WorkflowModels.vb          # Step3保留 / Step4比較 / 定型文 / AI / MEGA / GigaFile
 │   │   ├── Services/
 │   │   │   ├── ConfigService.vb           # INI 読み書き・四半期計算
-│   │   │   ├── PhotoInfoService.vb        # 写真情報.txt 読込/保存 (日付直下・子フォルダ両対応)
+│   │   │   ├── PhotoInfoService.vb        # 写真情報.txt 読込/保存 (日付直下・未送付保護・X自動修復)
 │   │   │   ├── SceneService.vb            # scene.txt 2階層継承 + scene_history.json
 │   │   │   ├── XHistoryService.vb         # x_history.json + Xアカウント名取得 (HttpClient)
-│   │   │   ├── ExcelLedgerService.vb      # OpenXML 直接読み書き (Excel COM非依存)
-│   │   │   ├── FolderSyncService.vb       # 子フォルダ名3ルート一括リネーム同期
-│   │   │   ├── WorkflowStep1Service.vb    # Step1: 仕分け連番フォルダ作成
-│   │   │   ├── WorkflowStep2Service.vb    # Step2: RAW移動 & フォルダ構成複製
-│   │   │   ├── WorkflowStep3Service.vb    # Step3: JPEG自動振分 & 保留判定エンジン
-│   │   │   ├── WorkflowStep4Service.vb    # Step4: Canon 8文字コア名比較 & 安全削除
-│   │   │   ├── WorkflowStep5Service.vb    # Step5: 四半期長期アーカイブ & 台帳パス追従
-│   │   │   ├── MegaService.vb             # MEGAcmd 非同期実行 & 共有リンク取得
-│   │   │   ├── GigaFileService.vb         # ZipFile作成 + HttpClient ギガファイル便送信
-│   │   │   ├── MessageTemplateService.vb  # 送付定型文・リンク整形・MEGAコメント管理
-│   │   │   ├── GeminiCharacterService.vb  # DPAPIキー保護・Exif除去縮小・Geminiキャラ判定
-│   │   │   └── DiagnosticsService.vb      # 重複日付診断・台帳セルフヒーリング
+│   │   │   ├── FolderPairService.vb       # 3ルートペア解決・同時保存＆台帳同期
+│   │   │   ├── ExcelLedgerService.vb      # 22列OpenXML・Mutex・読取専用推奨・閲覧用コピー・全8ルート修復
+│   │   │   ├── MasterStageService.vb      # 作業用/完了後/アーカイブ3段階スキャン・移動・重複診断
+│   │   │   ├── WorkflowStepsService.vb    # Step1〜5・Canon 8文字正規化・3ルートリネーム同期
+│   │   │   ├── MegaService.vb             # MEGAcmd 非同期実行・リモート最優先・末尾括弧除外
+│   │   │   ├── GigaFileService.vb         # ZipFile作成 + HttpClient ギガファイル便送信・自動記録
+│   │   │   ├── MessageTemplateService.vb  # 送付定型文・個撮/複数リンク整形・MEGAコメント5種
+│   │   │   └── GeminiCharacterService.vb  # 6層漏洩対策・メモリExif除去縮小・DPAPI互換キー保護
 │   │   └── Infrastructure/
 │   │       ├── AppLogger.vb               # スレッドセーフ日別ログ出力
 │   │       ├── EncodingHelper.vb          # UTF-8 BOM + CRLF 保証ユーティリティ
+│   │       ├── DpapiHelper.vb             # Win32 crypt32.dll DPAPI (PS版同一Entropy完全互換)
 │   │       ├── CanonNameNormalizer.vb     # IMG_2650 / IMG_2650_1 ベース名判定
 │   │       └── OsRegistrationService.vb   # HKCU 右クリック / phototools:// / SendTo 登録
 │   │
-│   └── PhotoTools.App/                    # net10.0-windows PhotoTools本体 (PhotoTools.exe)
-│       ├── PhotoTools.App.vbproj          # OutputType=WinExe (黒画面ゼロ / BAT不要)
-│       ├── Program.vb                     # エントリーポイント・CLI引数ルーティング・例外捕捉
+│   ├── PhotoTools.App/                    # net11.0-windows 本体アプリ (PhotoTools.exe / WinExe)
+│   │   ├── PhotoTools.App.vbproj          # 全9フォームの <SubType>Form</SubType> & <DependentUpon> 定義済
+│   │   ├── Program.vb                     # CLI引数ルーティング (--open/--workflow/--editor/--settings/--protocol)
+│   │   └── Forms/                         # 全9画面 *.Designer.vb ＋ *.vb 分離済（VS 2026 デザイナー対応）
+│   │       ├── MasterForm.(Designer.)vb
+│   │       ├── DailyWorkflowForm.(Designer.)vb
+│   │       ├── Step3MonitorDialog.(Designer.)vb
+│   │       ├── Step4CompareDialog.(Designer.)vb
+│   │       ├── PhotoInfoEditorForm.(Designer.)vb
+│   │       ├── CharacterLookupDialog.(Designer.)vb
+│   │       ├── MessageComposerForm.(Designer.)vb
+│   │       ├── SettingsForm.(Designer.)vb
+│   │       └── MegaProgressDialog.(Designer.)vb
+│   │
+│   └── PhotoTools.GigaFile/               # net11.0-windows 単独アプリ (GigaFileUploader.exe / WinExe)
+│       ├── PhotoTools.GigaFile.vbproj     # GigaFileUploadForm の Designer 紐づけ定義済
+│       ├── Program.vb                     # 引数なしD&D待機 / SendTo 複数パス受付
 │       └── Forms/
-│           ├── MasterForm.vb              # 総合マスター管理 (作業用/完了後/アーカイブ)
-│           ├── DailyWorkflowForm.vb       # 日次ワークフロー統括画面 (1日1人ボタン含む)
-│           ├── Step3MonitorDialog.vb      # Step3 1秒非同期監視 & 保留リスト管理
-│           ├── Step4CompareDialog.vb      # Step4 統合比較 & 一括安全削除ダイアログ
-│           ├── PhotoInfoEditorForm.vb     # 被写体プロパティ (写真情報.txt編集)
-│           ├── CharacterLookupDialog.vb   # AIキャラ名検索 (顔マスク・6層漏洩対策)
-│           ├── MessageComposerForm.vb     # 送付メッセージ作成 (単体/まとめ・MEGA連動)
-│           ├── SettingsForm.vb            # settings.ini / JSON / OS登録 / 定型文 / AI 5タブ設定画面
-│           └── MegaProgressDialog.vb      # MEGA 処理中リアルタイムログ & キャンセル
-│
-│   └── PhotoTools.GigaFile/               # net10.0-windows 単独ギガファイル便アプリ (GigaFileUploader.exe)
-│       ├── PhotoTools.GigaFile.vbproj     # OutputType=WinExe (本体非依存・単体配布/SendTo対応)
-│       ├── Program.vb                     # 引数なしD&D待機 / ファイル・フォルダ引数受付
-│       └── Forms/
-│           └── GigaFileUploadForm.vb      # 自動命名・カスタム名・子フォルダ一括・URL自動記録
+│           └── GigaFileUploadForm.(Designer.)vb
 │
 └── tests/
-    └── PhotoTools.Core.Tests/             # net10.0 xUnit テストプロジェクト
-        ├── PhotoTools.Core.Tests.vbproj
-        ├── ConfigServiceTests.vb
-        ├── PhotoInfoServiceTests.vb       # 日付直下(1日1人)・複数人・未送付保護テスト
-        ├── ExcelLedgerServiceTests.vb
-        ├── WorkflowStepsTests.vb          # Step1〜5 サンドボックス結合テスト
-        └── GigaFileAndSceneTests.vb`;
+    └── PhotoTools.Tests/                  # net11.0-windows ゼロNuGet 自動検証テストランナー
+        ├── PhotoTools.Tests.vbproj
+        └── Program.vb                     # 9カテゴリ サンドボックス結合検証`;
 
 export default function VbNetMigrationPlanSection({ onSelectFile }: VbNetMigrationPlanSectionProps) {
   const [phaseFilter, setPhaseFilter] = useState<MigrationPhase>('ALL');
@@ -368,19 +360,28 @@ export default function VbNetMigrationPlanSection({ onSelectFile }: VbNetMigrati
       <section className="bg-white border border-slate-200 p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-slate-200 pb-4">
           <div className="space-y-1">
-            <div className="text-xs font-mono text-slate-500">
-              Target: .NET 10 (LTS) · VB.NET · Windows Forms · 本体 + 単独ギガファイル便 2 EXE構成
+            <div className="text-xs font-mono text-teal-800">
+              実装済（REV-69）: Visual Studio 2026 · .NET 11.0 · VB.NET WinForms · 外部NuGetゼロ · 全10画面 Designer分離済
             </div>
             <h2 className="text-lg font-bold text-slate-900">
-              .NET 10（VB.NET）移行設計・構成案
+              VB.NET 並行版 実装仕様（phototools_net/）
             </h2>
             <p className="text-xs text-slate-600 leading-relaxed max-w-4xl">
               現行の PowerShell 版（<code className="font-mono">phototools/</code>）をそのまま稼働基準として維持しつつ、
-              本体アプリ（<code className="font-mono">PhotoTools.exe</code>）と単独利用可能なギガファイル便送信アプリ（<code className="font-mono">GigaFileUploader.exe</code>）の 2 EXE 構成へ段階的に移行するための設計書です。
+              Visual Studio 2026 のフォームデザイナーで編集・即ビルド可能な並行版（<code className="font-mono">phototools_net/PhotoTools.sln</code>）を全機能一括で実装済みです。
             </p>
           </div>
-          <div className="text-xs font-mono text-slate-600 tabular-nums whitespace-nowrap shrink-0">
-            現行 PS 全スクリプト → Core + 2 EXE 構成
+          <div className="flex items-center gap-2 shrink-0">
+            {onSelectFile && (
+              <button
+                type="button"
+                onClick={() => onSelectFile('phototools_net/PhotoTools.sln')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap"
+              >
+                <span>VB.NETソース一覧を開く</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -440,7 +441,7 @@ export default function VbNetMigrationPlanSection({ onSelectFile }: VbNetMigrati
               <div className="text-xs font-bold text-slate-900">プロジェクト責務の分離</div>
               <dl className="space-y-2.5 text-xs text-slate-700">
                 <div>
-                  <dt className="font-mono font-semibold text-slate-900">PhotoTools.Core (net10.0)</dt>
+                  <dt className="font-mono font-semibold text-slate-900">PhotoTools.Core (net11.0)</dt>
                   <dd className="text-slate-600 mt-0.5 leading-relaxed">
                     ファイル操作・INI/JSON/写真情報.txt・OpenXML台帳・Step1〜5処理・MEGA/GigaFile通信を集約。WinFormsに依存しない純粋ライブラリ。
                   </dd>
@@ -470,13 +471,13 @@ export default function VbNetMigrationPlanSection({ onSelectFile }: VbNetMigrati
               <div className="text-xs font-bold text-slate-900">想定ビルド・配布方式（Windows側）</div>
               <div className="space-y-2 text-xs text-slate-700 leading-relaxed">
                 <p>
-                  <strong>通常配布（軽量）</strong>：<code className="font-mono text-[11px]">dotnet publish -c Release -r win-x64 --self-contained false</code>（要 .NET 10 Desktop Runtime / 数MB）
+                  <strong>Visual Studio 2026</strong>：<code className="font-mono text-[11px]">PhotoTools.sln</code> を開いてそのまま <code className="font-mono text-[11px]">F5</code> / フォームデザイナー編集が可能（外部NuGet復元不要）
+                </p>
+                <p>
+                  <strong>軽量配布</strong>：<code className="font-mono text-[11px]">dotnet publish -c Release -r win-x64 --self-contained false</code>（要 .NET 10 Desktop Runtime）
                 </p>
                 <p>
                   <strong>単体EXE配布</strong>：<code className="font-mono text-[11px]">--self-contained true -p:PublishSingleFile=true</code>（ランタイム不要で即実行可能）
-                </p>
-                <p className="text-slate-500">
-                  ※外部NuGet依存は最小限（標準 <code className="font-mono">System.Text.Json</code> / <code className="font-mono">System.Net.Http</code> / <code className="font-mono">System.IO.Compression</code> + 必要に応じて <code className="font-mono">DocumentFormat.OpenXml</code>）に抑えます。
                 </p>
               </div>
             </div>

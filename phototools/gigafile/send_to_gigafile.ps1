@@ -5,6 +5,7 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$CallbackResultFile = "",
+    [string]$DefaultZipName = "",
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$RemainingPaths
 )
@@ -183,6 +184,70 @@ function Repair-PhotoInfoXFormatIfNeeded {
     } catch {}
 }
 
+function ConvertTo-SafeZipSegment {
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return "" }
+    $s = $Text.Trim()
+    $s = $s -replace '[\\/:*?"<>|]', '_'
+    return $s.Trim()
+}
+
+function ConvertTo-CleanZipModelName {
+    param([string]$RawName)
+    if ([string]::IsNullOrWhiteSpace($RawName)) { return "" }
+    $n = $RawName.Trim()
+    $idxHalf = $n.IndexOf('@')
+    $idxFull = $n.IndexOf('＠')
+    $cut = -1
+    if ($idxHalf -ge 0 -and $idxFull -ge 0) { $cut = [Math]::Min($idxHalf, $idxFull) }
+    elseif ($idxHalf -ge 0) { $cut = $idxHalf }
+    elseif ($idxFull -ge 0) { $cut = $idxFull }
+    if ($cut -gt 0) { $n = $n.Substring(0, $cut).Trim() }
+    return $n
+}
+
+function Normalize-ZipShootDate {
+    param([string]$RawDate)
+    if ([string]::IsNullOrWhiteSpace($RawDate)) { return "" }
+    $s = $RawDate.Trim()
+    if ($s -match '(\d{4})[-_./年](\d{1,2})[-_./月](\d{1,2})') {
+        return ("{0}_{1:00}_{2:00}" -f $Matches[1], [int]$Matches[2], [int]$Matches[3])
+    }
+    if ($s -match '(?<!\d)(\d{4})(\d{2})(\d{2})(?!\d)') {
+        return ("{0}_{1}_{2}" -f $Matches[1], $Matches[2], $Matches[3])
+    }
+    return ($s -replace '[-/.]', '_')
+}
+
+function Resolve-SceneEventNameForZip {
+    param([string]$StartFolder)
+    if ([string]::IsNullOrWhiteSpace($StartFolder)) { return "" }
+    $curr = $StartFolder.Trim().TrimEnd('\')
+    for ($i = 0; $i -lt 4; $i++) {
+        if ([string]::IsNullOrWhiteSpace($curr)) { break }
+        $scPath = Join-Path $curr "scene.txt"
+        if (Test-Path -LiteralPath $scPath) {
+            try {
+                $raw = [System.IO.File]::ReadAllText($scPath, [System.Text.Encoding]::UTF8)
+                foreach ($line in ($raw -split "`r?`n")) {
+                    $trim = $line.Trim().TrimStart([char]0xFEFF)
+                    if ($trim.StartsWith("【催事・場所名】") -or $trim.StartsWith("【イベント・場所】") -or $trim.StartsWith("【イベント名】") -or $trim.StartsWith("【催事名】") -or $trim.StartsWith("【スタジオ名】") -or $trim.StartsWith("【併せ名】") -or $trim.StartsWith("【場所】")) {
+                        $colonIdx = $trim.IndexOf('】')
+                        if ($colonIdx -ge 0) {
+                            $v = $trim.Substring($colonIdx + 1).Trim()
+                            if (-not [string]::IsNullOrWhiteSpace($v)) { return $v }
+                        }
+                    }
+                }
+            } catch {}
+        }
+        $parent = Split-Path -Parent $curr
+        if ([string]::IsNullOrWhiteSpace($parent) -or $parent -ieq $curr) { break }
+        $curr = $parent
+    }
+    return ""
+}
+
 function Get-AutoZipSuggestedName {
     param([string]$TargetPath)
     if ([string]::IsNullOrWhiteSpace($TargetPath)) { return "PhotoArchive.zip" }
@@ -193,63 +258,134 @@ function Get-AutoZipSuggestedName {
     $curr = $folderPath
     for ($i = 0; $i -lt 3; $i++) {
         if ([string]::IsNullOrWhiteSpace($curr)) { break }
-        $candidate = Join-Path $curr "写真情報.txt"
-        if (Test-Path -LiteralPath $candidate) {
-            $infoTxtPath = $candidate
-            break
+        foreach ($fn in @("写真情報.txt", "info.txt")) {
+            $candidate = Join-Path $curr $fn
+            if (Test-Path -LiteralPath $candidate) {
+                $infoTxtPath = $candidate
+                break
+            }
         }
-        $curr = Split-Path -Parent $curr
+        if (-not [string]::IsNullOrWhiteSpace($infoTxtPath)) { break }
+        $parent = Split-Path -Parent $curr
+        if ([string]::IsNullOrWhiteSpace($parent) -or $parent -ieq $curr) { break }
+        $curr = $parent
     }
 
     $dateStr = ""
     $eventName = ""
-    $modelName = ""
+    $headerCostume = ""
+    $persons = New-Object System.Collections.Generic.List[hashtable]
+    $curPerson = $null
 
     if (-not [string]::IsNullOrWhiteSpace($infoTxtPath)) {
         try {
             Repair-PhotoInfoXFormatIfNeeded -FilePath $infoTxtPath
             $raw = [System.IO.File]::ReadAllText($infoTxtPath, [System.Text.Encoding]::UTF8)
             foreach ($line in ($raw -split "`r?`n")) {
-                $trim = $line.Trim()
-                if ($trim.StartsWith("【撮影日】")) {
-                    $dateStr = $trim.Substring(5).Trim().Replace('-', '_').Replace('/', '_')
+                $trim = $line.Trim().TrimStart([char]0xFEFF)
+                if ($trim.Length -ge 5 -and $trim.Trim('-') -eq "") {
+                    if ($null -ne $curPerson) {
+                        $persons.Add($curPerson)
+                        $curPerson = $null
+                    }
+                    continue
                 }
-                elseif ($trim.StartsWith("【イベント・場所】") -or $trim.StartsWith("【イベント名】") -or $trim.StartsWith("【催事・場所名】") -or $trim.StartsWith("【催事名】") -or $trim.StartsWith("【スタジオ名】") -or $trim.StartsWith("【併せ名】") -or $trim.StartsWith("【場所】")) {
-                    $colonIdx = $trim.IndexOf('】')
-                    if ($colonIdx -ge 0) { $eventName = $trim.Substring($colonIdx + 1).Trim() }
-                }
-                elseif ($trim.StartsWith("【名前】") -or $trim.StartsWith("【モデル名】")) {
-                    $colonIdx = $trim.IndexOf('】')
-                    if ($colonIdx -ge 0 -and [string]::IsNullOrWhiteSpace($modelName)) {
-                        $modelName = $trim.Substring($colonIdx + 1).Trim()
+                if (-not $trim.StartsWith("【")) { continue }
+                $closeIdx = $trim.IndexOf('】')
+                if ($closeIdx -le 0) { continue }
+                $tag = $trim.Substring(0, $closeIdx + 1)
+                $val = $trim.Substring($closeIdx + 1).Trim()
+
+                switch ($tag) {
+                    { $_ -in @("【撮影日】", "【日付】") } {
+                        if (-not [string]::IsNullOrWhiteSpace($val)) { $dateStr = Normalize-ZipShootDate -RawDate $val }
+                    }
+                    { $_ -in @("【イベント・場所】", "【イベント名】", "【催事・場所名】", "【催事名】", "【スタジオ名】", "【併せ名】", "【場所】") } {
+                        if (-not [string]::IsNullOrWhiteSpace($val)) { $eventName = $val }
+                    }
+                    { $_ -in @("【名前】", "【モデル名】") } {
+                        if ($null -ne $curPerson) { $persons.Add($curPerson) }
+                        $curPerson = @{
+                            Name          = (ConvertTo-CleanZipModelName -RawName $val)
+                            CostumeOrChar = ""
+                        }
+                    }
+                    { $_ -in @("【衣装・キャラ】", "【衣装名ORキャラ名】", "【衣装】", "【キャラ名】", "【衣装・キャラクター】") } {
+                        if ($null -ne $curPerson) {
+                            $curPerson["CostumeOrChar"] = $val
+                        } elseif ([string]::IsNullOrWhiteSpace($headerCostume)) {
+                            $headerCostume = $val
+                        }
                     }
                 }
             }
+            if ($null -ne $curPerson) { $persons.Add($curPerson) }
         } catch {}
     }
 
+    if ([string]::IsNullOrWhiteSpace($eventName)) {
+        $eventName = Resolve-SceneEventNameForZip -StartFolder $folderPath
+    }
+
     if ([string]::IsNullOrWhiteSpace($dateStr)) {
-        $leaf = Split-Path -Leaf $folderPath
-        if ($leaf -match '^\d{4}[_-]\d{2}[_-]\d{2}') {
-            $dateStr = $leaf.Substring(0, 10).Replace('-', '_')
-        } else {
+        $probe = $folderPath
+        for ($i = 0; $i -lt 5; $i++) {
+            if ([string]::IsNullOrWhiteSpace($probe)) { break }
+            $leaf = Split-Path -Leaf $probe
+            if ($leaf -match '^(\d{4})[-_.](\d{2})[-_.](\d{2})') {
+                $dateStr = "$($Matches[1])_$($Matches[2])_$($Matches[3])"
+                break
+            } elseif ($leaf -match '^(\d{4})(\d{2})(\d{2})(?:$|[_\-\s])') {
+                $dateStr = "$($Matches[1])_$($Matches[2])_$($Matches[3])"
+                break
+            }
+            $parent = Split-Path -Parent $probe
+            if ([string]::IsNullOrWhiteSpace($parent) -or $parent -ieq $probe) { break }
+            $probe = $parent
+        }
+        if ([string]::IsNullOrWhiteSpace($dateStr)) {
             $dateStr = (Get-Date).ToString("yyyy_MM_dd")
         }
     }
 
-    $parts = @($dateStr)
-    if (-not [string]::IsNullOrWhiteSpace($eventName)) {
-        $parts += ($eventName -replace '[\\/:*?"<>|]', '_')
-    }
-    if (-not [string]::IsNullOrWhiteSpace($modelName)) {
-        $parts += ($modelName -replace '[\\/:*?"<>|]', '_')
-    } elseif ($item.PSIsContainer) {
-        $leafClean = ((Split-Path -Leaf $folderPath) -replace '[\\/:*?"<>|]', '_')
-        if ($leafClean.Replace('-', '_') -ine $dateStr.Replace('-', '_')) {
-            $parts += $leafClean
+    $namedPersons = New-Object System.Collections.Generic.List[hashtable]
+    foreach ($p in $persons) {
+        $nm = ConvertTo-SafeZipSegment -Text ([string]$p["Name"])
+        if (-not [string]::IsNullOrWhiteSpace($nm)) {
+            $cc = ConvertTo-SafeZipSegment -Text ([string]$p["CostumeOrChar"])
+            if ([string]::IsNullOrWhiteSpace($cc) -and $namedPersons.Count -eq 0 -and -not [string]::IsNullOrWhiteSpace($headerCostume)) {
+                $cc = ConvertTo-SafeZipSegment -Text $headerCostume
+            }
+            $namedPersons.Add(@{ Name = $nm; CostumeOrChar = $cc })
         }
     }
 
+    $parts = New-Object System.Collections.Generic.List[string]
+    $safeDate = ConvertTo-SafeZipSegment -Text $dateStr
+    if (-not [string]::IsNullOrWhiteSpace($safeDate)) { [void]$parts.Add($safeDate) }
+
+    $safeEvent = ConvertTo-SafeZipSegment -Text $eventName
+    if (-not [string]::IsNullOrWhiteSpace($safeEvent)) { [void]$parts.Add($safeEvent) }
+
+    if ($namedPersons.Count -ge 2) {
+        $modelList = @()
+        foreach ($np in $namedPersons) { $modelList += [string]$np["Name"] }
+        [void]$parts.Add("（" + ($modelList -join "、") + "）")
+    } elseif ($namedPersons.Count -eq 1) {
+        [void]$parts.Add([string]$namedPersons[0]["Name"])
+        $ch = [string]$namedPersons[0]["CostumeOrChar"]
+        if (-not [string]::IsNullOrWhiteSpace($ch)) { [void]$parts.Add($ch) }
+    } elseif ($item.PSIsContainer) {
+        $leafClean = ConvertTo-SafeZipSegment -Text (Split-Path -Leaf $folderPath)
+        if (-not [string]::IsNullOrWhiteSpace($leafClean) -and ($leafClean.Replace('-', '_') -ine $safeDate.Replace('-', '_'))) {
+            [void]$parts.Add($leafClean)
+        }
+    } else {
+        $fileBase = ConvertTo-SafeZipSegment -Text ([System.IO.Path]::GetFileNameWithoutExtension($item.Name))
+        if (-not [string]::IsNullOrWhiteSpace($fileBase)) { [void]$parts.Add($fileBase) }
+    }
+
+    if ($parts.Count -eq 0) { return "PhotoArchive.zip" }
     return ($parts -join "_") + ".zip"
 }
 
@@ -293,29 +429,38 @@ function Add-TreeNodesRecursive {
     }
 }
 
-function Add-DirectoryToZip {
+function Format-ElapsedTime {
+    param([TimeSpan]$Elapsed)
+    if ($Elapsed.TotalHours -ge 1) {
+        return "{0:00}:{1:00}:{2:00}" -f [int][Math]::Floor($Elapsed.TotalHours), $Elapsed.Minutes, $Elapsed.Seconds
+    }
+    return "{0:00}:{1:00}" -f $Elapsed.Minutes, $Elapsed.Seconds
+}
+
+function Collect-ZipEntriesRecursive {
     param(
-        [System.IO.Compression.ZipArchive]$Archive,
         [string]$SourceDir,
-        [string]$EntryPrefix
+        [string]$EntryPrefix,
+        [System.Collections.ArrayList]$FileEntries,
+        [System.Collections.ArrayList]$EmptyDirEntries
     )
-    $items = Get-ChildItem -LiteralPath $SourceDir -Force -ErrorAction Stop
+    $items = @(Get-ChildItem -LiteralPath $SourceDir -Force -ErrorAction Stop | Sort-Object @{Expression={$_.PSIsContainer};Descending=$false}, Name)
     if ($items.Count -eq 0) {
         $emptyDirEntry = $EntryPrefix.TrimEnd('/') + "/"
-        $Archive.CreateEntry($emptyDirEntry) | Out-Null
+        [void]$EmptyDirEntries.Add($emptyDirEntry)
         return
     }
     foreach ($it in $items) {
         $entryName = "$EntryPrefix/$($it.Name)"
         if ($it.PSIsContainer) {
-            Add-DirectoryToZip -Archive $Archive -SourceDir $it.FullName -EntryPrefix $entryName
+            Collect-ZipEntriesRecursive -SourceDir $it.FullName -EntryPrefix $entryName -FileEntries $FileEntries -EmptyDirEntries $EmptyDirEntries
         } else {
-            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                $Archive,
-                $it.FullName,
-                $entryName,
-                [System.IO.Compression.CompressionLevel]::Optimal
-            ) | Out-Null
+            [void]$FileEntries.Add([PSCustomObject]@{
+                SourcePath = $it.FullName
+                EntryName  = $entryName
+                ShortName  = $it.Name
+                Length     = [long]$it.Length
+            })
         }
     }
 }
@@ -324,43 +469,124 @@ function Create-ArchiveFromPaths {
     param(
         [string[]]$Paths,
         [string]$DestZipPath,
-        [scriptblock]$OnStatus
+        [scriptblock]$OnStatus,
+        [scriptblock]$OnLog
     )
     if (Test-Path -LiteralPath $DestZipPath) {
         Remove-Item -LiteralPath $DestZipPath -Force
     }
+
+    if ($OnStatus) { & $OnStatus "対象ファイルをスキャン中..." 1 }
+
+    $fileEntries = New-Object System.Collections.ArrayList
+    $emptyDirEntries = New-Object System.Collections.ArrayList
+    $usedRootNames = @{}
+
+    foreach ($p in $Paths) {
+        $item = Get-Item -LiteralPath $p
+        $baseName = $item.Name
+        $entryRoot = $baseName
+        $idx = 2
+        while ($usedRootNames.ContainsKey($entryRoot)) {
+            if ($item.PSIsContainer) {
+                $entryRoot = "${baseName}_$idx"
+            } else {
+                $stem = [System.IO.Path]::GetFileNameWithoutExtension($baseName)
+                $ext = [System.IO.Path]::GetExtension($baseName)
+                $entryRoot = "${stem}_$idx$ext"
+            }
+            $idx++
+        }
+        $usedRootNames[$entryRoot] = $true
+
+        if ($item.PSIsContainer) {
+            Collect-ZipEntriesRecursive -SourceDir $item.FullName -EntryPrefix $entryRoot -FileEntries $fileEntries -EmptyDirEntries $emptyDirEntries
+        } else {
+            [void]$fileEntries.Add([PSCustomObject]@{
+                SourcePath = $item.FullName
+                EntryName  = $entryRoot
+                ShortName  = $item.Name
+                Length     = [long]$item.Length
+            })
+        }
+    }
+
+    $totalFiles = $fileEntries.Count
+    [long]$totalBytes = 0
+    foreach ($fe in $fileEntries) { $totalBytes += [long]$fe.Length }
+    $zipFileNameOnly = [System.IO.Path]::GetFileName($DestZipPath)
+
+    if ($OnLog) {
+        & $OnLog ("ZIP作成開始: {0}（対象 {1}ファイル / 合計 {2}）" -f $zipFileNameOnly, $totalFiles, (Format-FileSize -Bytes $totalBytes))
+    }
+    if ($OnStatus) {
+        & $OnStatus ("ZIP作成中: 0/{0} 件 (0%) | 0 B / {1}" -f $totalFiles, (Format-FileSize -Bytes $totalBytes)) 0
+    }
+
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    [long]$processedBytes = 0
+    $lastUiMs = -1000
+    $lastLogBucket = 0
+    $buffer = New-Object byte[] 262144 # 256 KB
+
     $fs = [System.IO.File]::Open($DestZipPath, [System.IO.FileMode]::Create)
     try {
         $archive = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create, $false, [System.Text.Encoding]::UTF8)
         try {
-            $usedRootNames = @{}
-            foreach ($p in $Paths) {
-                $item = Get-Item -LiteralPath $p
-                $baseName = $item.Name
-                $entryRoot = $baseName
-                $idx = 2
-                while ($usedRootNames.ContainsKey($entryRoot)) {
-                    if ($item.PSIsContainer) {
-                        $entryRoot = "${baseName}_$idx"
-                    } else {
-                        $stem = [System.IO.Path]::GetFileNameWithoutExtension($baseName)
-                        $ext = [System.IO.Path]::GetExtension($baseName)
-                        $entryRoot = "${stem}_$idx$ext"
-                    }
-                    $idx++
-                }
-                $usedRootNames[$entryRoot] = $true
+            foreach ($emptyDir in $emptyDirEntries) {
+                $archive.CreateEntry($emptyDir) | Out-Null
+            }
 
-                if ($OnStatus) { & $OnStatus "ZIP圧縮中: $entryRoot" }
-                if ($item.PSIsContainer) {
-                    Add-DirectoryToZip -Archive $archive -SourceDir $item.FullName -EntryPrefix $entryRoot
-                } else {
-                    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                        $Archive,
-                        $item.FullName,
-                        $entryRoot,
-                        [System.IO.Compression.CompressionLevel]::Optimal
-                    ) | Out-Null
+            for ($i = 0; $i -lt $totalFiles; $i++) {
+                $fe = $fileEntries[$i]
+                $entry = $archive.CreateEntry($fe.EntryName, [System.IO.Compression.CompressionLevel]::Optimal)
+                try { $entry.LastWriteTime = [System.IO.File]::GetLastWriteTime($fe.SourcePath) } catch { }
+
+                $entryStream = $entry.Open()
+                try {
+                    $srcStream = [System.IO.File]::Open($fe.SourcePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                    try {
+                        while ($true) {
+                            $readCount = $srcStream.Read($buffer, 0, $buffer.Length)
+                            if ($readCount -le 0) { break }
+                            $entryStream.Write($buffer, 0, $readCount)
+                            $processedBytes += $readCount
+
+                            $nowMs = $sw.ElapsedMilliseconds
+                            if (($nowMs - $lastUiMs) -ge 90) {
+                                $lastUiMs = $nowMs
+                                $pct = if ($totalBytes -gt 0) { [int][Math]::Min(99, [Math]::Floor(($processedBytes * 100.0) / $totalBytes)) } else { [int][Math]::Floor((($i + 1) * 100.0) / [Math]::Max(1, $totalFiles)) }
+                                $speedStr = if ($sw.Elapsed.TotalSeconds -ge 0.3) { "{0:N1} MB/s" -f (($processedBytes / 1MB) / $sw.Elapsed.TotalSeconds) } else { "-- MB/s" }
+                                $elStr = Format-ElapsedTime -Elapsed $sw.Elapsed
+                                if ($OnStatus) {
+                                    & $OnStatus ("ZIP作成中: {0}/{1} 件 ({2}%) | {3} / {4} ({5}) | 経過 {6} | {7}" -f ($i + 1), $totalFiles, $pct, (Format-FileSize -Bytes $processedBytes), (Format-FileSize -Bytes $totalBytes), $speedStr, $elStr, $fe.ShortName) $pct
+                                }
+                                $bucket = [int][Math]::Floor($pct / 20)
+                                if ($bucket -gt $lastLogBucket -and $bucket -ge 1 -and $bucket -le 4) {
+                                    $lastLogBucket = $bucket
+                                    if ($OnLog) {
+                                        & $OnLog ("ZIP圧縮進捗: {0}%（{1}/{2}件 / {3} / {4} / 経過 {5}）" -f $pct, ($i + 1), $totalFiles, (Format-FileSize -Bytes $processedBytes), (Format-FileSize -Bytes $totalBytes), $elStr)
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        $srcStream.Dispose()
+                    }
+                } finally {
+                    $entryStream.Dispose()
+                }
+
+                $doneCount = $i + 1
+                $afterMs = $sw.ElapsedMilliseconds
+                if (($afterMs - $lastUiMs) -ge 90 -or $doneCount -eq $totalFiles) {
+                    $lastUiMs = $afterMs
+                    $pctDone = if ($totalBytes -gt 0) { [int][Math]::Min(100, [Math]::Floor(($processedBytes * 100.0) / $totalBytes)) } else { [int][Math]::Floor(($doneCount * 100.0) / [Math]::Max(1, $totalFiles)) }
+                    $speedStr = if ($sw.Elapsed.TotalSeconds -ge 0.3) { "{0:N1} MB/s" -f (($processedBytes / 1MB) / $sw.Elapsed.TotalSeconds) } else { "-- MB/s" }
+                    $elStr = Format-ElapsedTime -Elapsed $sw.Elapsed
+                    if ($OnStatus) {
+                        & $OnStatus ("ZIP作成中: {0}/{1} 件 ({2}%) | {3} / {4} ({5}) | 経過 {6} | {7}" -f $doneCount, $totalFiles, $pctDone, (Format-FileSize -Bytes $processedBytes), (Format-FileSize -Bytes $totalBytes), $speedStr, $elStr, $fe.ShortName) $pctDone
+                    }
                 }
             }
         } finally {
@@ -369,6 +595,13 @@ function Create-ArchiveFromPaths {
     } finally {
         $fs.Dispose()
     }
+
+    $sw.Stop()
+    [long]$finalZipBytes = 0
+    try { $finalZipBytes = (Get-Item -LiteralPath $DestZipPath).Length } catch { }
+    $summary = "ZIP作成完了: {0}（{1}ファイル / 元 {2} → ZIP {3} / 所要 {4}）" -f $zipFileNameOnly, $totalFiles, (Format-FileSize -Bytes $totalBytes), (Format-FileSize -Bytes $finalZipBytes), (Format-ElapsedTime -Elapsed $sw.Elapsed)
+    if ($OnStatus) { & $OnStatus $summary 100 }
+    if ($OnLog) { & $OnLog $summary }
 }
 
 function Get-GigaFileServer {
@@ -531,11 +764,15 @@ function Set-GigaFileDownloadPassword {
 # ==================================================
 $Form = New-Object System.Windows.Forms.Form
 $Form.Text = "ギガファイル便 自動アップロードツール"
-$Form.Size = New-Object System.Drawing.Size(720, 810)
-$Form.MinimumSize = New-Object System.Drawing.Size(680, 760)
+$Form.Size = New-Object System.Drawing.Size(720, 840)
+$Form.MinimumSize = New-Object System.Drawing.Size(680, 790)
 $Form.StartPosition = "CenterScreen"
 $Form.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.5)
 $Form.BackColor = [System.Drawing.Color]::FromArgb(246, 248, 250)
+try {
+    $gigaIco = Join-Path (Split-Path -Parent $BaseDir) "icons\gigafile.ico"
+    if (Test-Path -LiteralPath $gigaIco) { $Form.Icon = New-Object System.Drawing.Icon($gigaIco) }
+} catch {}
 
 $MarginX = 16
 $ContentW = 672
@@ -562,11 +799,11 @@ if ($TreeView.Nodes.Count -le 5) {
     $TreeView.ExpandAll()
 }
 
-# --- 第2段：アップロード設定エリア（かぶり解消・高さ拡張・子フォルダ一括チェックボックス） ---
+# --- 第2段：アップロード設定エリア（かぶり解消・高さ拡張・子フォルダ一括＆送付済みチェックボックス） ---
 $GrpConfig = New-Object System.Windows.Forms.GroupBox
 $GrpConfig.Text = "2. アップロード設定（フォルダや複数選択時は自動で1つのZIPにまとめて送信します）"
 $GrpConfig.Location = New-Object System.Drawing.Point($MarginX, 205)
-$GrpConfig.Size = New-Object System.Drawing.Size($ContentW, 145)
+$GrpConfig.Size = New-Object System.Drawing.Size($ContentW, 172)
 $GrpConfig.Anchor = "Top,Left,Right"
 $Form.Controls.Add($GrpConfig)
 
@@ -605,7 +842,7 @@ $GrpConfig.Controls.Add($LblCustomName)
 $TxtCustomFileName = New-Object System.Windows.Forms.TextBox
 $TxtCustomFileName.Location = New-Object System.Drawing.Point(165, 62)
 $TxtCustomFileName.Size = New-Object System.Drawing.Size(490, 26)
-$TxtCustomFileName.MaxLength = 100
+$TxtCustomFileName.MaxLength = 200
 $GrpConfig.Controls.Add($TxtCustomFileName)
 
 $ChkBatchSubFolders = New-Object System.Windows.Forms.CheckBox
@@ -614,14 +851,32 @@ $ChkBatchSubFolders.Location = New-Object System.Drawing.Point(14, 102)
 $ChkBatchSubFolders.AutoSize = $true
 $GrpConfig.Controls.Add($ChkBatchSubFolders)
 
-# 自動命名ZIPの初期設定
-$suggestedZipName = Get-AutoZipSuggestedName -TargetPath $ValidPaths[0]
+$ChkMarkSent = New-Object System.Windows.Forms.CheckBox
+$ChkMarkSent.Text = "アップロード完了時に「送付済み」へ更新する（未チェック時はDMコピーで更新）"
+$ChkMarkSent.Location = New-Object System.Drawing.Point(14, 132)
+$ChkMarkSent.AutoSize = $true
+$ChkMarkSent.Checked = $false
+$GrpConfig.Controls.Add($ChkMarkSent)
+
+# 自動命名ZIPの初期設定（明示指定があれば優先）
+$suggestedZipName = if (-not [string]::IsNullOrWhiteSpace($DefaultZipName)) {
+    $cleanDef = ConvertTo-SafeZipSegment -Text $DefaultZipName
+    if ([string]::IsNullOrWhiteSpace($cleanDef)) {
+        Get-AutoZipSuggestedName -TargetPath $ValidPaths[0]
+    } elseif ($cleanDef.EndsWith(".zip", [System.StringComparison]::OrdinalIgnoreCase)) {
+        $cleanDef
+    } else {
+        $cleanDef + ".zip"
+    }
+} else {
+    Get-AutoZipSuggestedName -TargetPath $ValidPaths[0]
+}
 $TxtCustomFileName.Text = $suggestedZipName
 
 # --- 第3段：実行ボタン＆プログレスバーエリア ---
 $BtnStart = New-Object System.Windows.Forms.Button
 $BtnStart.Text = "アップロード開始"
-$BtnStart.Location = New-Object System.Drawing.Point($MarginX, 360)
+$BtnStart.Location = New-Object System.Drawing.Point($MarginX, 386)
 $BtnStart.Size = New-Object System.Drawing.Size(165, 38)
 $BtnStart.BackColor = [System.Drawing.Color]::FromArgb(26, 115, 232)
 $BtnStart.ForeColor = [System.Drawing.Color]::White
@@ -630,7 +885,7 @@ $BtnStart.Font = New-Object System.Drawing.Font("Yu Gothic UI", 10, [System.Draw
 $Form.Controls.Add($BtnStart)
 
 $ProgressBar = New-Object System.Windows.Forms.ProgressBar
-$ProgressBar.Location = New-Object System.Drawing.Point(192, 360)
+$ProgressBar.Location = New-Object System.Drawing.Point(192, 386)
 $ProgressBar.Size = New-Object System.Drawing.Size(($ContentW - 176), 20)
 $ProgressBar.Anchor = "Top,Left,Right"
 $ProgressBar.Minimum = 0
@@ -639,23 +894,24 @@ $Form.Controls.Add($ProgressBar)
 
 $LblStatus = New-Object System.Windows.Forms.Label
 $LblStatus.Text = "待機中：「アップロード開始」を押してください。"
-$LblStatus.Location = New-Object System.Drawing.Point(192, 383)
-$LblStatus.Size = New-Object System.Drawing.Size(($ContentW - 176), 18)
+$LblStatus.Location = New-Object System.Drawing.Point(192, 409)
+$LblStatus.Size = New-Object System.Drawing.Size(($ContentW - 176), 20)
 $LblStatus.Anchor = "Top,Left,Right"
-$LblStatus.ForeColor = [System.Drawing.Color]::FromArgb(60, 64, 67)
+$LblStatus.AutoEllipsis = $true
+$LblStatus.ForeColor = [System.Drawing.Color]::FromArgb(15, 118, 110)
 $Form.Controls.Add($LblStatus)
 
 # --- 第4段：リアルタイム処理状況履歴エリア ---
 $GrpLog = New-Object System.Windows.Forms.GroupBox
 $GrpLog.Text = "3. リアルタイム処理状況"
-$GrpLog.Location = New-Object System.Drawing.Point($MarginX, 400)
-$GrpLog.Size = New-Object System.Drawing.Size($ContentW, 135)
+$GrpLog.Location = New-Object System.Drawing.Point($MarginX, 432)
+$GrpLog.Size = New-Object System.Drawing.Size($ContentW, 134)
 $GrpLog.Anchor = "Top,Bottom,Left,Right"
 $Form.Controls.Add($GrpLog)
 
 $TxtStatusLog = New-Object System.Windows.Forms.TextBox
 $TxtStatusLog.Location = New-Object System.Drawing.Point(12, 22)
-$TxtStatusLog.Size = New-Object System.Drawing.Size(($ContentW - 24), 103)
+$TxtStatusLog.Size = New-Object System.Drawing.Size(($ContentW - 24), 106)
 $TxtStatusLog.Anchor = "Top,Bottom,Left,Right"
 $TxtStatusLog.Multiline = $true
 $TxtStatusLog.ReadOnly = $true
@@ -667,7 +923,7 @@ $GrpLog.Controls.Add($TxtStatusLog)
 # --- 第5段：完了結果＆ユーティリティ操作エリア ---
 $GrpResult = New-Object System.Windows.Forms.GroupBox
 $GrpResult.Text = "4. 発行結果（完了時に履歴メモ帳も自動で開きます）"
-$GrpResult.Location = New-Object System.Drawing.Point($MarginX, 545)
+$GrpResult.Location = New-Object System.Drawing.Point($MarginX, 574)
 $GrpResult.Size = New-Object System.Drawing.Size($ContentW, 102)
 $GrpResult.Anchor = "Bottom,Left,Right"
 $Form.Controls.Add($GrpResult)
@@ -740,21 +996,21 @@ $script:LastExpiryDate = ""
 # --- 最下部フッター操作行 ---
 $BtnOpenHistory = New-Object System.Windows.Forms.Button
 $BtnOpenHistory.Text = "履歴フォルダを開く"
-$BtnOpenHistory.Location = New-Object System.Drawing.Point($MarginX, 660)
+$BtnOpenHistory.Location = New-Object System.Drawing.Point($MarginX, 688)
 $BtnOpenHistory.Size = New-Object System.Drawing.Size(150, 32)
 $BtnOpenHistory.Anchor = "Bottom,Left"
 $Form.Controls.Add($BtnOpenHistory)
 
 $BtnOpenErrorLog = New-Object System.Windows.Forms.Button
 $BtnOpenErrorLog.Text = "エラーログフォルダを開く"
-$BtnOpenErrorLog.Location = New-Object System.Drawing.Point(174, 660)
+$BtnOpenErrorLog.Location = New-Object System.Drawing.Point(174, 688)
 $BtnOpenErrorLog.Size = New-Object System.Drawing.Size(175, 32)
 $BtnOpenErrorLog.Anchor = "Bottom,Left"
 $Form.Controls.Add($BtnOpenErrorLog)
 
 $BtnClose = New-Object System.Windows.Forms.Button
 $BtnClose.Text = "閉じる"
-$BtnClose.Location = New-Object System.Drawing.Point(($MarginX + $ContentW - 105), 660)
+$BtnClose.Location = New-Object System.Drawing.Point(($MarginX + $ContentW - 105), 688)
 $BtnClose.Size = New-Object System.Drawing.Size(105, 32)
 $BtnClose.Anchor = "Bottom,Right"
 $Form.Controls.Add($BtnClose)
@@ -854,6 +1110,7 @@ $BtnStart.Add_Click({
     $CmbDays.Enabled = $false
     $TxtPass.Enabled = $false
     $ChkBatchSubFolders.Enabled = $false
+    $ChkMarkSent.Enabled = $false
     $BtnCopyUrl.Enabled = $false
     $BtnOpenUrl.Enabled = $false
     $BtnCopyDelKey.Enabled = $false
@@ -893,10 +1150,13 @@ $BtnStart.Add_Click({
                 $sName = $subDir.Name
                 $autoZip = Get-AutoZipSuggestedName -TargetPath $subDir.FullName
                 $zipPath = Join-Path $workDir $autoZip
-                Append-UiLog "子フォルダ圧縮中: $sName ➔ $autoZip"
+                Append-UiLog "子フォルダ圧縮中: $sName -> $autoZip"
                 Create-ArchiveFromPaths -Paths @($subDir.FullName) -DestZipPath $zipPath -OnStatus {
-                    param($s)
-                    Set-UiStatus "子フォルダ圧縮 ($sName): $s" 10
+                    param($s, $pct)
+                    Set-UiStatus "[$sName] $s" $pct
+                } -OnLog {
+                    param($msg)
+                    Append-UiLog "[$sName] $msg"
                 }
                 $uploadTargets += [PSCustomObject]@{
                     ZipPath = $zipPath
@@ -922,11 +1182,13 @@ $BtnStart.Add_Click({
                 $zipName = "${zipBaseName}.zip"
                 $zipPath = Join-Path $workDir $zipName
 
-                Append-UiLog "ZIPファイルを作成しています: $zipName"
-                Set-UiStatus "ZIPファイル作成中..." 5
+                Set-UiStatus "ZIPファイル作成準備中..." 0
                 Create-ArchiveFromPaths -Paths $ValidPaths -DestZipPath $zipPath -OnStatus {
-                    param($s)
-                    Set-UiStatus $s 10
+                    param($s, $pct)
+                    Set-UiStatus $s $pct
+                } -OnLog {
+                    param($msg)
+                    Append-UiLog $msg
                 }
                 $uploadTargets += [PSCustomObject]@{
                     ZipPath = $zipPath
@@ -984,13 +1246,91 @@ $BtnStart.Add_Click({
         [void]$hsb.AppendLine("==================================================")
         [void]$hsb.AppendLine("")
 
+        $markSentChecked = [bool]$ChkMarkSent.Checked
+        $ptSyncReady = $false
+        $ptConfig = $null
+        try {
+            $parentPtRoot = if (-not [string]::IsNullOrWhiteSpace($PSScriptRoot)) { Split-Path -Parent $PSScriptRoot } else { "D:\PhotoTools" }
+            $commonDir = Join-Path $parentPtRoot "common"
+            if (-not (Test-Path -LiteralPath $commonDir) -and (Test-Path -LiteralPath "D:\PhotoTools\common")) {
+                $parentPtRoot = "D:\PhotoTools"
+                $commonDir = "D:\PhotoTools\common"
+            }
+            $reqHelpers = @("ConfigHelper.ps1", "PhotoInfoHelper.ps1", "PhotoEditorLogic.ps1", "ExcelHelper.ps1")
+            $allExist = $true
+            foreach ($hf in $reqHelpers) {
+                if (-not (Test-Path -LiteralPath (Join-Path $commonDir $hf))) { $allExist = $false; break }
+            }
+            if ($allExist) {
+                foreach ($hf in $reqHelpers) {
+                    . (Join-Path $commonDir $hf)
+                }
+                $ptConfig = Get-PhotoToolsConfig -RootDir $parentPtRoot
+                if ($null -ne $ptConfig) { $ptSyncReady = $true }
+            }
+        } catch {
+            $ptSyncReady = $false
+        }
+
+        $syncedLedgerRecords = New-Object System.Collections.ArrayList
+
         foreach ($ur in $uploadedResults) {
             [void]$hsb.AppendLine("■ 対象：$($ur.TargetName)")
             [void]$hsb.AppendLine("URL：$($ur.Url)")
             [void]$hsb.AppendLine("削除キー：$($ur.DelKey)")
             [void]$hsb.AppendLine("--------------------------------------------------")
 
-            # 写真情報.txt がある場合はURL・DLパスワード・保持期限を自動記録し送付済みへ更新
+            $passNote = if (-not [string]::IsNullOrWhiteSpace($dlPass)) { " / PW: $dlPass" } else { "" }
+            $expNote  = if (-not [string]::IsNullOrWhiteSpace($expiryDateText)) { " / 期限: $expiryDateText" } else { "" }
+            $delNote  = if (-not [string]::IsNullOrWhiteSpace([string]$ur.DelKey) -and [string]$ur.DelKey -ne "（取得なし）") { " / 削除キー: $($ur.DelKey)" } else { "" }
+            $memoLine = "【ギガファイル便】$($ur.Url)${passNote}${expNote}${delNote}"
+
+            if ($ptSyncReady -and -not [string]::IsNullOrWhiteSpace([string]$ur.FolderPath) -and (Test-Path -LiteralPath $ur.FolderPath -PathType Container)) {
+                try {
+                    $pairedDirs = New-Object System.Collections.Generic.List[string]
+                    [void]$pairedDirs.Add($ur.FolderPath)
+                    if (Get-Command Resolve-PairedPhotoFolders -ErrorAction SilentlyContinue) {
+                        $pairedObj = Resolve-PairedPhotoFolders -TargetPath $ur.FolderPath -Config $ptConfig
+                        foreach ($candDir in @($pairedObj.DevFolder, $pairedObj.ImportFolder, $pairedObj.Target)) {
+                            if (-not [string]::IsNullOrWhiteSpace([string]$candDir) -and (Test-Path -LiteralPath $candDir -PathType Container)) {
+                                if (-not ($pairedDirs | Where-Object { $_ -ieq $candDir })) {
+                                    [void]$pairedDirs.Add([string]$candDir)
+                                }
+                            }
+                        }
+                    }
+                    $primaryUpdatedInfo = $null
+                    foreach ($pDir in $pairedDirs) {
+                        $infoObj = Read-PhotoInfoTxt -FolderPath $pDir -Config $ptConfig
+                        $infoObj.ShareUrl = [string]$ur.Url
+                        $infoObj.GigaFileLink = [string]$ur.Url
+                        if (-not [string]::IsNullOrWhiteSpace($dlPass)) { $infoObj.DlPassword = $dlPass }
+                        if (-not [string]::IsNullOrWhiteSpace($expiryDateText)) { $infoObj.GigaFileExpiry = $expiryDateText }
+                        if ($markSentChecked) {
+                            $infoObj.SentStatus = "送付済み"
+                            $infoObj.IsSent = $true
+                        }
+                        if ([string]::IsNullOrWhiteSpace([string]$infoObj.Notes)) {
+                            $infoObj.Notes = $memoLine
+                        } elseif ([string]$infoObj.Notes -notmatch [regex]::Escape([string]$ur.Url)) {
+                            $infoObj.Notes = ([string]$infoObj.Notes).TrimEnd() + "`r`n" + $memoLine
+                        }
+                        [void](Write-PhotoInfoTxt -FolderPath $pDir -Info $infoObj)
+                        if ($pDir -ieq $ur.FolderPath -or $null -eq $primaryUpdatedInfo) {
+                            $primaryUpdatedInfo = $infoObj
+                        }
+                    }
+                    if ($null -ne $primaryUpdatedInfo) {
+                        [void]$syncedLedgerRecords.Add($primaryUpdatedInfo)
+                    }
+                    Append-UiLog "写真情報.txt（ペア同期）を更新しました: $($ur.TargetName)"
+                    continue
+                } catch {
+                    Write-ProcessLog "ペア同期記録に失敗したため単体記録へフォールバック: $($_.Exception.Message)" "WARN"
+                }
+            }
+
+            # フォールバック：単体起動時など、写真情報.txt がある場合のみ直接更新
             $infoTxt = Join-Path $ur.FolderPath "写真情報.txt"
             if (Test-Path -LiteralPath $infoTxt) {
                 try {
@@ -1003,7 +1343,7 @@ $BtnStart.Add_Click({
                     } elseif ($infoContent -match '【ギガファイë便リンク】.*') {
                         $infoContent = $infoContent -replace '【ギガファイë便リンク】.*', "【ギガファイë便リンク】$($ur.Url)"
                     }
-                    if ($infoContent -match '【データ送付状況】.*') {
+                    if ($markSentChecked -and $infoContent -match '【データ送付状況】.*') {
                         $infoContent = $infoContent -replace '【データ送付状況】.*', "【データ送付状況】送付済み"
                     }
                     if (-not [string]::IsNullOrWhiteSpace($dlPass)) {
@@ -1025,6 +1365,16 @@ $BtnStart.Add_Click({
             }
         }
 
+        if ($ptSyncReady -and $syncedLedgerRecords.Count -gt 0 -and (Get-Command Sync-RecordsToExcelLedger -ErrorAction SilentlyContinue)) {
+            try {
+                Sync-RecordsToExcelLedger -Config $ptConfig -Records @($syncedLedgerRecords)
+                Append-UiLog "Excel管理台帳へアップロード結果を同期しました（$($syncedLedgerRecords.Count)件）。"
+            } catch {
+                Write-ProcessLog "Excel台帳同期スキップ/警告: $($_.Exception.Message)" "WARN"
+                Append-UiLog "警告: Excel管理台帳への同期に失敗しました（写真情報.txtは保存済み）: $($_.Exception.Message)"
+            }
+        }
+
         $histFileName = "gigafile_batch_" + (Get-Date).ToString("yyyyMMdd_HHmmss") + ".txt"
         $histFilePath = Join-Path $HistoryDir $histFileName
         $utf8Bom = New-Object System.Text.UTF8Encoding($true)
@@ -1042,6 +1392,7 @@ $BtnStart.Add_Click({
                     Password     = $dlPass
                     LifetimeDays = $lifetimeDays
                     ExpiryDate   = $expiryDateText
+                    MarkSent     = $markSentChecked
                     Files        = @($uploadedResults | ForEach-Object { $_.TargetName })
                     UploadedAt   = $nowDisp
                 }
@@ -1091,6 +1442,7 @@ $BtnStart.Add_Click({
         $CmbDays.Enabled = $true
         $TxtPass.Enabled = $true
         $ChkBatchSubFolders.Enabled = $true
+        $ChkMarkSent.Enabled = $true
     }
 })
 

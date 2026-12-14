@@ -79,6 +79,12 @@ function Get-PhotoToolsConfig {
             MegaRemoteRoot = "/写真1/現像後"
             MegaLogPath    = ""
         }
+        FolderRename = @{
+            RenamePattern          = "NameAndCharacter"
+            RenameMultiPersonMode  = "FirstPerson"
+            RenameKeepNumberPrefix = $false
+            RenameOnEditorSave     = $false
+        }
     }
 
     $flat = @{}
@@ -196,6 +202,29 @@ function Get-PhotoToolsConfig {
     $cfg["MegaLogPath"]          = $megaLog
     $cfg["MegaSyncRootPath"]     = $megaSync
 
+    $renamePattern   = & $pick @("RenamePattern") "NameAndCharacter"
+    $renameMultiMode = & $pick @("RenameMultiPersonMode") "FirstPerson"
+    $parseBoolPref = {
+        param([string]$rawVal, [bool]$defVal)
+        if ([string]::IsNullOrWhiteSpace($rawVal)) { return $defVal }
+        $lv = $rawVal.Trim().ToLowerInvariant()
+        if ($lv -in @("true", "1", "yes", "on")) { return $true }
+        if ($lv -in @("false", "0", "no", "off")) { return $false }
+        return $defVal
+    }
+    $renameKeepNum   = & $parseBoolPref (& $pick @("RenameKeepNumberPrefix") "False") $false
+    $renameOnSave    = & $parseBoolPref (& $pick @("RenameOnEditorSave") "False") $false
+
+    $cfg.FolderRename.RenamePattern          = $renamePattern
+    $cfg.FolderRename.RenameMultiPersonMode  = $renameMultiMode
+    $cfg.FolderRename.RenameKeepNumberPrefix = $renameKeepNum
+    $cfg.FolderRename.RenameOnEditorSave     = $renameOnSave
+
+    $cfg["RenamePattern"]          = $renamePattern
+    $cfg["RenameMultiPersonMode"]  = $renameMultiMode
+    $cfg["RenameKeepNumberPrefix"] = $renameKeepNum
+    $cfg["RenameOnEditorSave"]     = $renameOnSave
+
     return $cfg
 }
 
@@ -231,13 +260,37 @@ function Get-ArchiveSubPathForDate {
         [hashtable]$Config = $null
     )
     if ($null -eq $Config) { $Config = Get-PhotoToolsConfig }
+    $parseQMonths = {
+        param($rawVal, [int[]]$defArr)
+        if ($null -eq $rawVal) { return $defArr }
+        $nums = New-Object System.Collections.Generic.List[int]
+        if ($rawVal -is [string]) {
+            foreach ($tok in ($rawVal -split '[,\s;]+')) {
+                $n = 0
+                if ([int]::TryParse($tok.Trim(), [ref]$n) -and $n -ge 1 -and $n -le 12) { [void]$nums.Add($n) }
+            }
+        } else {
+            foreach ($v in @($rawVal)) {
+                $n = 0
+                if ([int]::TryParse(([string]$v).Trim(), [ref]$n) -and $n -ge 1 -and $n -le 12) { [void]$nums.Add($n) }
+            }
+        }
+        if ($nums.Count -gt 0) { return @($nums.ToArray()) }
+        return $defArr
+    }
+    $ap = if ($null -ne $Config -and $Config.ContainsKey("ArchivePeriod") -and $Config.ArchivePeriod -is [System.Collections.IDictionary]) { $Config.ArchivePeriod } else { @{} }
+    $q1 = & $parseQMonths $(if ($ap.ContainsKey("Q1_Months")) { $ap["Q1_Months"] } else { $null }) @(1, 2, 3)
+    $q2 = & $parseQMonths $(if ($ap.ContainsKey("Q2_Months")) { $ap["Q2_Months"] } else { $null }) @(4, 5, 6)
+    $q3 = & $parseQMonths $(if ($ap.ContainsKey("Q3_Months")) { $ap["Q3_Months"] } else { $null }) @(7, 8, 9)
+    $q4 = & $parseQMonths $(if ($ap.ContainsKey("Q4_Months")) { $ap["Q4_Months"] } else { $null }) @(10, 11, 12)
+
     $yearFolder = "{0}年" -f $TargetDate.Year
     $m = $TargetDate.Month
     $qNum = 1
-    if ($Config.ArchivePeriod.Q1_Months -contains $m) { $qNum = 1 }
-    elseif ($Config.ArchivePeriod.Q2_Months -contains $m) { $qNum = 2 }
-    elseif ($Config.ArchivePeriod.Q3_Months -contains $m) { $qNum = 3 }
-    elseif ($Config.ArchivePeriod.Q4_Months -contains $m) { $qNum = 4 }
+    if ($q1 -contains $m) { $qNum = 1 }
+    elseif ($q2 -contains $m) { $qNum = 2 }
+    elseif ($q3 -contains $m) { $qNum = 3 }
+    elseif ($q4 -contains $m) { $qNum = 4 }
     $quarterFolder = "{0}期" -f $qNum
     return (Join-Path $yearFolder $quarterFolder)
 }
@@ -348,6 +401,13 @@ function Save-PhotoToolsSettingsIni {
     [void]$sb.AppendLine("MegaCmdPath=" + (& $getVal "Mega" "MegaCmdPath" "").Trim())
     [void]$sb.AppendLine("MegaRemoteRoot=" + (& $getVal "Mega" "MegaRemoteRoot" "/写真1/現像後").Trim())
     [void]$sb.AppendLine("MegaLogPath=" + (& $getVal "Mega" "MegaLogPath" "").Trim())
+    [void]$sb.AppendLine("")
+
+    [void]$sb.AppendLine("[FolderRename]")
+    [void]$sb.AppendLine("RenamePattern=" + (& $getVal "FolderRename" "RenamePattern" "NameAndCharacter").Trim())
+    [void]$sb.AppendLine("RenameMultiPersonMode=" + (& $getVal "FolderRename" "RenameMultiPersonMode" "FirstPerson").Trim())
+    [void]$sb.AppendLine("RenameKeepNumberPrefix=" + (& $getVal "FolderRename" "RenameKeepNumberPrefix" "False").Trim())
+    [void]$sb.AppendLine("RenameOnEditorSave=" + (& $getVal "FolderRename" "RenameOnEditorSave" "False").Trim())
 
     if (Test-Path -LiteralPath $IniPath) {
         Copy-Item -LiteralPath $IniPath -Destination ($IniPath + ".bak") -Force -ErrorAction SilentlyContinue

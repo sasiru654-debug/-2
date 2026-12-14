@@ -31,15 +31,21 @@ function Show-PhotoToolsSettingsDialog {
     $commonDir = Join-Path $RootDir "common"
     $cfgHelper = Join-Path $commonDir "ConfigHelper.ps1"
     $logHelper = Join-Path $commonDir "LogHelper.ps1"
-    $msgHelper = Join-Path $commonDir "MessageTemplateHelper.ps1"
-    $aiHelper  = Join-Path $commonDir "GeminiCharacterHelper.ps1"
-    if (Test-Path -LiteralPath $cfgHelper) { . $cfgHelper }
-    if (Test-Path -LiteralPath $logHelper) { . $logHelper }
-    if (Test-Path -LiteralPath $msgHelper) { . $msgHelper }
-    if (Test-Path -LiteralPath $aiHelper)  { . $aiHelper }
+    $msgHelper   = Join-Path $commonDir "MessageTemplateHelper.ps1"
+    $aiHelper    = Join-Path $commonDir "GeminiCharacterHelper.ps1"
+    $sceneHelper = Join-Path $commonDir "SceneHelper.ps1"
+    if (Test-Path -LiteralPath $cfgHelper)   { . $cfgHelper }
+    if (Test-Path -LiteralPath $logHelper)   { . $logHelper }
+    if (Test-Path -LiteralPath $msgHelper)   { . $msgHelper }
+    if (Test-Path -LiteralPath $aiHelper)    { . $aiHelper }
+    if (Test-Path -LiteralPath $sceneHelper) { . $sceneHelper }
 
     $iniPath = Join-Path $RootDir "settings.ini"
     $cfg = Get-PhotoToolsConfig -IniPath $iniPath -RootDir $RootDir
+    if (Get-Command Ensure-SceneHistoryFile -ErrorAction SilentlyContinue) {
+        $shPath = if ($cfg.ContainsKey("SceneHistoryPath")) { [string]$cfg["SceneHistoryPath"] } else { "" }
+        Ensure-SceneHistoryFile -Config $cfg -HistoryPath $shPath
+    }
 
     # 生のsettings.ini値も取得（空欄保持が必要な MegaCmdPath / MegaSyncRootPath 等のため）
     $rawIniMap = @{}
@@ -69,6 +75,10 @@ function Show-PhotoToolsSettingsDialog {
     $dlg.StartPosition = if ($null -ne $OwnerForm) { "CenterParent" } else { "CenterScreen" }
     $dlg.Font = New-Object System.Drawing.Font("Meiryo UI", 9)
     $dlg.BackColor = [System.Drawing.Color]::FromArgb(245, 247, 250)
+    try {
+        $icoPath = Join-Path $RootDir "icons\phototools.ico"
+        if (Test-Path -LiteralPath $icoPath) { $dlg.Icon = New-Object System.Drawing.Icon($icoPath) }
+    } catch {}
 
     $script:SettingsDirty = $false
     $script:SettingsSaved = $false
@@ -510,7 +520,7 @@ function Show-PhotoToolsSettingsDialog {
 
     # 上段: 定型文テンプレート管理
     $grpTplMgr = New-Object System.Windows.Forms.GroupBox
-    $grpTplMgr.Text = "送付メッセージ定型文（イベント・個撮・併せ・その他と連動）  保存先: $msgTplPath"
+    $grpTplMgr.Text = "送付メッセージ定型文（イベント・個撮・併せ・スタジオ・その他と連動）  保存先: $msgTplPath"
     $grpTplMgr.Location = New-Object System.Drawing.Point(12, 10)
     $grpTplMgr.Size = New-Object System.Drawing.Size(808, 304)
     $grpTplMgr.Anchor = "Top, Left, Right"
@@ -562,7 +572,7 @@ function Show-PhotoToolsSettingsDialog {
     $cmbTplCat.Location = New-Object System.Drawing.Point(628, 24)
     $cmbTplCat.Size = New-Object System.Drawing.Size(166, 24)
     $cmbTplCat.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
-    [void]$cmbTplCat.Items.AddRange(@("イベント", "個撮", "併せ", "その他", "共通"))
+    [void]$cmbTplCat.Items.AddRange(@("イベント", "個撮", "併せ", "スタジオ", "その他", "共通"))
     $cmbTplCat.SelectedIndex = 0
     $grpTplMgr.Controls.Add($cmbTplCat)
 
@@ -571,6 +581,14 @@ function Show-PhotoToolsSettingsDialog {
     $chkTplDefault.Location = New-Object System.Drawing.Point(242, 54)
     $chkTplDefault.AutoSize = $true
     $grpTplMgr.Controls.Add($chkTplDefault)
+
+    $btnTplRestore = New-Object System.Windows.Forms.Button
+    $btnTplRestore.Text = "初期補完"
+    $btnTplRestore.Location = New-Object System.Drawing.Point(518, 51)
+    $btnTplRestore.Size = New-Object System.Drawing.Size(88, 26)
+    $btnTplRestore.BackColor = [System.Drawing.Color]::FromArgb(241, 245, 249)
+    $btnTplRestore.FlatStyle = "Flat"
+    $grpTplMgr.Controls.Add($btnTplRestore)
 
     $btnSaveMsgTemplates = New-Object System.Windows.Forms.Button
     $btnSaveMsgTemplates.Text = "定型文・MEGA設定を保存"
@@ -871,6 +889,17 @@ function Show-PhotoToolsSettingsDialog {
         & $refreshTemplateListBox $nextIdx
     })
 
+    $btnTplRestore.Add_Click({
+        & $syncCurrentTemplateFromUI
+        $added = Merge-MissingDefaultMessageTemplates -TemplateList $script:TplWorkingList
+        if ($added -gt 0) {
+            & $refreshTemplateListBox ($script:TplWorkingList.Count - 1)
+            [System.Windows.Forms.MessageBox]::Show($dlg, "未登録区分の初期テンプレートを $added 件追加しました。`n保存ボタンでファイルへ反映してください。", "初期テンプレート補完", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+        } else {
+            [System.Windows.Forms.MessageBox]::Show($dlg, "全区分（イベント・個撮・併せ・スタジオ・その他・共通）のテンプレートは既に登録済みです。", "確認", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+        }
+    })
+
     $script:PrevMegaIdx = -1
     $cmbMegaPreset.Add_SelectedIndexChanged({
         if ($script:IsPopulatingMsgTplUI) { return }
@@ -966,7 +995,7 @@ function Show-PhotoToolsSettingsDialog {
     $aiSettingsObj = if (Get-Command Get-GeminiCharacterSettings -ErrorAction SilentlyContinue) {
         Get-GeminiCharacterSettings -RootDir $RootDir -Config $cfg
     } else {
-        [ordered]@{ Version = 1; ModelName = "gemini-2.5-flash"; PaidTierConfirmed = $false; MaxImageEdgePx = 640; JpegQuality = 75; DefaultMaskStyle = "Black"; DefaultOutputFormat = "CharWithSeries" }
+        [ordered]@{ Version = 1; ModelName = "gemini-4-hydrogen"; PaidTierConfirmed = $false; MaxImageEdgePx = 640; JpegQuality = 75; DefaultMaskStyle = "Black"; DefaultOutputFormat = "CharWithSeries" }
     }
     $aiKeyFilePath = if (Get-Command Get-GeminiKeyPath -ErrorAction SilentlyContinue) {
         Get-GeminiKeyPath -RootDir $RootDir -Config $cfg
@@ -1068,9 +1097,28 @@ function Show-PhotoToolsSettingsDialog {
     $cmbAiModel.Location = New-Object System.Drawing.Point(160, 27)
     $cmbAiModel.Size = New-Object System.Drawing.Size(260, 24)
     $cmbAiModel.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDown
-    [void]$cmbAiModel.Items.AddRange(@("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"))
-    $cmbAiModel.Text = [string]$aiSettingsObj["ModelName"]
+    [void]$cmbAiModel.Items.AddRange(@("gemini-4-hydrogen", "gemini-3.1-flash-lite", "gemini-4-neon", "gemini-4-carbon"))
+    $savedMdlText = [string]$aiSettingsObj["ModelName"]
+    if (-not [string]::IsNullOrWhiteSpace($savedMdlText) -and -not $cmbAiModel.Items.Contains($savedMdlText)) {
+        [void]$cmbAiModel.Items.Add($savedMdlText)
+    }
+    $cmbAiModel.Text = if (-not [string]::IsNullOrWhiteSpace($savedMdlText)) { $savedMdlText } else { "gemini-4-hydrogen" }
     $grpAiOpts.Controls.Add($cmbAiModel)
+
+    $btnAiFetchModels = New-Object System.Windows.Forms.Button
+    $btnAiFetchModels.Text = "モデル一覧を取得"
+    $btnAiFetchModels.Location = New-Object System.Drawing.Point(430, 25)
+    $btnAiFetchModels.Size = New-Object System.Drawing.Size(144, 28)
+    $btnAiFetchModels.BackColor = [System.Drawing.Color]::AliceBlue
+    $grpAiOpts.Controls.Add($btnAiFetchModels)
+
+    $lblAiModelHint = New-Object System.Windows.Forms.Label
+    $lblAiModelHint.Text = "※旧モデル404時は自動で最新へ切替"
+    $lblAiModelHint.Location = New-Object System.Drawing.Point(582, 31)
+    $lblAiModelHint.Size = New-Object System.Drawing.Size(210, 20)
+    $lblAiModelHint.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+    $lblAiModelHint.Font = New-Object System.Drawing.Font("Meiryo UI", 8)
+    $grpAiOpts.Controls.Add($lblAiModelHint)
 
     $lblAiMaxPx = New-Object System.Windows.Forms.Label
     $lblAiMaxPx.Text = "送信時の最大長辺 (px):"
@@ -1191,9 +1239,12 @@ function Show-PhotoToolsSettingsDialog {
             $maskCode = if ($cmbAiMaskStyle.SelectedIndex -eq 1) { "Mosaic" } else { "Black" }
             $maxEdgeVal = 640
             [void][int]::TryParse([string]$cmbAiMaxPx.SelectedItem, [ref]$maxEdgeVal)
+            $rawMdl = if (-not [string]::IsNullOrWhiteSpace($cmbAiModel.Text.Trim())) { $cmbAiModel.Text.Trim() } else { "gemini-4-hydrogen" }
+            $normMdl = if (Get-Command Normalize-GeminiModelName -ErrorAction SilentlyContinue) { Normalize-GeminiModelName -ModelName $rawMdl } else { $rawMdl }
+            $cmbAiModel.Text = $normMdl
             $payload = [ordered]@{
                 Version             = 1
-                ModelName           = if (-not [string]::IsNullOrWhiteSpace($cmbAiModel.Text.Trim())) { $cmbAiModel.Text.Trim() } else { "gemini-2.5-flash" }
+                ModelName           = $normMdl
                 PaidTierConfirmed   = [bool]$chkAiPaidTier.Checked
                 MaxImageEdgePx      = $maxEdgeVal
                 JpegQuality         = 75
@@ -1207,6 +1258,44 @@ function Show-PhotoToolsSettingsDialog {
         }
     })
 
+    $btnAiFetchModels.Add_Click({
+        try {
+            $apiKey = $txtAiKeyInput.Text.Trim()
+            if ([string]::IsNullOrWhiteSpace($apiKey)) {
+                $apiKey = Get-GeminiApiKeyDecrypted -RootDir $RootDir -Config $cfg
+            }
+            if ([string]::IsNullOrWhiteSpace($apiKey)) {
+                [System.Windows.Forms.MessageBox]::Show($dlg, "モデル一覧を取得するには、先にAPIキーを入力または保存してください。", "確認", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+                return
+            }
+            $btnAiFetchModels.Enabled = $false
+            $btnAiFetchModels.Text = "一覧取得中..."
+            [System.Windows.Forms.Application]::DoEvents()
+
+            $models = @(Get-AvailableGeminiModels -ApiKey $apiKey)
+            if ($models.Count -eq 0) {
+                [System.Windows.Forms.MessageBox]::Show($dlg, "このAPIキーで利用可能な画像判定対応モデルが見つかりませんでした。", "結果", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+                return
+            }
+            $prevText = if (Get-Command Normalize-GeminiModelName -ErrorAction SilentlyContinue) { Normalize-GeminiModelName -ModelName $cmbAiModel.Text } else { $cmbAiModel.Text.Trim() }
+            $cmbAiModel.Items.Clear()
+            $foundPrev = $false
+            foreach ($mItem in $models) {
+                $mId = [string]$mItem.ModelName
+                [void]$cmbAiModel.Items.Add($mId)
+                if ($mId -ieq $prevText) { $foundPrev = $true }
+            }
+            $selectedMdl = if ($foundPrev) { $prevText } else { [string]$models[0].ModelName }
+            $cmbAiModel.Text = $selectedMdl
+            [System.Windows.Forms.MessageBox]::Show($dlg, "現在のAPIキーで利用可能なモデルを $($models.Count) 件取得しました。`n`n推奨選択モデル: $selectedMdl`n（「AIキャラ判定設定を保存」を押すと確定します）", "モデル一覧取得完了", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+        } catch {
+            [System.Windows.Forms.MessageBox]::Show($dlg, "モデル一覧の取得に失敗しました:`n`n$($_.Exception.Message)", "取得エラー", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
+        } finally {
+            $btnAiFetchModels.Enabled = $true
+            $btnAiFetchModels.Text = "モデル一覧を取得"
+        }
+    })
+
     $btnAiTestConn.Add_Click({
         try {
             $apiKey = $txtAiKeyInput.Text.Trim()
@@ -1217,12 +1306,31 @@ function Show-PhotoToolsSettingsDialog {
                 [System.Windows.Forms.MessageBox]::Show($dlg, "テストするAPIキーが登録・入力されていません。", "確認", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
                 return
             }
-            $mdl = if (-not [string]::IsNullOrWhiteSpace($cmbAiModel.Text.Trim())) { $cmbAiModel.Text.Trim() } else { "gemini-2.5-flash" }
+            $mdl = if (-not [string]::IsNullOrWhiteSpace($cmbAiModel.Text.Trim())) { $cmbAiModel.Text.Trim() } else { "gemini-4-hydrogen" }
             $btnAiTestConn.Enabled = $false
             $btnAiTestConn.Text = "接続確認中..."
             [System.Windows.Forms.Application]::DoEvents()
             $res = Test-GeminiApiConnection -ApiKey $apiKey -ModelName $mdl
-            [System.Windows.Forms.MessageBox]::Show($dlg, "接続に成功しました！`n`nモデルID: $($res.ModelName)`n表示名: $($res.DisplayName)", "接続テスト成功", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+            if ($res.ContainsKey("AutoSwitched") -and [bool]$res.AutoSwitched) {
+                if ($res.ContainsKey("AvailableModels") -and @($res.AvailableModels).Count -gt 0) {
+                    $cmbAiModel.Items.Clear()
+                    foreach ($avMdl in @($res.AvailableModels)) {
+                        [void]$cmbAiModel.Items.Add([string]$avMdl)
+                    }
+                } elseif (-not $cmbAiModel.Items.Contains([string]$res.ModelName)) {
+                    [void]$cmbAiModel.Items.Insert(0, [string]$res.ModelName)
+                }
+                $cmbAiModel.Text = [string]$res.ModelName
+                try {
+                    $curAiSet = Get-GeminiCharacterSettings -RootDir $RootDir -Config $cfg
+                    $curAiSet["ModelName"] = [string]$res.ModelName
+                    [void](Save-GeminiCharacterSettings -Settings $curAiSet -RootDir $RootDir -Config $cfg)
+                } catch {}
+                [System.Windows.Forms.MessageBox]::Show($dlg, "指定されていたモデル '$($res.PreviousModel)' は現在利用できないため (404)、このAPIキーで利用可能な推奨モデルへ自動切替・保存しました。`n`n切替後モデルID: $($res.ModelName)`n表示名: $($res.DisplayName)", "接続成功（モデル自動切替済）", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+            } else {
+                $cmbAiModel.Text = [string]$res.ModelName
+                [System.Windows.Forms.MessageBox]::Show($dlg, "接続に成功しました！`n`nモデルID: $($res.ModelName)`n表示名: $($res.DisplayName)", "接続テスト成功", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+            }
         } catch {
             [System.Windows.Forms.MessageBox]::Show($dlg, "接続テストに失敗しました:`n`n$($_.Exception.Message)", "接続テスト失敗", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
         } finally {

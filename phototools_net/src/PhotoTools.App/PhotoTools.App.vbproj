@@ -1,0 +1,131 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <RootNamespace>PhotoTools.App</RootNamespace>
+    <AssemblyName>PhotoTools</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+    <StartupObject>PhotoTools.App.Program</StartupObject>
+    <MyType>WindowsFormsWithCustomSubMain</MyType>
+    <OptionExplicit>On</OptionExplicit>
+    <OptionCompare>Binary</OptionCompare>
+    <OptionStrict>On</OptionStrict>
+    <OptionInfer>On</OptionInfer>
+    <Deterministic>true</Deterministic>
+    <ApplicationIcon>Resources\phototools.ico</ApplicationIcon>
+    <Version>1.2.12</Version>
+    <AssemblyVersion>1.2.12.0</AssemblyVersion>
+    <FileVersion>1.2.12.0</FileVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoTools.Core\PhotoTools.Core.vbproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Update="Forms\MasterForm.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\MasterForm.Designer.vb">
+      <DependentUpon>MasterForm.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\DailyWorkflowForm.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\DailyWorkflowForm.Designer.vb">
+      <DependentUpon>DailyWorkflowForm.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\Step3MonitorDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\Step3MonitorDialog.Designer.vb">
+      <DependentUpon>Step3MonitorDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\Step4CompareDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\Step4CompareDialog.Designer.vb">
+      <DependentUpon>Step4CompareDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\PhotoInfoEditorForm.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\PhotoInfoEditorForm.Designer.vb">
+      <DependentUpon>PhotoInfoEditorForm.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\MessageComposerForm.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\MessageComposerForm.Designer.vb">
+      <DependentUpon>MessageComposerForm.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\CharacterLookupDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\CharacterLookupDialog.Designer.vb">
+      <DependentUpon>CharacterLookupDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\SettingsForm.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\SettingsForm.Designer.vb">
+      <DependentUpon>SettingsForm.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\MegaProgressDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\MegaProgressDialog.Designer.vb">
+      <DependentUpon>MegaProgressDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\XHistorySearchDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\XHistorySearchDialog.Designer.vb">
+      <DependentUpon>XHistorySearchDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\RelatedFoldersDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\RelatedFoldersDialog.Designer.vb">
+      <DependentUpon>RelatedFoldersDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\FirstRunSetupDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\FirstRunSetupDialog.Designer.vb">
+      <DependentUpon>FirstRunSetupDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\LedgerViewerForm.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\LedgerViewerForm.Designer.vb">
+      <DependentUpon>LedgerViewerForm.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\SampleImageViewerDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\SampleImageViewerDialog.Designer.vb">
+      <DependentUpon>SampleImageViewerDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\PhotoThumbnailGalleryDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\PhotoThumbnailGalleryDialog.Designer.vb">
+      <DependentUpon>PhotoThumbnailGalleryDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\FolderRenameDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\FolderRenameDialog.Designer.vb">
+      <DependentUpon>FolderRenameDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\LogViewerDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\LogViewerDialog.Designer.vb">
+      <DependentUpon>LogViewerDialog.vb</DependentUpon>
+    </Compile>
+  </ItemGroup>
+
+</Project>

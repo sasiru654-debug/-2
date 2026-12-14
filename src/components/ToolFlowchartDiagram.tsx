@@ -44,9 +44,9 @@ const FLOW_NODES: FlowNodeDef[] = [
     y: 28,
     w: 200,
     h: 68,
-    role: '最上位の総合管理コンソール。作業用／完了後／アーカイブの日付フォルダ一覧、重複不整合診断、Excel台帳の一括補完・正規化、および設定編集画面の起動を担います。',
+    role: '最上位の総合管理コンソール。3段階（作業用H:／作業完了後G:※H:除外／長期アーカイブJ:,L: 年\\期再帰）の全3パス一覧、段階移動＆戻す操作、現像後最優先の子フォルダ名ズレ同期、既存アーカイブ年\\期一括整理、重複診断、Excel台帳補完、および設定編集画面の起動を担います。全重量処理を別プロセス非同期＆下部リアルタイムログ表示で実行しフリーズを防止します。',
     calledBy: ['StartPhotoToolsMaster.bat'],
-    calls: ['SettingsEditor.ps1', 'DailyWorkflow.ps1', 'ExcelHelper.ps1'],
+    calls: ['MasterStageHelper.ps1', 'SettingsEditor.ps1', 'DailyWorkflow.ps1', 'ExcelHelper.ps1'],
   },
   {
     id: 'context',

@@ -6,7 +6,7 @@ cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidde
 For i = 1 To WScript.Arguments.Count - 1
     a = WScript.Arguments(i)
     If Len(a) > 3 And Right(a, 1) = "\" Then a = Left(a, Len(a) - 1)
-    If a = "-TargetPath" Or a = "-ForceEditor" Then
+    If Left(a, 1) = "-" And InStr(a, " ") = 0 Then
         cmd = cmd & " " & a
     Else
         cmd = cmd & " " & Chr(34) & Replace(a, Chr(34), Chr(34) & Chr(34)) & Chr(34)

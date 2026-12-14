@@ -61,10 +61,25 @@ if (-not (Test-Path -LiteralPath $logicPath)) {
     exit 1
 }
 . $logicPath
+$windowNavHelperPath = Join-Path $RootDir "common\WindowNavHelper.ps1"
+if (Test-Path -LiteralPath $windowNavHelperPath) {
+    . $windowNavHelperPath
+}
+$sampleImageHelperPath = Join-Path $RootDir "common\SampleImageHelper.ps1"
+if (Test-Path -LiteralPath $sampleImageHelperPath) {
+    . $sampleImageHelperPath
+}
+$folderRenameHelperPath = Join-Path $RootDir "common\FolderRenameHelper.ps1"
+if (Test-Path -LiteralPath $folderRenameHelperPath) {
+    . $folderRenameHelperPath
+}
 
 $EffectiveConfig = Initialize-PhotoEditorEnvironment -ScriptDir $ScriptDir -ExternalConfig $Config
 if (Get-Command Ensure-XHistoryFile -ErrorAction SilentlyContinue) {
     Ensure-XHistoryFile -HistoryPath ([string]$EffectiveConfig.XHistoryPath)
+}
+if (Get-Command Ensure-SceneHistoryFile -ErrorAction SilentlyContinue) {
+    Ensure-SceneHistoryFile -Config $EffectiveConfig -HistoryPath ([string]$EffectiveConfig.SceneHistoryPath)
 }
 
 function Write-EditorLog {
@@ -174,20 +189,34 @@ function Start-DailyWorkflowForScene {
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "被写体プロパティ - 写真情報エディタ - " + $script:Paired.FolderName
-$form.Size = New-Object System.Drawing.Size(680, 720)
+$form.Size = New-Object System.Drawing.Size(1040, 720)
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedDialog"
 $form.MaximizeBox = $false
 $form.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.5)
+if (Get-Command Set-PhotoToolsWindowIcon -ErrorAction SilentlyContinue) {
+    Set-PhotoToolsWindowIcon -Form $form -RootDir $RootDir
+}
 
 $toolTip = New-Object System.Windows.Forms.ToolTip
 
 $lblPath = New-Object System.Windows.Forms.Label
 $lblPath.Location = New-Object System.Drawing.Point(15, 12)
-$lblPath.Size = New-Object System.Drawing.Size(635, 22)
+$lblPath.Size = New-Object System.Drawing.Size(478, 22)
 $lblPath.ForeColor = [System.Drawing.Color]::DimGray
 $lblPath.AutoEllipsis = $true
 $form.Controls.Add($lblPath)
+
+$btnOpenWorkflow = New-Object System.Windows.Forms.Button
+$btnOpenWorkflow.Text = "ワークフローを開く"
+$btnOpenWorkflow.Location = New-Object System.Drawing.Point(500, 8)
+$btnOpenWorkflow.Size = New-Object System.Drawing.Size(150, 28)
+$btnOpenWorkflow.BackColor = [System.Drawing.Color]::FromArgb(15, 118, 110)
+$btnOpenWorkflow.ForeColor = [System.Drawing.Color]::White
+$btnOpenWorkflow.FlatStyle = "Flat"
+$btnOpenWorkflow.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9, [System.Drawing.FontStyle]::Bold)
+$toolTip.SetToolTip($btnOpenWorkflow, "この撮影日の日次ワークフローを開きます（既に開いている場合は前面へ移動）")
+$form.Controls.Add($btnOpenWorkflow)
 
 $lblCategory = New-Object System.Windows.Forms.Label
 $lblCategory.Text = "撮影区分:"
@@ -199,7 +228,7 @@ $cmbCategory = New-Object System.Windows.Forms.ComboBox
 $cmbCategory.Location = New-Object System.Drawing.Point(105, 41)
 $cmbCategory.Size = New-Object System.Drawing.Size(130, 25)
 $cmbCategory.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
-[void]$cmbCategory.Items.AddRange(@("イベント", "個撮", "併せ", "その他"))
+[void]$cmbCategory.Items.AddRange(@("イベント", "個撮", "併せ", "スタジオ", "その他"))
 $cmbCategory.SelectedIndex = 0
 $form.Controls.Add($cmbCategory)
 
@@ -240,10 +269,10 @@ $toolTip.SetToolTip($txtEvent, "scene.txt から自動読込されます（文�
 $form.Controls.Add($txtEvent)
 
 $btnOpenDailyScene = New-Object System.Windows.Forms.Button
-$btnOpenDailyScene.Text = "DailyWorkflowで変更"
+$btnOpenDailyScene.Text = "日次ワークフローで変更"
 $btnOpenDailyScene.Location = New-Object System.Drawing.Point(500, 74)
 $btnOpenDailyScene.Size = New-Object System.Drawing.Size(150, 27)
-$toolTip.SetToolTip($btnOpenDailyScene, "イベント・併せ・スタジオ・場所（scene.txt）の設定・変更は DailyWorkflow から行います")
+$toolTip.SetToolTip($btnOpenDailyScene, "イベント・併せ・スタジオ・場所（scene.txt）の設定・変更は日次ワークフローから行います")
 $form.Controls.Add($btnOpenDailyScene)
 
 $lblMega = New-Object System.Windows.Forms.Label
@@ -254,20 +283,27 @@ $form.Controls.Add($lblMega)
 
 $txtMega = New-Object System.Windows.Forms.TextBox
 $txtMega.Location = New-Object System.Drawing.Point(105, 109)
-$txtMega.Size = New-Object System.Drawing.Size(365, 25)
+$txtMega.Size = New-Object System.Drawing.Size(305, 25)
 $form.Controls.Add($txtMega)
 
 $btnGetMega = New-Object System.Windows.Forms.Button
 $btnGetMega.Text = "リンク取得/診断"
-$btnGetMega.Location = New-Object System.Drawing.Point(476, 108)
-$btnGetMega.Size = New-Object System.Drawing.Size(105, 27)
+$btnGetMega.Location = New-Object System.Drawing.Point(416, 108)
+$btnGetMega.Size = New-Object System.Drawing.Size(106, 27)
 $form.Controls.Add($btnGetMega)
 
 $btnCopyMega = New-Object System.Windows.Forms.Button
 $btnCopyMega.Text = "コピー"
-$btnCopyMega.Location = New-Object System.Drawing.Point(586, 108)
-$btnCopyMega.Size = New-Object System.Drawing.Size(64, 27)
+$btnCopyMega.Location = New-Object System.Drawing.Point(527, 108)
+$btnCopyMega.Size = New-Object System.Drawing.Size(58, 27)
 $form.Controls.Add($btnCopyMega)
+
+$btnOpenMega = New-Object System.Windows.Forms.Button
+$btnOpenMega.Text = "開く"
+$btnOpenMega.Location = New-Object System.Drawing.Point(590, 108)
+$btnOpenMega.Size = New-Object System.Drawing.Size(60, 27)
+$toolTip.SetToolTip($btnOpenMega, "設定されているMEGA共有リンクを既定のブラウザで開きます")
+$form.Controls.Add($btnOpenMega)
 
 $lblGiga = New-Object System.Windows.Forms.Label
 $lblGiga.Text = "ギガファイル便:"
@@ -310,7 +346,7 @@ $form.Controls.Add($txtMemo)
 $grpPerson = New-Object System.Windows.Forms.GroupBox
 $grpPerson.Text = "被写体・参加者情報（複数人登録・枠連動対応）"
 $grpPerson.Location = New-Object System.Drawing.Point(15, 230)
-$grpPerson.Size = New-Object System.Drawing.Size(635, 390)
+$grpPerson.Size = New-Object System.Drawing.Size(635, 350)
 $form.Controls.Add($grpPerson)
 
 $lblPersonSel = New-Object System.Windows.Forms.Label
@@ -417,10 +453,36 @@ $grpPerson.Controls.Add($lblComment)
 
 $txtComment = New-Object System.Windows.Forms.TextBox
 $txtComment.Location = New-Object System.Drawing.Point(95, 197)
-$txtComment.Size = New-Object System.Drawing.Size(525, 175)
+$txtComment.Size = New-Object System.Drawing.Size(525, 136)
 $txtComment.Multiline = $true
 $txtComment.ScrollBars = "Vertical"
 $grpPerson.Controls.Add($txtComment)
+
+$btnRenameFolderByPerson = New-Object System.Windows.Forms.Button
+$btnRenameFolderByPerson.Text = "名前/キャラでフォルダ名変更"
+$btnRenameFolderByPerson.Location = New-Object System.Drawing.Point(15, 588)
+$btnRenameFolderByPerson.Size = New-Object System.Drawing.Size(218, 32)
+$btnRenameFolderByPerson.BackColor = [System.Drawing.Color]::FromArgb(79, 70, 229)
+$btnRenameFolderByPerson.ForeColor = [System.Drawing.Color]::White
+$btnRenameFolderByPerson.FlatStyle = "Flat"
+$btnRenameFolderByPerson.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.0, [System.Drawing.FontStyle]::Bold)
+$toolTip.SetToolTip($btnRenameFolderByPerson, "この子・孫フォルダ名を名前やキャラ名へ変更します（取込・現像後・RAW・台帳を連動／※日付フォルダは対象外）")
+$form.Controls.Add($btnRenameFolderByPerson)
+
+$chkAutoRenameOnSave = New-Object System.Windows.Forms.CheckBox
+$chkAutoRenameOnSave.Text = "保存時にフォルダ名へ反映（確認あり）"
+$chkAutoRenameOnSave.Location = New-Object System.Drawing.Point(244, 595)
+$chkAutoRenameOnSave.AutoSize = $true
+$toolTip.SetToolTip($chkAutoRenameOnSave, "ONにすると保存時に名前/キャラ名からフォルダ名変更の確認画面を表示します（日付フォルダは対象外）")
+$form.Controls.Add($chkAutoRenameOnSave)
+
+$lblRenameScopeHint = New-Object System.Windows.Forms.Label
+$lblRenameScopeHint.Text = "3ルート・台帳連動"
+$lblRenameScopeHint.Location = New-Object System.Drawing.Point(486, 594)
+$lblRenameScopeHint.Size = New-Object System.Drawing.Size(164, 20)
+$lblRenameScopeHint.ForeColor = [System.Drawing.Color]::FromArgb(15, 118, 110)
+$lblRenameScopeHint.TextAlign = "MiddleRight"
+$form.Controls.Add($lblRenameScopeHint)
 
 $btnOpenDevFolder = New-Object System.Windows.Forms.Button
 $btnOpenDevFolder.Text = "現像後を開く"
@@ -462,6 +524,338 @@ $btnCancel.Location = New-Object System.Drawing.Point(560, 632)
 $btnCancel.Size = New-Object System.Drawing.Size(90, 36)
 $form.Controls.Add($btnCancel)
 
+# ==============================================================================
+# 右側 サンプル画像プレビューパネル（現像後優先・取込元切替可 / サムネ一覧 / クリック拡大）
+# ==============================================================================
+$script:DualSampleSources = $null
+$script:ActiveSampleSourceKey = ""
+$script:SampleCollection = @{ SourceLabel = ""; SourceDirectory = ""; ImagePaths = @(); RawFileCount = 0 }
+$script:SampleIndex = 0
+
+$pnlSamplePreview = New-Object System.Windows.Forms.Panel
+$pnlSamplePreview.Location = New-Object System.Drawing.Point(666, 8)
+$pnlSamplePreview.Size = New-Object System.Drawing.Size(350, 660)
+$pnlSamplePreview.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
+$pnlSamplePreview.BorderStyle = "FixedSingle"
+$form.Controls.Add($pnlSamplePreview)
+
+$lblSampleHeader = New-Object System.Windows.Forms.Label
+$lblSampleHeader.Text = "サンプル画像"
+$lblSampleHeader.Location = New-Object System.Drawing.Point(8, 9)
+$lblSampleHeader.Size = New-Object System.Drawing.Size(82, 22)
+$lblSampleHeader.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.0, [System.Drawing.FontStyle]::Bold)
+$lblSampleHeader.ForeColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
+$lblSampleHeader.TextAlign = "MiddleLeft"
+$pnlSamplePreview.Controls.Add($lblSampleHeader)
+
+$btnSampleSourceSwitch = New-Object System.Windows.Forms.Button
+$btnSampleSourceSwitch.Text = "確認中..."
+$btnSampleSourceSwitch.Location = New-Object System.Drawing.Point(92, 7)
+$btnSampleSourceSwitch.Size = New-Object System.Drawing.Size(132, 26)
+$btnSampleSourceSwitch.FlatStyle = "Flat"
+$btnSampleSourceSwitch.Font = New-Object System.Drawing.Font("Yu Gothic UI", 8.0, [System.Drawing.FontStyle]::Bold)
+$btnSampleSourceSwitch.BackColor = [System.Drawing.Color]::FromArgb(226, 232, 240)
+$btnSampleSourceSwitch.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
+$btnSampleSourceSwitch.Enabled = $false
+$toolTip.SetToolTip($btnSampleSourceSwitch, "クリックで「現像後」と「取込元」を切り替えます")
+$pnlSamplePreview.Controls.Add($btnSampleSourceSwitch)
+
+$btnSampleGallery = New-Object System.Windows.Forms.Button
+$btnSampleGallery.Text = "サムネ一覧"
+$btnSampleGallery.Location = New-Object System.Drawing.Point(228, 7)
+$btnSampleGallery.Size = New-Object System.Drawing.Size(78, 26)
+$btnSampleGallery.FlatStyle = "Flat"
+$btnSampleGallery.Font = New-Object System.Drawing.Font("Yu Gothic UI", 8.0, [System.Drawing.FontStyle]::Bold)
+$btnSampleGallery.BackColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
+$btnSampleGallery.ForeColor = [System.Drawing.Color]::White
+$btnSampleGallery.Enabled = $false
+$toolTip.SetToolTip($btnSampleGallery, "フォルダ内の写真をサムネイル一覧で表示します")
+$pnlSamplePreview.Controls.Add($btnSampleGallery)
+
+$btnSampleRefresh = New-Object System.Windows.Forms.Button
+$btnSampleRefresh.Text = "↻"
+$btnSampleRefresh.Location = New-Object System.Drawing.Point(310, 7)
+$btnSampleRefresh.Size = New-Object System.Drawing.Size(30, 26)
+$btnSampleRefresh.FlatStyle = "Flat"
+$btnSampleRefresh.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.0, [System.Drawing.FontStyle]::Bold)
+$toolTip.SetToolTip($btnSampleRefresh, "フォルダを再スキャンしてサンプル画像を更新します")
+$pnlSamplePreview.Controls.Add($btnSampleRefresh)
+
+$pnlSampleCanvas = New-Object System.Windows.Forms.Panel
+$pnlSampleCanvas.Location = New-Object System.Drawing.Point(8, 38)
+$pnlSampleCanvas.Size = New-Object System.Drawing.Size(332, 518)
+$pnlSampleCanvas.BackColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+$pnlSampleCanvas.BorderStyle = "FixedSingle"
+$pnlSampleCanvas.Padding = New-Object System.Windows.Forms.Padding(4)
+$pnlSamplePreview.Controls.Add($pnlSampleCanvas)
+
+$picSample = New-Object System.Windows.Forms.PictureBox
+$picSample.Dock = "Fill"
+$picSample.SizeMode = "Zoom"
+$picSample.BackColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+$picSample.Cursor = [System.Windows.Forms.Cursors]::Hand
+$toolTip.SetToolTip($picSample, "クリックすると拡大プレビューを開きます")
+$pnlSampleCanvas.Controls.Add($picSample)
+
+$lblSampleEmpty = New-Object System.Windows.Forms.Label
+$lblSampleEmpty.Dock = "Fill"
+$lblSampleEmpty.BackColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+$lblSampleEmpty.ForeColor = [System.Drawing.Color]::FromArgb(203, 213, 225)
+$lblSampleEmpty.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.5)
+$lblSampleEmpty.TextAlign = "MiddleCenter"
+$lblSampleEmpty.Text = "画像を読み込み中..."
+$pnlSampleCanvas.Controls.Add($lblSampleEmpty)
+$lblSampleEmpty.BringToFront()
+
+$lblSampleFileName = New-Object System.Windows.Forms.Label
+$lblSampleFileName.Location = New-Object System.Drawing.Point(8, 562)
+$lblSampleFileName.Size = New-Object System.Drawing.Size(332, 20)
+$lblSampleFileName.AutoEllipsis = $true
+$lblSampleFileName.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.0, [System.Drawing.FontStyle]::Bold)
+$lblSampleFileName.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+$lblSampleFileName.TextAlign = "MiddleCenter"
+$pnlSamplePreview.Controls.Add($lblSampleFileName)
+
+$lblSampleMeta = New-Object System.Windows.Forms.Label
+$lblSampleMeta.Location = New-Object System.Drawing.Point(8, 584)
+$lblSampleMeta.Size = New-Object System.Drawing.Size(332, 20)
+$lblSampleMeta.AutoEllipsis = $true
+$lblSampleMeta.Font = New-Object System.Drawing.Font("Yu Gothic UI", 8.5)
+$lblSampleMeta.ForeColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
+$lblSampleMeta.TextAlign = "MiddleCenter"
+$pnlSamplePreview.Controls.Add($lblSampleMeta)
+
+$btnSamplePrev = New-Object System.Windows.Forms.Button
+$btnSamplePrev.Text = "◀ 前へ"
+$btnSamplePrev.Location = New-Object System.Drawing.Point(8, 614)
+$btnSamplePrev.Size = New-Object System.Drawing.Size(102, 34)
+$btnSamplePrev.Enabled = $false
+$pnlSamplePreview.Controls.Add($btnSamplePrev)
+
+$btnSampleZoom = New-Object System.Windows.Forms.Button
+$btnSampleZoom.Text = "拡大表示"
+$btnSampleZoom.Location = New-Object System.Drawing.Point(116, 614)
+$btnSampleZoom.Size = New-Object System.Drawing.Size(116, 34)
+$btnSampleZoom.BackColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
+$btnSampleZoom.ForeColor = [System.Drawing.Color]::White
+$btnSampleZoom.FlatStyle = "Flat"
+$btnSampleZoom.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.0, [System.Drawing.FontStyle]::Bold)
+$btnSampleZoom.Enabled = $false
+$toolTip.SetToolTip($btnSampleZoom, "サンプル画像を大きなウィンドウで拡大表示します")
+$pnlSamplePreview.Controls.Add($btnSampleZoom)
+
+$btnSampleNext = New-Object System.Windows.Forms.Button
+$btnSampleNext.Text = "次へ ▶"
+$btnSampleNext.Location = New-Object System.Drawing.Point(238, 614)
+$btnSampleNext.Size = New-Object System.Drawing.Size(102, 34)
+$btnSampleNext.Enabled = $false
+$pnlSamplePreview.Controls.Add($btnSampleNext)
+
+function Set-SamplePreviewImageSafe {
+    param($NextImg)
+    $old = $picSample.Image
+    $picSample.Image = $NextImg
+    if ($null -ne $old) { try { $old.Dispose() } catch {} }
+}
+
+function Show-SamplePreviewAtIndex {
+    param([int]$Index)
+    $paths = @($script:SampleCollection.ImagePaths)
+    if ($paths.Count -eq 0 -or $Index -lt 0 -or $Index -ge $paths.Count) { return }
+    $script:SampleIndex = $Index
+    $filePath = [string]$paths[$Index]
+    $fileName = [System.IO.Path]::GetFileName($filePath)
+    $lblSampleFileName.Text = $fileName
+    $toolTip.SetToolTip($lblSampleFileName, $filePath)
+    try {
+        $loaded = Load-SamplePreviewBitmap -FilePath $filePath -MaxEdgePx 960
+        if ($null -ne $loaded -and $null -ne $loaded.Bitmap) {
+            Set-SamplePreviewImageSafe -NextImg $loaded.Bitmap
+            $lblSampleEmpty.Visible = $false
+            $lblSampleMeta.Text = ("{0} / {1}  |  {2}×{3}  |  クリックで拡大" -f ($Index + 1), $paths.Count, $loaded.OriginalWidth, $loaded.OriginalHeight)
+        } else {
+            Set-SamplePreviewImageSafe -NextImg $null
+            $lblSampleEmpty.Text = "画像を読み込めませんでした。"
+            $lblSampleEmpty.Visible = $true
+            $lblSampleMeta.Text = ("{0} / {1}" -f ($Index + 1), $paths.Count)
+        }
+    } catch {
+        Set-SamplePreviewImageSafe -NextImg $null
+        $lblSampleEmpty.Text = "画像を読み込めませんでした:`r`n$($_.Exception.Message)"
+        $lblSampleEmpty.Visible = $true
+        $lblSampleMeta.Text = ("{0} / {1}" -f ($Index + 1), $paths.Count)
+    }
+}
+
+function Apply-ActiveSampleSource {
+    param(
+        [string]$PreferPath = "",
+        [int]$PreferIndex = -1
+    )
+    if ($null -eq $script:DualSampleSources) { return }
+    $script:SampleCollection = Get-SampleDualCollectionByKey -DualSources $script:DualSampleSources -SourceKey $script:ActiveSampleSourceKey
+    $paths = @($script:SampleCollection.ImagePaths)
+
+    $canSwitch = ($script:DualSampleSources.DevExists -and $script:DualSampleSources.ImportExists)
+    $anySource = ($script:DualSampleSources.DevExists -or $script:DualSampleSources.ImportExists -or -not [string]::IsNullOrWhiteSpace([string]$script:DualSampleSources.FallbackCollection.SourceDirectory))
+    $btnSampleGallery.Enabled = $anySource
+    $btnSampleSourceSwitch.Enabled = $canSwitch
+
+    $srcLabel = [string]$script:SampleCollection.SourceLabel
+    if ([string]::IsNullOrWhiteSpace($srcLabel)) { $srcLabel = "対象フォルダ" }
+    $switchMark = if ($canSwitch) { " ⇄" } else { "" }
+
+    if ($paths.Count -eq 0) {
+        $script:SampleIndex = 0
+        Set-SamplePreviewImageSafe -NextImg $null
+        $btnSamplePrev.Enabled = $false
+        $btnSampleNext.Enabled = $false
+        $btnSampleZoom.Enabled = $false
+        $picSample.Cursor = [System.Windows.Forms.Cursors]::Default
+        $rawCnt = [int]$script:SampleCollection.RawFileCount
+        if ($rawCnt -gt 0) {
+            $btnSampleSourceSwitch.Text = "$srcLabel RAW$switchMark"
+            $btnSampleSourceSwitch.BackColor = [System.Drawing.Color]::FromArgb(254, 243, 199)
+            $btnSampleSourceSwitch.ForeColor = [System.Drawing.Color]::FromArgb(146, 64, 14)
+            $lblSampleEmpty.Text = "表示可能な画像 (JPEG/PNG等) がありません。`r`n`r`nRAWファイルのみ検出: $rawCnt 件"
+        } else {
+            $btnSampleSourceSwitch.Text = if ($canSwitch) { "$srcLabel 0枚$switchMark" } else { "画像なし" }
+            $btnSampleSourceSwitch.BackColor = [System.Drawing.Color]::FromArgb(226, 232, 240)
+            $btnSampleSourceSwitch.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+            $lblSampleEmpty.Text = "「$srcLabel」にサンプル画像が見つかりませんでした。"
+        }
+        if ($canSwitch) {
+            $otherKey = if ($script:ActiveSampleSourceKey -ieq "Dev") { "Import" } else { "Dev" }
+            $otherCol = Get-SampleDualCollectionByKey -DualSources $script:DualSampleSources -SourceKey $otherKey
+            if ($null -ne $otherCol -and @($otherCol.ImagePaths).Count -gt 0) {
+                $lblSampleEmpty.Text += "`r`n`r`n※「$($otherCol.SourceLabel)」に $(@($otherCol.ImagePaths).Count) 枚あります（上のボタンで切替可）"
+            }
+        }
+        $toolTip.SetToolTip($btnSampleSourceSwitch, $(if ($canSwitch) { "クリックで「現像後」と「取込元」を切り替えます" } else { "取得元フォルダ: $($script:SampleCollection.SourceDirectory)" }))
+        $lblSampleEmpty.Visible = $true
+        $lblSampleFileName.Text = ""
+        $lblSampleMeta.Text = "0 件"
+        return
+    }
+
+    $nextIdx = 0
+    if ($PreferIndex -ge 0 -and $PreferIndex -lt $paths.Count) {
+        $nextIdx = $PreferIndex
+    } elseif (-not [string]::IsNullOrWhiteSpace($PreferPath)) {
+        for ($i = 0; $i -lt $paths.Count; $i++) {
+            if ([string]$paths[$i] -ieq $PreferPath) { $nextIdx = $i; break }
+        }
+    }
+
+    $btnSampleSourceSwitch.Text = "$srcLabel $($paths.Count)枚$switchMark"
+    if ($srcLabel -eq "現像後") {
+        $btnSampleSourceSwitch.BackColor = [System.Drawing.Color]::FromArgb(15, 118, 110)
+        $btnSampleSourceSwitch.ForeColor = [System.Drawing.Color]::White
+    } else {
+        $btnSampleSourceSwitch.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+        $btnSampleSourceSwitch.ForeColor = [System.Drawing.Color]::White
+    }
+    $toolTip.SetToolTip($btnSampleSourceSwitch, $(if ($canSwitch) { "取得元: $($script:SampleCollection.SourceDirectory)（クリックで現像後/取込元を切替）" } else { "取得元フォルダ: $($script:SampleCollection.SourceDirectory)" }))
+
+    $btnSamplePrev.Enabled = ($paths.Count -gt 1)
+    $btnSampleNext.Enabled = ($paths.Count -gt 1)
+    $btnSampleZoom.Enabled = $true
+    $picSample.Cursor = [System.Windows.Forms.Cursors]::Hand
+
+    Show-SamplePreviewAtIndex -Index $nextIdx
+}
+
+function Reload-SamplePreview {
+    param([switch]$PreserveCurrentPath)
+    if (-not (Get-Command Resolve-SampleImageDualSources -ErrorAction SilentlyContinue)) {
+        $btnSampleSourceSwitch.Text = "未対応"
+        $lblSampleEmpty.Text = "SampleImageHelper.ps1 が見つかりません。"
+        $lblSampleEmpty.Visible = $true
+        return
+    }
+    $prevPath = ""
+    $curPaths = @($script:SampleCollection.ImagePaths)
+    if ($PreserveCurrentPath -and $script:SampleIndex -ge 0 -and $script:SampleIndex -lt $curPaths.Count) {
+        $prevPath = [string]$curPaths[$script:SampleIndex]
+    }
+
+    $script:DualSampleSources = Resolve-SampleImageDualSources -PairedObj $script:Paired -FallbackFolder $TargetFolder
+    if (-not $PreserveCurrentPath -or [string]::IsNullOrWhiteSpace($script:ActiveSampleSourceKey)) {
+        $script:ActiveSampleSourceKey = [string]$script:DualSampleSources.DefaultSourceKey
+    } else {
+        $curCol = Get-SampleDualCollectionByKey -DualSources $script:DualSampleSources -SourceKey $script:ActiveSampleSourceKey
+        if ($null -eq $curCol -or (@($curCol.ImagePaths).Count -eq 0 -and [string]::IsNullOrWhiteSpace([string]$curCol.SourceDirectory))) {
+            $script:ActiveSampleSourceKey = [string]$script:DualSampleSources.DefaultSourceKey
+        }
+    }
+
+    Apply-ActiveSampleSource -PreferPath $prevPath
+}
+
+function Open-SamplePreviewLightbox {
+    $paths = @($script:SampleCollection.ImagePaths)
+    if ($paths.Count -eq 0) { return }
+    if (-not (Get-Command Show-SampleImageLightbox -ErrorAction SilentlyContinue)) { return }
+    $syncedIdx = Show-SampleImageLightbox `
+        -ImagePaths $paths `
+        -InitialIndex $script:SampleIndex `
+        -SourceLabel ([string]$script:SampleCollection.SourceLabel) `
+        -RootDir $RootDir `
+        -OwnerForm $form
+    if ($syncedIdx -ge 0 -and $syncedIdx -lt $paths.Count -and $syncedIdx -ne $script:SampleIndex) {
+        Show-SamplePreviewAtIndex -Index $syncedIdx
+    }
+}
+
+function Open-SampleThumbnailGallery {
+    if (-not (Get-Command Show-PhotoThumbnailGallery -ErrorAction SilentlyContinue)) { return }
+    $folderName = ""
+    if (-not [string]::IsNullOrWhiteSpace($TargetFolder)) {
+        $folderName = [System.IO.Path]::GetFileName($TargetFolder.TrimEnd('\'))
+    }
+    $galRes = Show-PhotoThumbnailGallery `
+        -PairedObj $script:Paired `
+        -FallbackFolder $TargetFolder `
+        -InitialSourceKey $script:ActiveSampleSourceKey `
+        -InitialIndex $script:SampleIndex `
+        -TitleSuffix $folderName `
+        -RootDir $RootDir `
+        -OwnerForm $form
+    if ($null -ne $galRes) {
+        if (-not [string]::IsNullOrWhiteSpace([string]$galRes.SourceKey)) {
+            $script:ActiveSampleSourceKey = [string]$galRes.SourceKey
+        }
+        $idx = [Math]::Max(0, [int]$galRes.SelectedIndex)
+        Apply-ActiveSampleSource -PreferIndex $idx
+    }
+}
+
+$btnSampleSourceSwitch.Add_Click({
+    if ($null -eq $script:DualSampleSources -or -not ($script:DualSampleSources.DevExists -and $script:DualSampleSources.ImportExists)) { return }
+    if ($script:ActiveSampleSourceKey -ieq "Dev") {
+        $script:ActiveSampleSourceKey = "Import"
+    } else {
+        $script:ActiveSampleSourceKey = "Dev"
+    }
+    Apply-ActiveSampleSource
+})
+$btnSampleGallery.Add_Click({ Open-SampleThumbnailGallery })
+$btnSamplePrev.Add_Click({
+    $paths = @($script:SampleCollection.ImagePaths)
+    if ($paths.Count -le 1) { return }
+    $next = ($script:SampleIndex - 1 + $paths.Count) % $paths.Count
+    Show-SamplePreviewAtIndex -Index $next
+})
+$btnSampleNext.Add_Click({
+    $paths = @($script:SampleCollection.ImagePaths)
+    if ($paths.Count -le 1) { return }
+    $next = ($script:SampleIndex + 1) % $paths.Count
+    Show-SamplePreviewAtIndex -Index $next
+})
+$btnSampleZoom.Add_Click({ Open-SamplePreviewLightbox })
+$picSample.Add_Click({ Open-SamplePreviewLightbox })
+$btnSampleRefresh.Add_Click({ Reload-SamplePreview -PreserveCurrentPath })
+
 function Mark-Dirty {
     if (-not $script:IsUpdatingUI) { $script:IsDirty = $true }
 }
@@ -476,6 +870,7 @@ function Update-CategoryLabels {
         "イベント" { $lblEvent.Text = "イベント名:"; $lblCostume.Text = "衣装名ORキャラ名:" }
         "個撮"     { $lblEvent.Text = "スタジオ名:"; $lblCostume.Text = "衣装名ORキャラ名:" }
         "併せ"     { $lblEvent.Text = "併せ名:";     $lblCostume.Text = "衣装名ORキャラ名:" }
+        "スタジオ" { $lblEvent.Text = "スタジオ名:"; $lblCostume.Text = "衣装名ORキャラ名:" }
         "その他"   { $lblEvent.Text = "場所:";       $lblCostume.Text = "衣装:" }
         default    { $lblEvent.Text = "イベント名:"; $lblCostume.Text = "衣装名ORキャラ名:" }
     }
@@ -708,8 +1103,151 @@ function Load-FolderIntoEditor([string]$FolderToLoad) {
         $script:IsUpdatingUI = $false
     }
     Refresh-PersonCombo 0
+    Update-FolderRenameControlsState
     $script:IsDirty = $false
+    Reload-SamplePreview
 }
+
+function Update-FolderRenameControlsState {
+    $canRename = $false
+    if (Get-Command Test-IsRenameableSubFolder -ErrorAction SilentlyContinue) {
+        $canRename = Test-IsRenameableSubFolder -PairedObj $script:Paired
+    }
+    $prevUpdating = $script:IsUpdatingUI
+    $script:IsUpdatingUI = $true
+    try {
+        $btnRenameFolderByPerson.Enabled = $canRename
+        $chkAutoRenameOnSave.Enabled = $canRename
+        if (Get-Command Get-FolderRenamePreferences -ErrorAction SilentlyContinue) {
+            $prefs = Get-FolderRenamePreferences -Config $EffectiveConfig
+            $chkAutoRenameOnSave.Checked = [bool]$prefs.RenameOnSave
+        } else {
+            $chkAutoRenameOnSave.Checked = $false
+        }
+        if ($canRename) {
+            $lblRenameScopeHint.Text = "3ルート・台帳連動"
+            $lblRenameScopeHint.ForeColor = [System.Drawing.Color]::FromArgb(15, 118, 110)
+        } else {
+            $lblRenameScopeHint.Text = "日付フォルダは対象外"
+            $lblRenameScopeHint.ForeColor = [System.Drawing.Color]::FromArgb(185, 28, 28)
+        }
+    } finally {
+        $script:IsUpdatingUI = $prevUpdating
+    }
+}
+
+function Invoke-EditorFolderRenameByPerson {
+    param([bool]$IsTriggeredBySave = $false)
+    if (-not (Get-Command Show-FolderRenameConfirmDialog -ErrorAction SilentlyContinue)) {
+        if (-not $IsTriggeredBySave) {
+            Show-MsgBox -Text "FolderRenameHelper.ps1 が見つかりません。" -Title "エラー" -Buttons "OK" -Icon "Error" -Owner $form | Out-Null
+        }
+        return $false
+    }
+
+    $meta = Get-SubFolderRelAndDateFromPaired -PairedObj $script:Paired
+    if (-not [bool]$meta.IsRenameable) {
+        if (-not $IsTriggeredBySave) {
+            Show-MsgBox -Text "日付フォルダ名は変更対象外です。子フォルダまたは孫フォルダを開いて実行してください。" -Title "対象外" -Buttons "OK" -Icon "Information" -Owner $form | Out-Null
+        }
+        return $false
+    }
+
+    Save-CurrentPersonToMemory
+    $prefs = Get-FolderRenamePreferences -Config $EffectiveConfig
+    $plan = New-SingleFolderRenamePlan -PairedObj $script:Paired -Persons @($script:PersonsList) -Options $prefs
+
+    if ($IsTriggeredBySave) {
+        if ($plan.Status -eq "NoInfo" -or $plan.Status -eq "Unchanged") {
+            return $false
+        }
+    }
+
+    $res = Show-FolderRenameConfirmDialog `
+        -DateName ([string]$meta.DateFolderName) `
+        -ImportDateDir ([string]$meta.ImportDateDir) `
+        -RawDateDir ([string]$meta.RawDateDir) `
+        -DevDateDir ([string]$meta.DevDateDir) `
+        -Plans @($plan) `
+        -Config $EffectiveConfig `
+        -IsSingleMode $true `
+        -Owner $form
+
+    if ($null -eq $res) { return $false }
+    if (@($res.RenamedItems).Count -eq 0) {
+        if (@($res.Errors).Count -gt 0) {
+            Show-MsgBox -Text ("フォルダ名変更でエラーが発生しました:`n" + (@($res.Errors) -join "`n")) -Title "変更エラー" -Buttons "OK" -Icon "Error" -Owner $form | Out-Null
+        }
+        return $false
+    }
+
+    $execItem = $res.RenamedItems[0]
+    $newRel = [string]$execItem.NewRelativeSubPath
+    $newLeaf = [string]$execItem.NewLeafName
+    $nextTarget = ""
+    if (-not [string]::IsNullOrWhiteSpace([string]$script:Paired.Target)) {
+        $parentDir = [System.IO.Path]::GetDirectoryName(([string]$script:Paired.Target).TrimEnd('\'))
+        if (-not [string]::IsNullOrWhiteSpace($parentDir)) {
+            $cand = Join-Path $parentDir $newLeaf
+            if (Test-Path -LiteralPath $cand -PathType Container) { $nextTarget = $cand }
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($nextTarget) -and -not [string]::IsNullOrWhiteSpace([string]$meta.DevDateDir)) {
+        $cand = Join-Path ([string]$meta.DevDateDir) $newRel
+        if (Test-Path -LiteralPath $cand -PathType Container) { $nextTarget = $cand }
+    }
+    if ([string]::IsNullOrWhiteSpace($nextTarget) -and -not [string]::IsNullOrWhiteSpace([string]$meta.ImportDateDir)) {
+        $cand = Join-Path ([string]$meta.ImportDateDir) $newRel
+        if (Test-Path -LiteralPath $cand -PathType Container) { $nextTarget = $cand }
+    }
+    if ([string]::IsNullOrWhiteSpace($nextTarget) -and -not [string]::IsNullOrWhiteSpace([string]$meta.RawDateDir)) {
+        $cand = Join-Path ([string]$meta.RawDateDir) $newRel
+        if (Test-Path -LiteralPath $cand -PathType Container) { $nextTarget = $cand }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($nextTarget)) {
+        $script:TargetFolder = $nextTarget
+        $script:Paired = Resolve-PairedPhotoFolders -Folder $nextTarget -EffectiveConfig $EffectiveConfig
+        $form.Text = "被写体プロパティ - 写真情報エディタ - " + $script:Paired.FolderName
+        $lblPath.Text = "対象フォルダ: " + $script:Paired.Target
+        $tipMsg = "対象: $($script:Paired.Target)`r`n取込: $($script:Paired.ImportFolder)`r`n現像後: $($script:Paired.DevFolder)"
+        $toolTip.SetToolTip($lblPath, $tipMsg)
+        Update-FolderRenameControlsState
+        Update-MultiFolderButton
+        Reload-SamplePreview
+        if (Get-Command Send-PhotoToolsWindowCommand -ErrorAction SilentlyContinue) {
+            $dateAnchor = Find-DateFolderAncestor -StartFolder $script:Paired.Target
+            $dk = Get-PhotoToolsNormalizedDateKey -InputText $dateAnchor
+            if (-not [string]::IsNullOrWhiteSpace($dk)) {
+                [void](Send-PhotoToolsWindowCommand -RootDir $RootDir -Key ("workflow:" + $dk) -Command @{ action = "refresh"; dateKey = $dk })
+            }
+        }
+    }
+
+    $msg = "フォルダ名を「$($execItem.OldLeafName)」→「$newLeaf」へ変更しました。`n連動ルート: $(@($execItem.MovedRoots) -join ' / ') / 台帳更新: $($res.LedgerUpdatedRows) 行"
+    if ($IsTriggeredBySave) {
+        $msg = "写真情報.txt および Excel 台帳を保存し、`n" + $msg
+    }
+    if (@($res.Errors).Count -gt 0) {
+        $msg += "`n`n一部警告:`n" + (@($res.Errors) -join "`n")
+    }
+    Write-EditorLog "フォルダ名変更完了: $($execItem.OldRelativeSubPath) -> $newRel"
+    Show-MsgBox -Text $msg -Title "フォルダ名変更完了" -Buttons "OK" -Icon "Information" -Owner $form | Out-Null
+    return $true
+}
+
+$chkAutoRenameOnSave.Add_CheckedChanged({
+    if ($script:IsUpdatingUI) { return }
+    if (Get-Command Save-FolderRenamePreferences -ErrorAction SilentlyContinue) {
+        $cur = Get-FolderRenamePreferences -Config $EffectiveConfig
+        $cur.RenameOnSave = [bool]$chkAutoRenameOnSave.Checked
+        Save-FolderRenamePreferences -Config $EffectiveConfig -Prefs $cur
+    }
+})
+
+$btnRenameFolderByPerson.Add_Click({
+    [void](Invoke-EditorFolderRenameByPerson -IsTriggeredBySave $false)
+})
 
 $cmbPerson.Add_SelectedIndexChanged({
     if ($script:IsUpdatingUI) { return }
@@ -767,11 +1305,87 @@ $txtX.Add_Leave({
     Refresh-PersonCombo $script:CurrentPersonIndex
 })
 
-$btnOpenDailyScene.Add_Click({
+function Invoke-SavePhotoInfoFromEditor {
+    try {
+        Save-CurrentPersonToMemory
+        Update-MultiFolderButton
+        $formData = @{
+            Category       = [string]$cmbCategory.SelectedItem
+            DateStr        = $txtDate.Text.Trim()
+            EventName      = $txtEvent.Text.Trim()
+            MegaLink       = $txtMega.Text.Trim()
+            GigaFileLink   = $txtGiga.Text.Trim()
+            DlPassword     = $script:CurrentDlPassword
+            GigaFileExpiry = $script:CurrentGigaExpiry
+            SentStatus     = if ($chkSent.Checked) { "送付済み" } else { "未送付" }
+            Memo           = $txtMemo.Text.Trim()
+        }
+        [void](Save-AllPhotoInfoAndLedger `
+            -FormData $formData `
+            -PersonsList $script:PersonsList `
+            -PairedObj $script:Paired `
+            -EffectiveConfig $EffectiveConfig `
+            -RelatedFolders $script:RelatedFolders)
+        Write-EditorLog "写真情報・Excel台帳保存完了: Target=$($script:Paired.Target), Sent=$($formData.SentStatus), Persons=$($script:PersonsList.Count)"
+        $script:IsDirty = $false
+        if (Get-Command Send-PhotoToolsWindowCommand -ErrorAction SilentlyContinue) {
+            $dateAnchor = Find-DateFolderAncestor -StartFolder $script:Paired.Target
+            $dk = Get-PhotoToolsNormalizedDateKey -InputText $dateAnchor
+            if (-not [string]::IsNullOrWhiteSpace($dk)) {
+                [void](Send-PhotoToolsWindowCommand -RootDir $RootDir -Key ("workflow:" + $dk) -Command @{ action = "refresh"; dateKey = $dk })
+            }
+        }
+        if ($chkAutoRenameOnSave.Enabled -and $chkAutoRenameOnSave.Checked) {
+            [void](Invoke-EditorFolderRenameByPerson -IsTriggeredBySave $true)
+        }
+        return $true
+    } catch {
+        Show-EditorErrorDialog -TitlePrefix "保存エラー" -ErrorRecord $_ -Context @{
+            Action       = "SavePhotoInfo"
+            TargetFolder = [string]$script:Paired.Target
+            DevFolder    = [string]$script:Paired.DevFolder
+            ExcelPath    = [string]$EffectiveConfig.ExcelPath
+            PersonsCount = if ($null -ne $script:PersonsList) { @($script:PersonsList).Count } else { -1 }
+        } -DialogTitle "保存エラー"
+        return $false
+    }
+}
+
+$invokeOpenDailyWorkflow = {
+    if ($script:IsDirty) {
+        $ans = [System.Windows.Forms.MessageBox]::Show(
+            $form,
+            "未保存の変更があります。保存してから日次ワークフローを開きますか？`n（はい: 保存して開く / いいえ: 保存せず開く / キャンセル: 中止）",
+            "未保存の確認",
+            [System.Windows.Forms.MessageBoxButtons]::YesNoCancel,
+            [System.Windows.Forms.MessageBoxIcon]::Question
+        )
+        if ($ans -eq [System.Windows.Forms.DialogResult]::Cancel) { return }
+        if ($ans -eq [System.Windows.Forms.DialogResult]::Yes) {
+            if (-not (Invoke-SavePhotoInfoFromEditor)) { return }
+        }
+    }
+
     $dateAnchor = Find-DateFolderAncestor -StartFolder $script:Paired.Target
     if ([string]::IsNullOrWhiteSpace($dateAnchor)) { $dateAnchor = $script:Paired.Target }
+    if ([string]::IsNullOrWhiteSpace($dateAnchor) -or -not (Test-Path -LiteralPath $dateAnchor -PathType Container)) {
+        Show-MsgBox -Text "対象の日付フォルダが見つかりません。" -Title "確認" -Buttons "OK" -Icon "Warning" | Out-Null
+        return
+    }
+
+    if (Get-Command Try-ActivatePhotoToolsWindow -ErrorAction SilentlyContinue) {
+        $dk = Get-PhotoToolsNormalizedDateKey -InputText $dateAnchor
+        if (-not [string]::IsNullOrWhiteSpace($dk)) {
+            if (Try-ActivatePhotoToolsWindow -RootDir $RootDir -Key ("workflow:" + $dk) -Command @{ action = "refresh"; dateKey = $dk; targetPath = $dateAnchor }) {
+                return
+            }
+        }
+    }
     [void](Start-DailyWorkflowForScene -TargetPathForDaily $dateAnchor)
-})
+}
+
+$btnOpenWorkflow.Add_Click($invokeOpenDailyWorkflow)
+$btnOpenDailyScene.Add_Click($invokeOpenDailyWorkflow)
 
 $btnMultiFolder.Add_Click({
     if ($null -eq $script:RelatedFolders -or @($script:RelatedFolders).Count -le 1) { return }
@@ -867,8 +1481,26 @@ $btnFetchX.Add_Click({
             }
             Write-EditorLog "X名前取得完了: $normX -> $cleanName"
         } else {
-            Write-EditorLog "X名前取得結果が空でした: $normX" "WARN"
-            Show-MsgBox -Text "Xから表示名を取得できませんでした。" -Title "取得結果" -Buttons "OK" -Icon "Information" -Owner $form | Out-Null
+            $histFallbackName = ""
+            if (Get-Command Find-XHistoryByAccount -ErrorAction SilentlyContinue) {
+                $histHit = Find-XHistoryByAccount -Account $normX -Config $EffectiveConfig
+                if ($null -ne $histHit) {
+                    $rawHistName = if ($histHit -is [System.Collections.IDictionary]) { [string]$histHit["name"] } else { [string]$histHit.name }
+                    $histFallbackName = ConvertTo-CleanModelName $rawHistName
+                }
+            }
+            if (-not [string]::IsNullOrWhiteSpace($histFallbackName)) {
+                $cmbName.Text = $histFallbackName
+                Try-AutoFillSameDayCostume
+                Save-CurrentPersonToMemory
+                Refresh-PersonCombo $script:CurrentPersonIndex
+                Mark-Dirty
+                Write-EditorLog "Xオンライン取得失敗→履歴から補完: $normX -> $histFallbackName" "WARN"
+                Show-MsgBox -Text ("Xへのオンライン取得に失敗したため、過去の登録履歴から表示名を補完しました: " + $histFallbackName) -Title "履歴から補完" -Buttons "OK" -Icon "Information" -Owner $form | Out-Null
+            } else {
+                Write-EditorLog "X名前取得結果が空でした: $normX" "WARN"
+                Show-MsgBox -Text ("Xから表示名を取得できませんでした。`r`nアカウントID・URLを確認するか、モデル名を直接入力してください。") -Title "取得結果" -Buttons "OK" -Icon "Information" -Owner $form | Out-Null
+            }
         }
     } catch {
         Show-EditorErrorDialog -TitlePrefix "X表示名取得エラー" -ErrorRecord $_ -Context @{
@@ -973,6 +1605,26 @@ $btnCopyMega.Add_Click({
     }
 })
 
+$btnOpenMega.Add_Click({
+    $u = $txtMega.Text.Trim()
+    if ([string]::IsNullOrWhiteSpace($u)) {
+        Show-MsgBox -Text "MEGAリンクが入力されていません。先に「リンク取得/診断」または手入力でURLを設定してください。" -Title "確認" -Buttons "OK" -Icon "Warning" -Owner $form | Out-Null
+        return
+    }
+    if ($u -notmatch '^https?://') {
+        Show-MsgBox -Text "有効なURL（http:// または https://）を入力してください。`n`n入力値: $u" -Title "確認" -Buttons "OK" -Icon "Warning" -Owner $form | Out-Null
+        return
+    }
+    try {
+        Start-Process -FilePath $u
+    } catch {
+        Show-EditorErrorDialog -TitlePrefix "MEGAリンク起動エラー" -ErrorRecord $_ -Context @{
+            Action = "OpenMega"
+            Url    = $u
+        }
+    }
+})
+
 $btnSendGiga.Add_Click({
     try {
         $targetForUpload = if (-not [string]::IsNullOrWhiteSpace($script:Paired.DevFolder) -and (Test-Path -LiteralPath $script:Paired.DevFolder)) { $script:Paired.DevFolder } else { $script:Paired.Target }
@@ -984,13 +1636,22 @@ $btnSendGiga.Add_Click({
         $btnSendGiga.Text = "送信待機中..."
         $form.Refresh()
 
+        Save-CurrentPersonToMemory
+        $liveZipName = ""
+        if (Get-Command Build-GigaFileAutoZipName -ErrorAction SilentlyContinue) {
+            $liveZipName = Build-GigaFileAutoZipName -ShootDate $txtDate.Text.Trim() -EventName $txtEvent.Text.Trim() -Persons $script:PersonsList -FallbackFolder $targetForUpload
+        }
+
         $gigaRes = $null
         if (Get-Command Invoke-GigaFileUploadForFolder -ErrorAction SilentlyContinue) {
-            $gigaRes = Invoke-GigaFileUploadForFolder -TargetFolder $targetForUpload -Config $EffectiveConfig
+            $gigaRes = Invoke-GigaFileUploadForFolder -TargetFolder $targetForUpload -Config $EffectiveConfig -DefaultZipName $liveZipName
         }
         if ($null -ne $gigaRes -and -not [string]::IsNullOrWhiteSpace([string]$gigaRes.Url)) {
             $txtGiga.Text = [string]$gigaRes.Url
-            $chkSent.Checked = $true
+            $reloadedAfterGiga = Read-PhotoInfoTxt -FolderPath $targetForUpload -Config $EffectiveConfig
+            if (($gigaRes.ContainsKey("MarkSent") -and [bool]$gigaRes.MarkSent) -or ($null -ne $reloadedAfterGiga -and $reloadedAfterGiga.IsSent)) {
+                $chkSent.Checked = $true
+            }
             $script:CurrentDlPassword = [string]$gigaRes.Password
             $script:CurrentGigaExpiry = if ($gigaRes.ContainsKey("ExpiryDate") -and -not [string]::IsNullOrWhiteSpace([string]$gigaRes.ExpiryDate)) {
                 [string]$gigaRes.ExpiryDate
@@ -1136,37 +1797,19 @@ $btnCreateMessage.Add_Click({
 })
 
 $btnSave.Add_Click({
-    try {
-        Save-CurrentPersonToMemory
-        Update-MultiFolderButton
-        $formData = @{
-            Category       = [string]$cmbCategory.SelectedItem
-            DateStr        = $txtDate.Text.Trim()
-            EventName      = $txtEvent.Text.Trim()
-            MegaLink       = $txtMega.Text.Trim()
-            GigaFileLink   = $txtGiga.Text.Trim()
-            DlPassword     = $script:CurrentDlPassword
-            GigaFileExpiry = $script:CurrentGigaExpiry
-            SentStatus     = if ($chkSent.Checked) { "送付済み" } else { "未送付" }
-            Memo           = $txtMemo.Text.Trim()
-        }
-        [void](Save-AllPhotoInfoAndLedger `
-            -FormData $formData `
-            -PersonsList $script:PersonsList `
-            -PairedObj $script:Paired `
-            -EffectiveConfig $EffectiveConfig `
-            -RelatedFolders $script:RelatedFolders)
-        Write-EditorLog "写真情報・Excel台帳保存完了: Target=$($script:Paired.Target), Sent=$($formData.SentStatus), Persons=$($script:PersonsList.Count)"
-        $script:IsDirty = $false
+    if (Invoke-SavePhotoInfoFromEditor) {
         $form.Close()
-    } catch {
-        Show-EditorErrorDialog -TitlePrefix "保存エラー" -ErrorRecord $_ -Context @{
-            Action       = "SavePhotoInfo"
-            TargetFolder = [string]$script:Paired.Target
-            DevFolder    = [string]$script:Paired.DevFolder
-            ExcelPath    = [string]$EffectiveConfig.ExcelPath
-            PersonsCount = if ($null -ne $script:PersonsList) { @($script:PersonsList).Count } else { -1 }
-        } -DialogTitle "保存エラー"
+    }
+})
+
+$script:RegisteredEditorNavKey = ""
+
+$form.Add_Shown({
+    if ($null -ne $script:Paired -and -not [string]::IsNullOrWhiteSpace([string]$script:Paired.Target)) {
+        $script:RegisteredEditorNavKey = "editor:" + ([string]$script:Paired.Target).TrimEnd('\').ToLowerInvariant()
+        if (Get-Command Register-PhotoToolsWindow -ErrorAction SilentlyContinue) {
+            Register-PhotoToolsWindow -RootDir $RootDir -Key $script:RegisteredEditorNavKey -Form $form -TargetPath ([string]$script:Paired.Target)
+        }
     }
 })
 
@@ -1180,6 +1823,13 @@ $form.Add_FormClosing({
     }
 })
 
+$form.Add_FormClosed({
+    Set-SamplePreviewImageSafe -NextImg $null
+    if (-not [string]::IsNullOrWhiteSpace($script:RegisteredEditorNavKey) -and (Get-Command Unregister-PhotoToolsWindow -ErrorAction SilentlyContinue)) {
+        Unregister-PhotoToolsWindow -RootDir $RootDir -Key $script:RegisteredEditorNavKey
+    }
+})
+
 $btnCancel.Add_Click({
     $form.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $form.Close()
@@ -1190,10 +1840,10 @@ if (-not [string]::IsNullOrWhiteSpace($TargetFolder) -and (Test-Path -LiteralPat
     if ([string]::IsNullOrWhiteSpace([string]$initSceneRes.SourceFile) -or [string]::IsNullOrWhiteSpace([string]$initSceneRes.SceneName)) {
         $dateAnchor = Find-DateFolderAncestor -StartFolder $script:Paired.Target
         if (-not $ForceEditor) {
-            Show-MsgBox -Text "このフォルダに対応する scene.txt（イベント・併せ・スタジオ・場所）が登録されていません。`n`nDailyWorkflow から scene.txt を登録してください。DailyWorkflow を開きます。" -Title "scene.txt 未登録" -Buttons "OK" -Icon "Information" | Out-Null
+            Show-MsgBox -Text "このフォルダに対応する scene.txt（イベント・併せ・スタジオ・場所）が登録されていません。`n`n日次ワークフローから scene.txt を登録してください。日次ワークフローを開きます。" -Title "scene.txt 未登録" -Buttons "OK" -Icon "Information" | Out-Null
             [void](Start-DailyWorkflowForScene -TargetPathForDaily $dateAnchor)
         } else {
-            Show-MsgBox -Text "このフォルダに対応する scene.txt（イベント・併せ・スタジオ・場所）が登録されていません。`n`n開いている DailyWorkflow 上部の「scene.txt 配置・登録」から先に保存してください。" -Title "scene.txt 未登録" -Buttons "OK" -Icon "Warning" | Out-Null
+            Show-MsgBox -Text "このフォルダに対応する scene.txt（イベント・併せ・スタジオ・場所）が登録されていません。`n`n開いている日次ワークフロー上部の「scene.txt 配置・登録」から先に保存してください。" -Title "scene.txt 未登録" -Buttons "OK" -Icon "Warning" | Out-Null
         }
         exit 0
     }

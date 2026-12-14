@@ -284,9 +284,9 @@ function Show-CharacterLookupDialog {
     $lvResults.GridLines = $true
     $lvResults.HideSelection = $false
     $lvResults.MultiSelect = $false
-    [void]$lvResults.Columns.Add("キャラ名", 115)
-    [void]$lvResults.Columns.Add("作品名", 130)
-    [void]$lvResults.Columns.Add("確信", 46)
+    [void]$lvResults.Columns.Add("キャラ名", 112)
+    [void]$lvResults.Columns.Add("作品名", 128)
+    [void]$lvResults.Columns.Add("確信度", 56)
     $grpResult.Controls.Add($lvResults)
 
     $lblReasonTitle = New-Object System.Windows.Forms.Label
@@ -664,7 +664,12 @@ function Show-CharacterLookupDialog {
                 -MimeType ([string]$payload.MimeType) `
                 -ApiKey $apiKey `
                 -ModelName $modelName `
-                -ExtraHint $txtHint.Text)
+                -ExtraHint $txtHint.Text `
+                -RootDir $RootDir `
+                -Config $Config)
+
+            & $refreshPrivacyBanner
+            $activeModelName = [string]$script:AiSettings["ModelName"]
 
             $script:LastCandidates = $cands
             $lvResults.Items.Clear()
@@ -679,7 +684,7 @@ function Show-CharacterLookupDialog {
             if ($lvResults.Items.Count -gt 0) {
                 $lvResults.Items[0].Selected = $true
                 & $updateApplyPreviewFromSelection
-                $lblLookupStatus.Text = "判定完了: $($lvResults.Items.Count)件の候補を取得（送信データ ${kb}KB / Exif除去済）"
+                $lblLookupStatus.Text = "判定完了: $($lvResults.Items.Count)件取得（モデル:$activeModelName / ${kb}KB）"
                 $lblLookupStatus.ForeColor = [System.Drawing.Color]::FromArgb(4, 120, 87)
             } else {
                 $txtReason.Text = "該当する候補を取得できませんでした。別の写真や補足ヒントを試してください。"
@@ -688,7 +693,7 @@ function Show-CharacterLookupDialog {
             }
 
             if (Get-Command Write-PhotoLog -ErrorAction SilentlyContinue) {
-                [void](Write-PhotoLog -Message "AIキャラ判定実行完了: Model=$modelName, Res=$($payload.Width)x$($payload.Height), Masks=$($payload.MaskCount), Candidates=$($cands.Count)" -ModuleName "CharacterLookup" -Level "INFO")
+                [void](Write-PhotoLog -Message "AIキャラ判定実行完了: Model=$activeModelName, Res=$($payload.Width)x$($payload.Height), Masks=$($payload.MaskCount), Candidates=$($cands.Count)" -ModuleName "CharacterLookup" -Level "INFO")
             }
         } catch {
             $errMsg = $_.Exception.Message

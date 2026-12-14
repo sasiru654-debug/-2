@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <RootNamespace>PhotoTools.Installer</RootNamespace>
+    <AssemblyName Condition="'$(InstallerAssemblyName)' != ''">$(InstallerAssemblyName)</AssemblyName>
+    <AssemblyName Condition="'$(InstallerAssemblyName)' == ''">PhotoTools_Setup</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+    <StartupObject>PhotoTools.Installer.Program</StartupObject>
+    <MyType>WindowsFormsWithCustomSubMain</MyType>
+    <OptionExplicit>On</OptionExplicit>
+    <OptionCompare>Binary</OptionCompare>
+    <OptionStrict>On</OptionStrict>
+    <OptionInfer>On</OptionInfer>
+    <Deterministic>true</Deterministic>
+    <ApplicationIcon>Resources\installer.ico</ApplicationIcon>
+    <Version Condition="'$(InstallerVersion)' != ''">$(InstallerVersion)</Version>
+    <Version Condition="'$(InstallerVersion)' == ''">1.2.12</Version>
+    <AssemblyVersion Condition="'$(InstallerFileVersion)' != ''">$(InstallerFileVersion)</AssemblyVersion>
+    <AssemblyVersion Condition="'$(InstallerFileVersion)' == ''">1.2.12.0</AssemblyVersion>
+    <FileVersion Condition="'$(InstallerFileVersion)' != ''">$(InstallerFileVersion)</FileVersion>
+    <FileVersion Condition="'$(InstallerFileVersion)' == ''">1.2.12.0</FileVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(IsInstallerPublish)' == 'true'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoTools.Core\PhotoTools.Core.vbproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Update="Forms\InstallerWizardForm.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\InstallerWizardForm.Designer.vb">
+      <DependentUpon>InstallerWizardForm.vb</DependentUpon>
+    </Compile>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(PayloadZipPath)' != '' And Exists('$(PayloadZipPath)')">
+    <EmbeddedResource Include="$(PayloadZipPath)">
+      <LogicalName>PhotoTools.Installer.payload.zip</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(PackageMetaPath)' != '' And Exists('$(PackageMetaPath)')">
+    <EmbeddedResource Include="$(PackageMetaPath)">
+      <LogicalName>PhotoTools.Installer.package_meta.json</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+</Project>

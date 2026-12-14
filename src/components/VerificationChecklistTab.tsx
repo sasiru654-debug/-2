@@ -45,75 +45,75 @@ const FEATURE_ITEMS: FeatureCheckItem[] = [
     number: '01',
     categoryKey: 'master',
     categoryLabel: '1. PhotoTools Master',
-    title: '単独起動と日本語コンソール表示',
+    title: '単独起動・日本語コンソール表示・下部リアルタイム実行ログ表示',
     targetFile: 'PhotoToolsMaster.ps1',
     launchCommand: 'D:\\PhotoTools\\StartPhotoToolsMaster.bat',
     steps: [
       'D:\\PhotoTools\\StartPhotoToolsMaster.bat をダブルクリックして起動します。',
-      '上部ヘッダーと3つのタブ（フォルダ構造 & ワークフロー呼出 / 不整合チェック・診断 / 台帳自動補完・セルフヒーリング）の表示を確認します。',
+      '上部ヘッダー・3つのタブ・下部常設の「実行ログ（リアルタイム）」パネルおよび処理中のマーキー進捗バー表示を確認します。',
     ],
     expected:
-      '構文エラーや文字化けが発生せず、すべての見出し・ボタン・説明文が日本語で正しく表示されること。',
+      '構文エラーや文字化けが発生せず、初期スキャンを含む各処理の開始〜進捗〜完了がタイムスタンプ付きで下部ログ欄に逐次表示され、画面がフリーズ（応答なし）にならないこと。',
   },
   {
     id: 'master-02',
     number: '02',
     categoryKey: 'master',
     categoryLabel: '1. PhotoTools Master',
-    title: '切替式ビュー（作業用 / 作業完了後 / 長期アーカイブ）のオンデマンドスキャン',
+    title: '3段階切替ビュー（H: / G:※H:除外 / J:, L:）の非同期スキャン＆段階移動・戻す操作',
     targetFile: 'PhotoToolsMaster.ps1',
-    launchCommand: 'タブ1「フォルダ構造 & ワークフロー呼出」内ラジオボタン切替',
+    launchCommand: 'タブ1「フォルダ構造 & 段階移動・ワークフロー呼出」内ラジオボタン＆移動ボタン',
     steps: [
-      '「作業用ルート (Developed / Raw)」「作業完了後ルート」「長期アーカイブ」を順番にクリックして切り替えます。',
-      '「フォルダをチェック・表示」ボタンを押し、一覧の再読込を確認します。',
+      '「作業用 (H:)」「作業完了後 (G:)」「長期アーカイブ (J:, L:)」を順番に切り替え、画面が固まらずに下部ログへ走査進捗が表示されること、作業完了後には作業用(H:)の日付が表示されないことを確認します。',
+      '任意の日付行を選択し、下部フルパス詳細バーの「開く」ボタンと、段階移動ボタン（作業完了後 G: へ移動 / 長期アーカイブへ移動 / 前の段階へ戻す）の事前確認プレビューおよび非同期移動中のコピー進捗ログ・Excel台帳追従を確認します。',
     ],
     expected:
-      '各ルート直下の日付フォルダ（YYYY_MM_DD 等）がリスト表示され、写真情報.txt の有無（「写真情報.txt有」または「詳細未登録(仮)」）が表示されること。',
+      '作業完了後(G:)から作業用(H:)の作業中項目が自動除外され、切替スキャンや段階移動・戻す操作中もウィンドウ移動が可能でコピー進捗がリアルタイム表示され、台帳パスが自動追従すること。',
   },
   {
     id: 'master-03',
     number: '03',
     categoryKey: 'master',
     categoryLabel: '1. PhotoTools Master',
-    title: '日付スコープ選択からの DailyWorkflow 直接起動',
+    title: '日付スコープ選択からの DailyWorkflow 直接起動（手動フォルダ名変更含む）',
     targetFile: 'PhotoToolsMaster.ps1',
     launchCommand: '一覧の日付行を選択 →「選択した日付で DailyWorkflow を起動」',
     steps: [
       '日付フォルダ一覧から確認したい撮影日の行を1つクリックして選択します。',
-      '右下の「選択した日付で DailyWorkflow を起動」ボタンを押します。',
+      '右下の「選択した日付で DailyWorkflow を起動」（または行のダブルクリック）を押します。',
     ],
     expected:
-      '選択した日付フォルダが自動的に読み込まれた状態で DailyWorkflow ウィンドウが起動すること。',
+      '選択した日付フォルダが自動的に読み込まれた状態で DailyWorkflow ウィンドウが黒画面を出さずに起動し、必要に応じて子フォルダの手動名変更やStep1〜5を実行できること。',
   },
   {
     id: 'master-04',
     number: '04',
     categoryKey: 'master',
     categoryLabel: '1. PhotoTools Master',
-    title: '作業用・アーカイブ間の重複日付フォルダ不整合チェック',
-    targetFile: 'PhotoToolsMaster.ps1',
-    launchCommand: 'タブ2「不整合チェック・診断」→「不整合チェックを実行」',
+    title: '3項目横断診断（重複・現像後最優先の名ズレ同期・既存アーカイブ年\\期一括整理）',
+    targetFile: 'common/MasterStageHelper.ps1',
+    launchCommand: 'タブ2「不整合・名ズレ・アーカイブ年\\期診断を実行」→「一括自動同期」／「アーカイブ年\\期仕分けを一括整理」',
     steps: [
-      '「不整合チェック・診断」タブを開きます。',
-      '「不整合チェックを実行」ボタンを押し、下部コンソールの診断ログを確認します。',
+      '「不整合チェック・診断」タブで診断ボタンを押し、画面がフリーズせず逐次ログが流れながら①ステージ跨ぎ重複・②3ルート間子フォルダ名ズレ（常に現像後フォルダ名を最優先基準）・③既存アーカイブ全3ルートの直下未分類／期ズレ一覧が出力されることを確認します。',
+      'フォルダ名ズレ同期ボタン、または「アーカイブ年\\期仕分けを一括整理」ボタンを押し、プレビュー確認画面で変更先（YYYY年\\N期\\）や衝突スキップを確認のうえ実行します。',
     ],
     expected:
-      '各ルートのスキャン件数が表示され、作業用とアーカイブの両方に同一日付フォルダが残っている場合は重複警告リストが出力されること。',
+      '診断・名ズレ同期・アーカイブ年\\期一括整理のすべてが非同期実行＆リアルタイムログ表示で動作し、現像後優先同期および既存アーカイブ整理（衝突保護・空フォルダ清掃・台帳追従）が安全に完了すること。',
   },
   {
     id: 'master-05',
     number: '05',
     categoryKey: 'master',
     categoryLabel: '1. PhotoTools Master',
-    title: 'Excel台帳の自動補完・仮登録行の自動正規化（セルフヒーリング）',
+    title: 'Excel台帳の非同期自動補完・仮登録行の自動正規化（セルフヒーリング）',
     targetFile: 'PhotoToolsMaster.ps1',
     launchCommand: 'タブ3「台帳自動補完・セルフヒーリング」→「台帳の自動補完・同期を実行」',
     steps: [
       '写真管理一覧.xlsx を Excel で開いている場合は一旦閉じます。',
-      '「台帳自動補完・セルフヒーリング」タブで「台帳の自動補完・同期を実行」ボタンを押します。',
+      '「台帳自動補完・セルフヒーリング」タブで「台帳の自動補完・同期を実行」ボタンを押し、実行中のスキャン進捗ログと画面の応答性を確認します。',
     ],
     expected:
-      '全対象フォルダがスキャンされ、未登録フォルダの追加および 写真情報.txt 入力済みデータの正式行への反映が完了ログとともに記録されること。',
+      '全対象フォルダが非同期でスキャンされフリーズせずに進捗ログが流れ、未登録フォルダの追加および 写真情報.txt 入力済みデータの正式行への反映が完了ログとともに記録されること。',
   },
   {
     id: 'async-06',
@@ -309,8 +309,8 @@ const FEATURE_ITEMS: FeatureCheckItem[] = [
     launchCommand: 'updater\\StartPhotoToolsUpdater.vbs をダブルクリック（別フォルダへ単体コピーしての実行も可）',
     steps: [
       'updater\\StartPhotoToolsUpdater.vbs をダブルクリックし、黒画面が出ずに更新支援GUIが起動することを確認します。',
-      'ZIP保存フォルダ・対象ファイル名（例: PhotoTools.zip）・更新先フォルダを指定し、「選択 (最新を自動選択)」で (1)(2) 等を含む最新ZIPが自動選択されること（または GitHub URL 入力後に「GitHubから最新ZIPを取得」でダウンロードされること）を確認します。',
-      '「指定フォルダへ更新を実行」を押し、backup\\ への事前退避、settings.ini の設定値維持（新規キーのみ追記）、data\\（message_templates.json 等含む）保護、ブロック解除、および不要ファイル確認ダイアログが正常に動作することを確認します。',
+      'ZIP保存フォルダ・対象ファイル名（既定: PhotoTools*.zip / *部分が空白の PhotoTools.zip やタイムスタンプ付き PhotoTools_YYYYMMDD_HHMM.zip、(1)(2) 等すべて対象）・更新先フォルダを指定し、「選択 (最新を自動選択)」で最も新しいZIPが自動選択されることを確認します。',
+      '「指定フォルダへ更新を実行」を押し、backup\\ への事前退避、settings.ini の設定値維持（新規キーのみ追記）、data\\（message_templates.json・AI設定等含む）保護、ブロック解除、および不要ファイル確認ダイアログが正常に動作することを確認します。',
     ],
     expected:
       '本体に依存せず単独で起動・更新でき、既存設定・履歴・定型文データを壊さずに最新ZIPの上書き・バックアップ・不要ファイル整理まで一括完了できること。',
@@ -369,16 +369,94 @@ const FEATURE_ITEMS: FeatureCheckItem[] = [
     number: '22',
     categoryKey: 'ai',
     categoryLabel: '6. AIキャラ判定',
-    title: '写真からAIキャラクター名検索（顔マスク・未設定警告・Exif除去縮小・DPAPI・キャラ名（作品名）反映）',
+    title: '写真からAIキャラクター名検索（顔マスク・未設定警告・Exif除去縮小・モデル自動検出・キャラ名（作品名）反映）',
     targetFile: 'editor/CharacterLookupDialog.ps1',
     launchCommand: 'PhotoInfoEditor「写真からキャラ検索」 / SettingsEditor「AIキャラ判定」タブ',
     steps: [
-      'SettingsEditor の「AIキャラ判定」タブで Google Cloud 請求先アカウント紐付け済み APIキーを保存（data\\gemini_api_key.dat にDPAPI暗号化保存・平文非保存）し、有料枠（学習不使用）確認チェックをONにして接続テストを実行します。',
+      'SettingsEditor の「AIキャラ判定」タブで有料枠（学習不使用）確認チェックをONにし、「モデル一覧を取得」または「接続テスト」で利用可能な最新モデル（gemini-4-hydrogen 等）への接続（旧モデル設定時は自動切替・保存）を確認します。',
       'PhotoInfoEditor で衣装・キャラ欄横の「写真からキャラ検索」ボタンを押し、フォルダ内写真を選択してマウスドラッグで顔・背景マスク（黒塗り／モザイク・1つ戻す・全消去）が適用できることを確認します。',
-      'マスク0箇所のまま「この画像でAI検索」を押した際に未設定の確認警告ダイアログが表示されること、および検索後に候補一覧（確度・根拠付き）から既定書式「キャラ名（作品名）」（ほか2書式へ切替可）で衣装・キャラ欄へ反映されることを確認します。',
+      'マスク0箇所のまま「この画像でキャラ判定を実行」を押した際に未設定の確認警告ダイアログが表示されること、および判定後に候補一覧（確信度・根拠メモ付き）から既定書式「キャラ名（作品名）」（ほか2書式へ切替可）で衣装・キャラ欄へ反映されることを確認します。',
     ],
     expected:
-      'Exif/メタデータ完全除去＋長辺縮小（メモリ上処理・一時ファイル非生成）・個人情報未送信の6層漏洩対策のもとで安全にキャラ候補を取得でき、選択候補が「キャラ名（作品名）」形式で衣装・キャラ欄へ反映されること。',
+      'Exif/メタデータ完全除去＋長辺縮小（メモリ上処理・一時ファイル非生成）・個人情報未送信の6層漏洩対策のもと、旧モデル設定が残っている環境でも404エラーにならず自動で利用可能モデルへ切り替わり、選択候補が「キャラ名（作品名）」形式で衣装・キャラ欄へ反映されること。',
+  },
+  {
+    id: 'master-23',
+    number: '23',
+    categoryKey: 'master',
+    categoryLabel: '1. PhotoTools Master',
+    title: 'VB.NET版 D:\\PhotoTools 統合インストール（本体・ギガ便共存 ＆ 設定/data/旧PS保護）',
+    targetFile: 'phototools_net/src/PhotoTools.Core/Infrastructure/SingleFileInstallerService.vb',
+    launchCommand: 'PhotoTools_Setup.exe / GigaFileUploader_Setup.exe → 既定配置先 D:\\PhotoTools',
+    steps: [
+      'PhotoTools_Setup.exe（本体）と GigaFileUploader_Setup.exe（ギガ便単体）の初期インストール先がどちらも D:\\PhotoTools になっていることを確認します。',
+      '両方を D:\\PhotoTools へ導入・上書き更新し、既存の settings.ini・data\\・旧PSスクリプトが消えず、PhotoTools.exe と GigaFileUploader.exe が個別マニフェストで安全に共存することを確認します。',
+    ],
+    expected:
+      '本体とギガ便単体を同一フォルダ D:\\PhotoTools へ統合配置しても設定やデータが一切失われず、片方の更新・アンインストール時にもう片方のEXEが誤削除されないこと。',
+  },
+  {
+    id: 'master-24',
+    number: '24',
+    categoryKey: 'master',
+    categoryLabel: '1. PhotoTools Master',
+    title: 'VB.NET版 動作/エラーログ記録（D:\\PhotoTools\\data\\logs）・ログ確認UI・エラーコピーダイアログ',
+    targetFile: 'phototools_net/src/PhotoTools.Core/Infrastructure/AppLogger.vb',
+    launchCommand: 'PhotoTools.exe 上部ヘッダー「ログ確認」ボタン / D:\\PhotoTools\\data\\logs\\',
+    steps: [
+      'PhotoTools.exe を起動し、主要操作（設定保存・Step1〜5・被写体保存・フォルダ名変更等）を実行したあと、上部ヘッダーの「ログ確認」ボタンを押します。',
+      'D:\\PhotoTools\\data\\logs\\ 配下に process_yyyyMMdd.log / error_yyyyMMdd.log / debug_error_*.log が生成され、ログ確認画面でフィルタ・コピー・フォルダを開く動作ができること、およびエラー発生時に「エラー内容をコピー」付きダイアログが出ることを確認します。',
+    ],
+    expected:
+      'PS版と同じ D:\\PhotoTools\\data\\logs\\ に動作ログとエラーログが記録され、30日超の古いログが起動時に自動整理され、マスター画面から最新エラーの確認・コピーが即座に行えること。',
+  },
+  {
+    id: 'master-25',
+    number: '25',
+    categoryKey: 'master',
+    categoryLabel: '1. PhotoTools Master',
+    title: 'Step 3: 現像（Luminar Neo）起動・対象日付フォルダ自動コピー ＆ Step 1〜6 連番シフト',
+    targetFile: 'phototools_net/src/PhotoTools.Core/Services/LuminarNeoLauncherService.vb',
+    launchCommand: 'DailyWorkflowForm「Step3: 現像(Luminar)」ボタン / SettingsForm「Luminar Neo (.exe)」',
+    steps: [
+      '日次ワークフローで撮影日を選択し、Step 1〜6（Step3: 現像(Luminar) / Step4: JPEG振分・監視 / Step5: 現像比較・削除 / Step6: アーカイブ移動）の順でボタンが並ぶことを確認します。',
+      '「Step3: 現像(Luminar)」ボタンを押し、RAW日付フォルダ（未存在時は取込元日付フォルダ）のパスを引数に Luminar Neo.exe が起動し、同時に同じパスがクリップボードへ自動コピーされることを確認します。',
+      'Luminar Neo が既定先以外にある場合は設定画面の「フォルダ・台帳パス」タブから「Luminar Neo (.exe)」を指定し、起動できることを確認します。',
+    ],
+    expected:
+      '既定インストール先または設定パスから Luminar Neo が起動し、対象日付フォルダパスがクリップボードに自動コピーされてそのままカタログ追加・現像作業へ進めること。',
+  },
+  {
+    id: 'master-26',
+    number: '26',
+    categoryKey: 'master',
+    categoryLabel: '1. PhotoTools Master',
+    title: 'Step 4: 固定現像出力先からの自動移動監視（ON/OFF）＆ 一括移動ボタン',
+    targetFile: 'phototools_net/src/PhotoTools.App/Forms/Step3MonitorDialog.vb',
+    launchCommand: 'SettingsForm「固定現像出力先 (Step4監視)」設定 → DailyWorkflowForm「Step4: JPEG振分・監視」',
+    steps: [
+      '設定画面の「フォルダ・台帳パス」タブで「固定現像出力先 (Step4監視)」を指定して保存します。',
+      '日次ワークフローから「Step4: JPEG振分・監視」を開き、チェックOFF時は従来通り現像後フォルダ直下の仕分けのみ動作し、「固定出力先→現像後へ一括移動」ボタンで固定出力先直下の対象画像のみを一括移動できることを確認します。',
+      '「固定現像出力先から現在日付の現像後へ自動移動を連動」をONにして監視または「今すぐ1回振分」を実行し、固定出力先→現像後直下→RAW照合子フォルダの2段連動で仕分けされることを確認します。',
+    ],
+    expected:
+      '固定現像出力先からの移動ON/OFFが設定に保持され、OFF時は従来の仕分け機能のみ、ON時は移動→仕分けが連動し、書き出し中ロックファイル保護・非画像除外・一括移動ボタンが安全に機能すること。',
+  },
+  {
+    id: 'master-27',
+    number: '27',
+    categoryKey: 'master',
+    categoryLabel: '1. PhotoTools Master',
+    title: 'エクスプローラー フォルダポップアップ説明（desktop.ini InfoTip）自動反映 ＆ 一括反映',
+    targetFile: 'phototools_net/src/PhotoTools.Core/Services/FolderInfoTipService.vb',
+    launchCommand: '被写体プロパティ保存 / 設定画面「OS登録・データ管理」タブ「既存フォルダへ説明を一括反映」',
+    steps: [
+      '被写体プロパティでモデル名・衣装・送付状況などを保存し、Windows エクスプローラーで対象フォルダ（現像後・取込元）にマウスカーソルを乗せます。',
+      'ツールチップにモデル名・衣装・送付状況・イベント名が文字化けせず表示されることを確認します。',
+      '設定画面「OS登録・データ管理」タブのチェックボックスON/OFFと「既存フォルダへ説明を一括反映」ボタンが動作し、ギガファイル便ZIP作成時に desktop.ini が含まれないことを確認します。',
+    ],
+    expected:
+      '保存時および一括反映時に UTF-16 LE BOM 形式で desktop.ini (InfoTip) が安全に生成され、既存カスタムアイコン設定を壊さずエクスプローラーのホバー表示に即時反映され、ZIP送信やドライブ跨ぎ移動にも影響しないこと。',
   },
 ];
 
@@ -392,31 +470,31 @@ interface SetupStep {
 const SETUP_STEPS: SetupStep[] = [
   {
     step: '01',
-    title: '修復版ZIPの取得と更新適用（単独更新支援ツール推奨）',
-    command: 'D:\\PhotoTools\\updater\\StartPhotoToolsUpdater.vbs',
+    title: 'VB.NET版（標準）ZIPの取得とインストーラー生成・更新適用',
+    command: 'StartUpdater.bat  または  publish_single_installer.bat',
     detail:
-      '右上の「修復版ZIPをダウンロード」から最新ZIPを取得します。初回は D:\\PhotoTools\\ へ手動展開し、2回目以降の更新は単独更新支援ツール（StartPhotoToolsUpdater.vbs）を使うと、事前バックアップ・settings.ini／data\\（履歴・定型文）保護・ブロック解除・不要ファイル整理まで一括実行できます。',
+      '右上の「VB.NET版 ZIP」から最新の PhotoTools_Net.zip を取得します。既存の作業フォルダがある場合は StartUpdater.bat でバックアップ・展開・ビルドを自動実行でき、publish_single_installer.bat で D:\\PhotoTools 向けの単独インストーラー（PhotoTools_Setup.exe / GigaFileUploader_Setup.exe）を生成できます。',
   },
   {
     step: '02',
-    title: 'Windows インターネットブロック（Zone.Identifier）の一括解除（手動展開時）',
-    command: 'D:\\PhotoTools\\UnblockFiles.bat',
+    title: 'D:\\PhotoTools への統合インストール（既存設定・data\\ 保護）',
+    command: 'PhotoTools_Setup.exe  /  GigaFileUploader_Setup.exe',
     detail:
-      '手動でZIP展開した場合は、.ps1 が SmartScreen 等にブロックされないよう展開直後に UnblockFiles.bat を1回実行してください（単独更新支援ツール使用時は自動実行されます）。',
+      '本体・ギガ便単体ともに既定のインストール先は D:\\PhotoTools です（Dドライブが無いPCのみ %LocalAppData%\\Programs\\PhotoTools へ自動フォールバック）。既存の settings.ini・data\\・旧PS版ファイルはすべて保護され、アプリ別マニフェストにより本体とギガ便単体が安全に共存します。',
   },
   {
     step: '03',
-    title: '自動モジュールテスト（01〜12）の一括検証',
-    command: 'D:\\PhotoTools\\RunTestManager.bat',
+    title: '自動テストスイート（全18項目）のサンドボックス検証',
+    command: 'dotnet run --project tests\\PhotoTools.Tests\\PhotoTools.Tests.vbproj',
     detail:
-      '本番データや台帳を汚さない一時サンドボックス上で 01. LogHelper 〜 12. GeminiCharacterHelper の構文・単体テストを一括検証できます。',
+      '本番データやExcel台帳を一切触らず、一時サンドボックス上で設定・写真情報・22列Excel台帳・Step1〜6（固定現像出力先移動＆Luminar Neo起動補助含む）・desktop.ini フォルダ説明反映・D:\\PhotoTools共存インストーラー・フォルダ一括リネーム・PS互換ログ＆30日自動清掃まで全18テストを一括検証できます。',
   },
   {
     step: '04',
-    title: '右クリックメニュー・URLプロトコル・SendTo 連携の登録（初回のみ）',
-    command: 'RegisterContextMenu.bat / RegisterProtocol.bat / gigafile\\install_gigafile_sendto.bat',
+    title: '初回セットアップ・OS連携・ログ確認（D:\\PhotoTools\\data\\logs）',
+    command: 'D:\\PhotoTools\\PhotoTools.exe',
     detail:
-      'フォルダパスを変更した場合や初回導入時は、各登録バッチ（または SettingsEditor のOS登録タブ）を実行すると %~dp0 基準で現在の配置先へ自動登録されます。',
+      '初回起動時のセットアップ画面（または設定画面のOS連携タブ）から右クリックメニュー・SendTo・phototools:// を一括登録できます。運用中の動作ログとエラーログは D:\\PhotoTools\\data\\logs\\ に自動保存され、マスター画面右上の「ログ確認」からいつでも確認・コピーできます。',
   },
 ];
 

@@ -32,12 +32,151 @@ function Get-MessagePlaceholderDefinitions {
         [ordered]@{ Token = "{Xアカウント}";  Label = "Xアカウント";  Description = "送信先モデルのXアカウント（@付き）" },
         [ordered]@{ Token = "{X_URL}";        Label = "X_URL";        Description = "送信先モデルのXプロフィールURL" },
         [ordered]@{ Token = "{撮影日}";       Label = "撮影日";       Description = "撮影日（例: 2026/11/25）" },
-        [ordered]@{ Token = "{撮影区分}";     Label = "撮影区分";     Description = "イベント / 個撮 / 併せ / その他" },
+        [ordered]@{ Token = "{撮影区分}";     Label = "撮影区分";     Description = "イベント / 個撮 / 併せ / スタジオ / その他" },
         [ordered]@{ Token = "{イベント名}";   Label = "イベント名";   Description = "イベント名・スタジオ名・併せ名・場所" },
         [ordered]@{ Token = "{衣装}";         Label = "衣装・キャラ"; Description = "送信先モデルの衣装・キャラ名" },
         [ordered]@{ Token = "{データリンク}"; Label = "データリンク"; Description = "ギガファイル便 または MEGAのリンクブロック" },
         [ordered]@{ Token = "{MEGAコメント}"; Label = "MEGAコメント"; Description = "MEGA選択時のみ出力する補足コメント（任意配置）" }
     )
+}
+
+function Normalize-MessageTemplateCategory {
+    param([string]$Category = "")
+    $s = if ($null -eq $Category) { "" } else { $Category.Trim() }
+    if ([string]::IsNullOrWhiteSpace($s)) { return "共通" }
+    if ($s -eq "ロケ") { return "その他" }
+    if ($s -in @("イベント", "個撮", "併せ", "スタジオ", "その他", "共通")) { return $s }
+    return "共通"
+}
+
+function Get-DefaultMessageTemplates {
+    $nl = "`r`n"
+    return @(
+        [ordered]@{
+            Id        = "tpl_default_event"
+            Name      = "イベント用（標準）"
+            Category  = "イベント"
+            IsDefault = $true
+            Body      = ("{名前}様$nl$nl" +
+                         "こんばんは。$nl" +
+                         "さーしると申します。$nl" +
+                         "このたびは先日の「{イベント名}（{撮影日}）」にて、{衣装}のお写真を撮影させて頂きましてありがとうございました。$nl$nl" +
+                         "現像できましたので送付させていただきます。$nl" +
+                         "{データリンク}$nl$nl" +
+                         "{MEGAコメント}$nl$nl" +
+                         "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。$nl" +
+                         "あわせて、もし宜しければ厳選頂いてこちらでも公開できる状態のお写真を頂けると嬉しいです。$nl$nl" +
+                         "またの機会がありましたらよろしくお願いします。")
+        },
+        [ordered]@{
+            Id        = "tpl_default_solo"
+            Name      = "個撮用（標準）"
+            Category  = "個撮"
+            IsDefault = $true
+            Body      = ("{名前}様$nl$nl" +
+                         "こんばんは、さーしるです。$nl" +
+                         "先日は「{イベント名}（{撮影日}）」での個撮、ありがとうございました！$nl" +
+                         "{衣装}、とても素敵でした。$nl$nl" +
+                         "現像ができましたのでお写真をお送りいたします。$nl" +
+                         "{データリンク}$nl$nl" +
+                         "{MEGAコメント}$nl$nl" +
+                         "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。$nl" +
+                         "あわせて、もし宜しければ厳選頂いてこちらでも公開できる状態のお写真を頂けると嬉しいです。$nl$nl" +
+                         "またご一緒できる機会がありましたらよろしくお願いします！")
+        },
+        [ordered]@{
+            Id        = "tpl_default_group"
+            Name      = "併せ用（標準）"
+            Category  = "併せ"
+            IsDefault = $true
+            Body      = ("{名前}様$nl$nl" +
+                         "こんばんは、さーしるです。$nl" +
+                         "先日の「{イベント名}（{撮影日}）」の併せでは、撮影させて頂きましてありがとうございました！$nl" +
+                         "皆さまとの撮影、とても楽しかったです。$nl$nl" +
+                         "現像ができましたので、{衣装}のお写真をお送りいたします。$nl" +
+                         "{データリンク}$nl$nl" +
+                         "{MEGAコメント}$nl$nl" +
+                         "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。$nl" +
+                         "あわせて、もし宜しければ厳選頂いてこちらでも公開できる状態のお写真を頂けると嬉しいです。$nl$nl" +
+                         "またの機会がありましたらよろしくお願いします！")
+        },
+        [ordered]@{
+            Id        = "tpl_default_studio"
+            Name      = "スタジオ用（標準）"
+            Category  = "スタジオ"
+            IsDefault = $true
+            Body      = ("{名前}様$nl$nl" +
+                         "こんばんは、さーしるです。$nl" +
+                         "先日は「{イベント名}（{撮影日}）」での撮影、ありがとうございました！$nl$nl" +
+                         "{衣装}のお写真が現像できましたので送付させていただきます。$nl" +
+                         "{データリンク}$nl$nl" +
+                         "{MEGAコメント}$nl$nl" +
+                         "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。$nl" +
+                         "あわせて、もし宜しければ厳選頂いてこちらでも公開できる状態のお写真を頂けると嬉しいです。$nl$nl" +
+                         "またの機会がありましたらよろしくお願いします！")
+        },
+        [ordered]@{
+            Id        = "tpl_default_other"
+            Name      = "その他用（標準）"
+            Category  = "その他"
+            IsDefault = $true
+            Body      = ("{名前}様$nl$nl" +
+                         "こんばんは。$nl" +
+                         "さーしると申します。$nl" +
+                         "先日は「{イベント名}（{撮影日}）」にて撮影させて頂きましてありがとうございました。$nl$nl" +
+                         "現像できましたので送付させていただきます。$nl" +
+                         "{データリンク}$nl$nl" +
+                         "{MEGAコメント}$nl$nl" +
+                         "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。$nl" +
+                         "あわせて、もし宜しければ厳選頂いてこちらでも公開できる状態のお写真を頂けると嬉しいです。$nl$nl" +
+                         "またの機会がありましたらよろしくお願いします。")
+        },
+        [ordered]@{
+            Id        = "tpl_default_common"
+            Name      = "共通（標準）"
+            Category  = "共通"
+            IsDefault = $true
+            Body      = ("{名前}様$nl$nl" +
+                         "こんばんは。$nl" +
+                         "さーしると申します。$nl" +
+                         "このたびは先日の「{イベント名}（{撮影日}）」にて撮影させて頂きましてありがとうございました。$nl$nl" +
+                         "現像できましたので送付させていただきます。$nl" +
+                         "{データリンク}$nl$nl" +
+                         "{MEGAコメント}$nl$nl" +
+                         "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。$nl" +
+                         "あわせて、もし宜しければ厳選頂いてこちらでも公開できる状態のお写真を頂けると嬉しいです。$nl$nl" +
+                         "またの機会がありましたらよろしくお願いします。")
+        }
+    )
+}
+
+function Test-IsLegacySingleDefaultTemplate {
+    param([array]$Templates = @())
+    if (@($Templates).Count -ne 1) { return $false }
+    $t = $Templates[0]
+    $nm = (ConvertTo-SafeStringProp -Obj $t -Key "Name" -Fallback "").Trim()
+    if ($nm -ne "標準お渡しメッセージ") { return $false }
+    $bd = (ConvertTo-SafeStringProp -Obj $t -Key "Body" -Fallback "").Replace("`r`n", "`n").Replace("`r", "`n").Replace("`n", "`r`n").Trim()
+    $legacy = ("{名前}様`r`n`r`n先日は撮影ありがとうございました！`r`n{撮影日}（{イベント名}）のお写真をお送りいたします。`r`n`r`n{データリンク}`r`n`r`n{MEGAコメント}`r`n`r`nご確認よろしくお願いいたします。")
+    return ($bd -eq $legacy)
+}
+
+function Merge-MissingDefaultMessageTemplates {
+    param([System.Collections.IList]$TemplateList)
+    if ($null -eq $TemplateList) { return 0 }
+    $added = 0
+    foreach ($defTpl in @(Get-DefaultMessageTemplates)) {
+        $exists = $false
+        foreach ($cur in @($TemplateList)) {
+            $catNorm = Normalize-MessageTemplateCategory (ConvertTo-SafeStringProp -Obj $cur -Key "Category" -Fallback "共通")
+            if ($catNorm -eq [string]$defTpl["Category"]) { $exists = $true; break }
+        }
+        if (-not $exists) {
+            [void]$TemplateList.Add($defTpl)
+            $added++
+        }
+    }
+    return $added
 }
 
 function Get-DefaultMegaCommentPresets {
@@ -81,7 +220,7 @@ function Get-DefaultMegaCommentPresets {
 function New-DefaultMessageTemplateStore {
     return [ordered]@{
         Version              = 1
-        Templates            = @()
+        Templates            = @(Get-DefaultMessageTemplates)
         MegaCommentPresets   = @(Get-DefaultMegaCommentPresets)
         DefaultMegaCommentId = "mega_balance"
     }
@@ -150,7 +289,7 @@ function Get-MessageTemplateStore {
                 $idVal = ConvertTo-SafeStringProp -Obj $t -Key "Id" -Fallback ([Guid]::NewGuid().ToString("N"))
                 $nmVal = ConvertTo-SafeStringProp -Obj $t -Key "Name" -Fallback ""
                 if ([string]::IsNullOrWhiteSpace($nmVal)) { continue }
-                $catVal = ConvertTo-SafeStringProp -Obj $t -Key "Category" -Fallback "共通"
+                $catVal = Normalize-MessageTemplateCategory (ConvertTo-SafeStringProp -Obj $t -Key "Category" -Fallback "共通")
                 $defVal = ConvertTo-SafeBoolProp -Obj $t -Key "IsDefault" -Fallback $false
                 $bodyVal = (ConvertTo-SafeStringProp -Obj $t -Key "Body" -Fallback "").Replace("`r`n", "`n").Replace("`r", "`n").Replace("`n", "`r`n")
                 [void]$tplList.Add([ordered]@{
@@ -162,7 +301,9 @@ function Get-MessageTemplateStore {
                 })
             }
         }
-        $store.Templates = @($tplList.ToArray())
+        if ($tplList.Count -gt 0 -and -not (Test-IsLegacySingleDefaultTemplate -Templates @($tplList.ToArray()))) {
+            $store.Templates = @($tplList.ToArray())
+        }
 
         $presetList = New-Object System.Collections.ArrayList
         $rawPresets = if ($null -ne $parsed.PSObject.Properties["MegaCommentPresets"]) { $parsed.MegaCommentPresets } else { $null }
@@ -658,6 +799,12 @@ function Render-DeliveryMessage {
         -AppendMegaComment (-not $hasExplicitMegaCommentToken)
 
     $rendered = $body
+    if ([string]::IsNullOrWhiteSpace($costumeDisp)) {
+        $rendered = $rendered.Replace("にて、{衣装}のお写真を", "にて")
+        $rendered = $rendered.Replace("、{衣装}のお写真を", "お写真を")
+        $rendered = $rendered.Replace("{衣装}のお写真が", "お写真が")
+        $rendered = [regex]::Replace($rendered, '(?m)^[ \t]*\{衣装\}、とても素敵でした。\r?\n?', '')
+    }
     $rendered = $rendered.Replace("{名前}", $RecipientName.Trim())
     $rendered = $rendered.Replace("{Xアカウント}", $recXDisp)
     $rendered = $rendered.Replace("{X_URL}", $recXUrlDisp)
@@ -678,5 +825,6 @@ function Render-DeliveryMessage {
     }
 
     $rendered = $rendered.Replace("`r`n", "`n").Replace("`r", "`n").Replace("`n", "`r`n")
+    $rendered = [regex]::Replace($rendered, '(\r\n){3,}', "`r`n`r`n")
     return $rendered.TrimEnd("`r", "`n")
 }

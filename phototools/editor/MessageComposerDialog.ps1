@@ -498,10 +498,19 @@ function Show-MessageComposerDialog {
     $btnCreateMsg.Font = New-Object System.Drawing.Font("Yu Gothic UI", 10, [System.Drawing.FontStyle]::Bold)
     $pnlMain.Controls.Add($btnCreateMsg)
 
+    $btnOpenSelectedMega = New-Object System.Windows.Forms.Button
+    $btnOpenSelectedMega.Text = "MEGAリンクを開く"
+    $btnOpenSelectedMega.Location = New-Object System.Drawing.Point(232, 326)
+    $btnOpenSelectedMega.Size = New-Object System.Drawing.Size(148, 36)
+    $btnOpenSelectedMega.BackColor = [System.Drawing.Color]::White
+    $btnOpenSelectedMega.FlatStyle = "Flat"
+    $btnOpenSelectedMega.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9, [System.Drawing.FontStyle]::Regular)
+    $pnlMain.Controls.Add($btnOpenSelectedMega)
+
     $lblStatusMsg = New-Object System.Windows.Forms.Label
     $lblStatusMsg.Text = "条件を確認し、「メッセージを作成」ボタンを押してください。"
-    $lblStatusMsg.Location = New-Object System.Drawing.Point(236, 334)
-    $lblStatusMsg.Size = New-Object System.Drawing.Size(574, 22)
+    $lblStatusMsg.Location = New-Object System.Drawing.Point(390, 334)
+    $lblStatusMsg.Size = New-Object System.Drawing.Size(420, 22)
     $lblStatusMsg.Anchor = "Top, Left, Right"
     $lblStatusMsg.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
     $pnlMain.Controls.Add($lblStatusMsg)
@@ -735,6 +744,7 @@ function Show-MessageComposerDialog {
                     ImportFolder    = [string]$fr.Paired.ImportFolder
                     DevRoot         = [string]$effConfig.DevRoot
                     DevFolder       = [string]$fr.Paired.DevFolder
+                    RawFolder       = if ($fr.Paired -is [System.Collections.IDictionary] -and $fr.Paired.Contains("RawFolder")) { [string]$fr.Paired["RawFolder"] } else { "" }
                     FolderName      = [string]$fr.FolderName
                     PersonIndex     = ($pi + 1)
                 })
@@ -896,6 +906,61 @@ function Show-MessageComposerDialog {
 
         $lblStatusMsg.Text = $statusNotice.Replace("`n", " ")
         [System.Windows.Forms.MessageBox]::Show($dlg, $statusNotice, "コピー完了", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+    })
+
+    $btnOpenSelectedMega.Add_Click({
+        $targetUrl = ""
+        $targetLabel = ""
+        if ($lvFolders.SelectedItems.Count -gt 0) {
+            $selRec = $lvFolders.SelectedItems[0].Tag
+            if ($null -ne $selRec -and $selRec.PSObject.Properties['MegaLink']) {
+                $targetUrl = ([string]$selRec.MegaLink).Trim()
+            }
+            $targetLabel = [string]$lvFolders.SelectedItems[0].Text
+            if ([string]::IsNullOrWhiteSpace($targetUrl)) {
+                [System.Windows.Forms.MessageBox]::Show($dlg, "選択中のフォルダ「${targetLabel}」にはMEGAリンクが設定されていません。", "確認", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+                return
+            }
+        } else {
+            foreach ($lvi in $lvFolders.Items) {
+                if ($lvi.Checked -and $null -ne $lvi.Tag -and $lvi.Tag.PSObject.Properties['MegaLink']) {
+                    $cand = ([string]$lvi.Tag.MegaLink).Trim()
+                    if (-not [string]::IsNullOrWhiteSpace($cand)) {
+                        $targetUrl = $cand
+                        $targetLabel = [string]$lvi.Text
+                        break
+                    }
+                }
+            }
+            if ([string]::IsNullOrWhiteSpace($targetUrl)) {
+                foreach ($lvi in $lvFolders.Items) {
+                    if ($null -ne $lvi.Tag -and $lvi.Tag.PSObject.Properties['MegaLink']) {
+                        $cand = ([string]$lvi.Tag.MegaLink).Trim()
+                        if (-not [string]::IsNullOrWhiteSpace($cand)) {
+                            $targetUrl = $cand
+                            $targetLabel = [string]$lvi.Text
+                            break
+                        }
+                    }
+                }
+            }
+            if ([string]::IsNullOrWhiteSpace($targetUrl)) {
+                [System.Windows.Forms.MessageBox]::Show($dlg, "開けるMEGAリンクが設定されているフォルダがありません。", "確認", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+                return
+            }
+        }
+
+        if ($targetUrl -notmatch '^https?://') {
+            [System.Windows.Forms.MessageBox]::Show($dlg, "有効なURL（http:// または https://）ではありません。`n`n${targetUrl}", "確認", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
+            return
+        }
+
+        try {
+            Start-Process -FilePath $targetUrl
+            $lblStatusMsg.Text = "MEGAリンクをブラウザで開きました（${targetLabel}）。"
+        } catch {
+            [System.Windows.Forms.MessageBox]::Show($dlg, "MEGAリンクをブラウザで開けませんでした。`n$($_.Exception.Message)", "エラー", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
+        }
     })
 
     $btnClose.Add_Click({ $dlg.Close() })

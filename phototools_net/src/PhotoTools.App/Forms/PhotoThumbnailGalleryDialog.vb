@@ -1,0 +1,505 @@
+﻿Option Strict On
+Option Explicit On
+
+Imports System
+Imports System.Collections.Generic
+Imports System.Diagnostics
+Imports System.Drawing
+Imports System.IO
+Imports System.Reflection
+Imports System.Threading
+Imports System.Threading.Tasks
+Imports System.Windows.Forms
+Imports PhotoTools.Core.Infrastructure
+Imports PhotoTools.Core.Models
+Imports PhotoTools.Core.Services
+
+Namespace Forms
+
+    Public Class PhotoThumbnailGalleryDialog
+
+        Private Class ThumbBatchItem
+            Public Property Index As Integer
+            Public Property Bitmap As Bitmap
+            Public Property OrigWidth As Integer
+            Public Property OrigHeight As Integer
+            Public Property FileSizeBytes As Long
+        End Class
+
+        Private ReadOnly _pair As FolderPair
+        Private ReadOnly _fallbackFolder As String
+        Private ReadOnly _titleSuffix As String
+        Private _dualSources As DualSampleSourceCollection
+        Private _activeSourceKey As String
+        Private _selectedIndex As Integer
+        Private _thumbWidth As Integer = 176
+        Private _thumbHeight As Integer = 132
+        Private _imageList As ImageList
+        Private _loadGeneration As Integer = 0
+        Private _loadCts As CancellationTokenSource
+        Private _suppressSizeChange As Boolean = False
+
+        Public Sub New()
+            _pair = Nothing
+            _fallbackFolder = ""
+            _titleSuffix = ""
+            _activeSourceKey = ""
+            _selectedIndex = 0
+            InitializeComponent()
+            InitCommon()
+        End Sub
+
+        Public Sub New(pair As FolderPair, Optional fallbackFolder As String = "", Optional initialSourceKey As String = "", Optional initialIndex As Integer = 0, Optional titleSuffix As String = "")
+            _pair = pair
+            _fallbackFolder = If(fallbackFolder, "")
+            _titleSuffix = If(titleSuffix, "")
+            _activeSourceKey = If(initialSourceKey, "")
+            _selectedIndex = Math.Max(0, initialIndex)
+            InitializeComponent()
+            InitCommon()
+        End Sub
+
+        Private Sub InitCommon()
+            Try
+                Dim appIcon As System.Drawing.Icon = OsRegistrationService.TryLoadEmbeddedIcon(OsRegistrationService.PhotoToolsIconFileName)
+                If appIcon IsNot Nothing Then Me.Icon = appIcon
+            Catch
+            End Try
+
+            Try
+                Dim prop As PropertyInfo = GetType(Control).GetProperty("DoubleBuffered", BindingFlags.Instance Or BindingFlags.NonPublic)
+                If prop IsNot Nothing Then prop.SetValue(lvThumbs, True, Nothing)
+            Catch
+            End Try
+
+            pnlBody.BringToFront()
+            lblEmptyState.BringToFront()
+
+            _suppressSizeChange = True
+            cmbThumbSize.Items.Clear()
+            cmbThumbSize.Items.Add("小 (128×96)")
+            cmbThumbSize.Items.Add("中 (176×132)")
+            cmbThumbSize.Items.Add("大 (240×180)")
+            cmbThumbSize.SelectedIndex = 1
+            _suppressSizeChange = False
+        End Sub
+
+        Public Function GetSelectedSourceKey() As String
+            Return If(_activeSourceKey, "")
+        End Function
+
+        Public Function GetSelectedIndex() As Integer
+            Return _selectedIndex
+        End Function
+
+        Private Sub PhotoThumbnailGalleryDialog_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+            ReloadSourcesAsync(preserveSource:=Not String.IsNullOrWhiteSpace(_activeSourceKey))
+        End Sub
+
+        Private Sub CancelPendingLoad()
+            _loadGeneration += 1
+            If _loadCts IsNot Nothing Then
+                Try
+                    _loadCts.Cancel()
+                Catch
+                End Try
+                Try
+                    _loadCts.Dispose()
+                Catch
+                End Try
+                _loadCts = Nothing
+            End If
+        End Sub
+
+        Private Sub DisposeCurrentImageList()
+            lvThumbs.LargeImageList = Nothing
+            If _imageList IsNot Nothing Then
+                Try
+                    _imageList.Images.Clear()
+                Catch
+                End Try
+                Try
+                    _imageList.Dispose()
+                Catch
+                End Try
+                _imageList = Nothing
+            End If
+        End Sub
+
+        Private Async Sub ReloadSourcesAsync(preserveSource As Boolean)
+            CancelPendingLoad()
+            Dim gen As Integer = _loadGeneration
+            lblProgress.Text = "フォルダをスキャン中..."
+            lblEmptyState.Text = "画像を検索しています..."
+            lblEmptyState.Visible = True
+            lvThumbs.Items.Clear()
+            DisposeCurrentImageList()
+
+            Dim scanned As DualSampleSourceCollection = Nothing
+            Try
+                scanned = Await Task.Run(Function() SampleImageService.ResolveBothSources(_pair, _fallbackFolder))
+            Catch ex As Exception
+                AppLogger.WriteError("PhotoThumbnailGalleryDialog", ex, "ResolveBothSources failed")
+                scanned = New DualSampleSourceCollection()
+            End Try
+
+            If IsDisposed OrElse Disposing OrElse gen <> _loadGeneration Then Return
+
+            _dualSources = scanned
+
+            If Not preserveSource OrElse String.IsNullOrWhiteSpace(_activeSourceKey) Then
+                _activeSourceKey = _dualSources.DefaultSourceKey
+            Else
+                Dim chosen As SampleImageCollection = _dualSources.GetCollectionByKey(_activeSourceKey)
+                If chosen Is Nothing OrElse (chosen.ImagePaths.Count = 0 AndAlso String.IsNullOrWhiteSpace(chosen.SourceDirectory)) Then
+                    _activeSourceKey = _dualSources.DefaultSourceKey
+                End If
+            End If
+
+            UpdateSourceButtons()
+            RenderActiveSourceAsync()
+        End Sub
+
+        Private Sub UpdateSourceButtons()
+            If _dualSources Is Nothing Then Return
+            Dim devCount As Integer = _dualSources.DevCollection.ImagePaths.Count
+            Dim impCount As Integer = _dualSources.ImportCollection.ImagePaths.Count
+
+            btnSourceDev.Text = String.Format("現像後 ({0}枚)", devCount)
+            btnSourceImport.Text = String.Format("取込元 ({0}枚)", impCount)
+
+            Dim isDev As Boolean = String.Equals(_activeSourceKey, "Dev", StringComparison.OrdinalIgnoreCase)
+            Dim isImp As Boolean = String.Equals(_activeSourceKey, "Import", StringComparison.OrdinalIgnoreCase)
+
+            btnSourceDev.Enabled = _dualSources.DevExists OrElse devCount > 0 OrElse isDev
+            btnSourceImport.Enabled = _dualSources.ImportExists OrElse impCount > 0 OrElse isImp
+
+            If isDev Then
+                btnSourceDev.BackColor = Color.FromArgb(15, 118, 110)
+                btnSourceDev.FlatAppearance.BorderColor = Color.FromArgb(45, 212, 191)
+            Else
+                btnSourceDev.BackColor = Color.FromArgb(51, 65, 85)
+                btnSourceDev.FlatAppearance.BorderColor = Color.FromArgb(100, 116, 139)
+            End If
+
+            If isImp Then
+                btnSourceImport.BackColor = Color.FromArgb(37, 99, 235)
+                btnSourceImport.FlatAppearance.BorderColor = Color.FromArgb(96, 165, 250)
+            Else
+                btnSourceImport.BackColor = Color.FromArgb(51, 65, 85)
+                btnSourceImport.FlatAppearance.BorderColor = Color.FromArgb(100, 116, 139)
+            End If
+        End Sub
+
+        Private Function GetActiveCollection() As SampleImageCollection
+            If _dualSources Is Nothing Then Return New SampleImageCollection()
+            Return _dualSources.GetCollectionByKey(_activeSourceKey)
+        End Function
+
+        Private Async Sub RenderActiveSourceAsync()
+            CancelPendingLoad()
+            Dim gen As Integer = _loadGeneration
+            _loadCts = New CancellationTokenSource()
+            Dim token As CancellationToken = _loadCts.Token
+
+            Dim col As SampleImageCollection = GetActiveCollection()
+            Dim paths As List(Of String) = If(col IsNot Nothing AndAlso col.ImagePaths IsNot Nothing, col.ImagePaths, New List(Of String)())
+            Dim srcLabel As String = If(col IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(col.SourceLabel), col.SourceLabel, "対象フォルダ")
+            Dim srcDir As String = If(col IsNot Nothing, If(col.SourceDirectory, ""), "")
+
+            Dim titleHead As String = If(String.IsNullOrWhiteSpace(_titleSuffix), "写真サムネイル一覧", "写真サムネイル一覧 - " & _titleSuffix)
+            Me.Text = String.Format("{0} [{1}: {2}枚]", titleHead, srcLabel, paths.Count)
+            lblFolderPath.Text = srcDir
+            btnOpenFolder.Enabled = (Not String.IsNullOrWhiteSpace(srcDir) AndAlso Directory.Exists(srcDir))
+
+            lvThumbs.BeginUpdate()
+            lvThumbs.Items.Clear()
+            DisposeCurrentImageList()
+
+            If paths.Count = 0 Then
+                lvThumbs.EndUpdate()
+                _selectedIndex = 0
+
+                Dim hintOther As String = ""
+                If String.Equals(_activeSourceKey, "Dev", StringComparison.OrdinalIgnoreCase) AndAlso _dualSources IsNot Nothing AndAlso _dualSources.ImportCollection.ImagePaths.Count > 0 Then
+                    hintOther = vbCrLf & String.Format("※「取込元」フォルダに {0} 枚の画像があります。上のボタンで切替できます。", _dualSources.ImportCollection.ImagePaths.Count)
+                ElseIf String.Equals(_activeSourceKey, "Import", StringComparison.OrdinalIgnoreCase) AndAlso _dualSources IsNot Nothing AndAlso _dualSources.DevCollection.ImagePaths.Count > 0 Then
+                    hintOther = vbCrLf & String.Format("※「現像後」フォルダに {0} 枚の画像があります。上のボタンで切替できます。", _dualSources.DevCollection.ImagePaths.Count)
+                End If
+
+                If col IsNot Nothing AndAlso col.RawFileCount > 0 Then
+                    lblEmptyState.Text = String.Format("RAWファイルのみ検出されました ({0}件){1}（JPG/PNG等を書き出すとここに一覧表示されます）{2}", col.RawFileCount, vbCrLf, hintOther)
+                Else
+                    lblEmptyState.Text = String.Format("「{0}」に表示可能な画像がありません。{1}", srcLabel, hintOther)
+                End If
+                lblEmptyState.Visible = True
+                lblProgress.Text = String.Format("{0}: 0 枚", srcLabel)
+                Return
+            End If
+
+            lblEmptyState.Visible = False
+
+            Dim imgList As New ImageList()
+            imgList.ColorDepth = ColorDepth.Depth32Bit
+            imgList.ImageSize = New Size(_thumbWidth, _thumbHeight)
+            Dim ensureHandle As IntPtr = imgList.Handle
+            Dim ph As Bitmap = SampleImageService.CreatePlaceholderThumbnail(_thumbWidth, _thumbHeight, "読込中...")
+            Try
+                imgList.Images.Add(ph)
+            Finally
+                If imgList.HandleCreated Then
+                    ph.Dispose()
+                End If
+            End Try
+            _imageList = imgList
+            lvThumbs.LargeImageList = imgList
+
+            For i As Integer = 0 To paths.Count - 1
+                Dim fn As String = Path.GetFileName(paths(i))
+                Dim item As New ListViewItem(fn, 0)
+                item.Tag = paths(i)
+                item.ToolTipText = fn
+                lvThumbs.Items.Add(item)
+            Next
+            lvThumbs.EndUpdate()
+
+            If _selectedIndex >= paths.Count Then _selectedIndex = 0
+            If _selectedIndex >= 0 AndAlso _selectedIndex < lvThumbs.Items.Count Then
+                lvThumbs.Items(_selectedIndex).Selected = True
+                lvThumbs.Items(_selectedIndex).Focused = True
+                lvThumbs.EnsureVisible(_selectedIndex)
+            End If
+
+            Dim total As Integer = paths.Count
+            Dim loadedCount As Integer = 0
+            Dim w As Integer = _thumbWidth
+            Dim h As Integer = _thumbHeight
+            lblProgress.Text = String.Format("サムネイル読込中... 0 / {0} 枚", total)
+
+            Const BatchSize As Integer = 16
+            Dim cursor As Integer = 0
+            Dim maxWorkers As Integer = Math.Min(6, Math.Max(2, Environment.ProcessorCount))
+
+            While cursor < total
+                If token.IsCancellationRequested OrElse IsDisposed OrElse Disposing OrElse gen <> _loadGeneration Then Return
+
+                Dim startIdx As Integer = cursor
+                Dim endIdx As Integer = Math.Min(total - 1, cursor + BatchSize - 1)
+                cursor = endIdx + 1
+
+                Dim batchPaths As New List(Of KeyValuePair(Of Integer, String))(endIdx - startIdx + 1)
+                For idx As Integer = startIdx To endIdx
+                    batchPaths.Add(New KeyValuePair(Of Integer, String)(idx, paths(idx)))
+                Next
+
+                Dim batchResults As ThumbBatchItem() = Nothing
+                Try
+                    batchResults = Await Task.Run(Function() As ThumbBatchItem()
+                                                      Dim arr(batchPaths.Count - 1) As ThumbBatchItem
+                                                      Dim pOpts As New ParallelOptions() With {
+                                                          .MaxDegreeOfParallelism = maxWorkers,
+                                                          .CancellationToken = token
+                                                      }
+                                                      Try
+                                                          Parallel.For(0, batchPaths.Count, pOpts,
+                                                              Sub(localIdx As Integer)
+                                                                  If token.IsCancellationRequested Then Return
+                                                                  Dim kv As KeyValuePair(Of Integer, String) = batchPaths(localIdx)
+                                                                  Dim entry As New ThumbBatchItem() With {.Index = kv.Key}
+                                                                  Try
+                                                                      Dim ow As Integer = 0
+                                                                      Dim oh As Integer = 0
+                                                                      Dim fsize As Long = 0
+                                                                      entry.Bitmap = SampleImageService.CreateLetterboxedThumbnail(kv.Value, w, h, ow, oh, fsize)
+                                                                      entry.OrigWidth = ow
+                                                                      entry.OrigHeight = oh
+                                                                      entry.FileSizeBytes = fsize
+                                                                  Catch
+                                                                      entry.Bitmap = Nothing
+                                                                  End Try
+                                                                  arr(localIdx) = entry
+                                                              End Sub)
+                                                      Catch
+                                                          For Each partialItem In arr
+                                                              If partialItem IsNot Nothing AndAlso partialItem.Bitmap IsNot Nothing Then
+                                                                  Try
+                                                                      partialItem.Bitmap.Dispose()
+                                                                  Catch
+                                                                  End Try
+                                                              End If
+                                                          Next
+                                                          Throw
+                                                      End Try
+                                                      Return arr
+                                                  End Function, token)
+                Catch ex As OperationCanceledException
+                    Return
+                Catch
+                    Return
+                End Try
+
+                If token.IsCancellationRequested OrElse IsDisposed OrElse Disposing OrElse gen <> _loadGeneration OrElse _imageList Is Nothing Then
+                    If batchResults IsNot Nothing Then
+                        For Each item In batchResults
+                            If item IsNot Nothing AndAlso item.Bitmap IsNot Nothing Then item.Bitmap.Dispose()
+                        Next
+                    End If
+                    Return
+                End If
+
+                If batchResults IsNot Nothing Then
+                    lvThumbs.BeginUpdate()
+                    Try
+                        Dim ensureHandle2 As IntPtr = _imageList.Handle
+                        For Each res In batchResults
+                            If res Is Nothing Then Continue For
+                            loadedCount += 1
+                            If res.Bitmap IsNot Nothing Then
+                                Try
+                                    Dim imgIdx As Integer = _imageList.Images.Count
+                                    _imageList.Images.Add(res.Bitmap)
+                                    If res.Index >= 0 AndAlso res.Index < lvThumbs.Items.Count Then
+                                        Dim lvi As ListViewItem = lvThumbs.Items(res.Index)
+                                        lvi.ImageIndex = imgIdx
+                                        If res.OrigWidth > 0 AndAlso res.OrigHeight > 0 Then
+                                            lvi.ToolTipText = String.Format("{0}{1}{2}×{3}  |  {4}",
+                                                Path.GetFileName(paths(res.Index)),
+                                                vbCrLf,
+                                                res.OrigWidth,
+                                                res.OrigHeight,
+                                                SampleImageService.FormatFileSize(res.FileSizeBytes))
+                                        Else
+                                            lvi.ToolTipText = String.Format("{0}{1}{2}",
+                                                Path.GetFileName(paths(res.Index)),
+                                                vbCrLf,
+                                                SampleImageService.FormatFileSize(res.FileSizeBytes))
+                                        End If
+                                    End If
+                                Finally
+                                    If _imageList.HandleCreated Then
+                                        res.Bitmap.Dispose()
+                                    End If
+                                End Try
+                            End If
+                        Next
+                    Finally
+                        lvThumbs.EndUpdate()
+                    End Try
+                End If
+
+                lblProgress.Text = String.Format("サムネイル読込中... {0} / {1} 枚", loadedCount, total)
+            End While
+
+            If Not token.IsCancellationRequested AndAlso Not IsDisposed AndAlso Not Disposing AndAlso gen = _loadGeneration Then
+                lblProgress.Text = String.Format("{0}: {1} 枚 （クリックで拡大 / ←→キーで前後送り）", srcLabel, total)
+            End If
+        End Sub
+
+        Private Sub OpenLightboxAt(index As Integer)
+            Dim col As SampleImageCollection = GetActiveCollection()
+            If col Is Nothing OrElse col.ImagePaths.Count = 0 Then Return
+            If index < 0 OrElse index >= col.ImagePaths.Count Then Return
+
+            _selectedIndex = index
+            Using dlg As New SampleImageViewerDialog(col.ImagePaths, index, col.SourceLabel)
+                dlg.ShowDialog(Me)
+                Dim syncedIdx As Integer = dlg.GetSelectedIndex()
+                If syncedIdx >= 0 AndAlso syncedIdx < lvThumbs.Items.Count Then
+                    _selectedIndex = syncedIdx
+                    lvThumbs.SelectedItems.Clear()
+                    lvThumbs.Items(syncedIdx).Selected = True
+                    lvThumbs.Items(syncedIdx).Focused = True
+                    lvThumbs.EnsureVisible(syncedIdx)
+                End If
+            End Using
+        End Sub
+
+        Private Sub btnSourceDev_Click(sender As Object, e As EventArgs) Handles btnSourceDev.Click
+            If String.Equals(_activeSourceKey, "Dev", StringComparison.OrdinalIgnoreCase) Then Return
+            _activeSourceKey = "Dev"
+            _selectedIndex = 0
+            UpdateSourceButtons()
+            RenderActiveSourceAsync()
+        End Sub
+
+        Private Sub btnSourceImport_Click(sender As Object, e As EventArgs) Handles btnSourceImport.Click
+            If String.Equals(_activeSourceKey, "Import", StringComparison.OrdinalIgnoreCase) Then Return
+            _activeSourceKey = "Import"
+            _selectedIndex = 0
+            UpdateSourceButtons()
+            RenderActiveSourceAsync()
+        End Sub
+
+        Private Sub cmbThumbSize_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbThumbSize.SelectedIndexChanged
+            If _suppressSizeChange Then Return
+            Select Case cmbThumbSize.SelectedIndex
+                Case 0
+                    _thumbWidth = 128
+                    _thumbHeight = 96
+                Case 2
+                    _thumbWidth = 240
+                    _thumbHeight = 180
+                Case Else
+                    _thumbWidth = 176
+                    _thumbHeight = 132
+            End Select
+            If _dualSources IsNot Nothing Then
+                RenderActiveSourceAsync()
+            End If
+        End Sub
+
+        Private Sub btnRefresh_Click(sender As Object, e As EventArgs) Handles btnRefresh.Click
+            ReloadSourcesAsync(preserveSource:=True)
+        End Sub
+
+        Private Sub btnOpenFolder_Click(sender As Object, e As EventArgs) Handles btnOpenFolder.Click
+            Dim col As SampleImageCollection = GetActiveCollection()
+            If col Is Nothing OrElse String.IsNullOrWhiteSpace(col.SourceDirectory) OrElse Not Directory.Exists(col.SourceDirectory) Then Return
+            Try
+                Process.Start(New ProcessStartInfo(col.SourceDirectory) With {.UseShellExecute = True})
+            Catch ex As Exception
+                MessageBox.Show(Me, "フォルダを開けませんでした: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+            End Try
+        End Sub
+
+        Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
+            Close()
+        End Sub
+
+        Private Sub lvThumbs_MouseClick(sender As Object, e As MouseEventArgs) Handles lvThumbs.MouseClick
+            If e.Button <> MouseButtons.Left Then Return
+            Dim hit As ListViewHitTestInfo = lvThumbs.HitTest(e.Location)
+            If hit IsNot Nothing AndAlso hit.Item IsNot Nothing Then
+                OpenLightboxAt(hit.Item.Index)
+            End If
+        End Sub
+
+        Private Sub lvThumbs_KeyDown(sender As Object, e As KeyEventArgs) Handles lvThumbs.KeyDown
+            If e.KeyCode = Keys.Enter AndAlso lvThumbs.SelectedIndices.Count > 0 Then
+                OpenLightboxAt(lvThumbs.SelectedIndices(0))
+                e.Handled = True
+                e.SuppressKeyPress = True
+            End If
+        End Sub
+
+        Private Sub lvThumbs_SelectedIndexChanged(sender As Object, e As EventArgs) Handles lvThumbs.SelectedIndexChanged
+            If lvThumbs.SelectedIndices.Count > 0 Then
+                _selectedIndex = lvThumbs.SelectedIndices(0)
+            End If
+        End Sub
+
+        Private Sub PhotoThumbnailGalleryDialog_KeyDown(sender As Object, e As KeyEventArgs) Handles MyBase.KeyDown
+            If e.KeyCode = Keys.Escape Then
+                Close()
+                e.Handled = True
+            End If
+        End Sub
+
+        Private Sub PhotoThumbnailGalleryDialog_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
+            CancelPendingLoad()
+            DisposeCurrentImageList()
+        End Sub
+
+    End Class
+
+End Namespace

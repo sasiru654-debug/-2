@@ -155,23 +155,38 @@ function Resolve-PairedPhotoFolders {
     }
 
     $importPrimary   = if (-not [string]::IsNullOrWhiteSpace([string]$EffectiveConfig.ImportRoot1)) { [string]$EffectiveConfig.ImportRoot1 } else { [string]$EffectiveConfig.ImportRoot }
-    $importSecondary = [string]$EffectiveConfig.ImportRoot2
-    $rawSaveRoot     = [string]$EffectiveConfig.RawSaveRoot
+    $importSecondary = if ($EffectiveConfig.ContainsKey("ImportRoot2")) { [string]$EffectiveConfig.ImportRoot2 } else { "" }
+    $rawSaveRoot     = if ($EffectiveConfig.ContainsKey("RawSaveRoot")) { [string]$EffectiveConfig.RawSaveRoot } else { "" }
+    $rawSaveRoot2    = if ($EffectiveConfig.ContainsKey("RawSaveRoot2")) { [string]$EffectiveConfig.RawSaveRoot2 } else { "" }
     $devRoot         = if (-not [string]::IsNullOrWhiteSpace([string]$EffectiveConfig.DevRoot)) { [string]$EffectiveConfig.DevRoot } else { [string]$EffectiveConfig.DevelopedRoot }
+    $impArchRoot     = if ($EffectiveConfig.ContainsKey("ImportArchiveRoot")) { [string]$EffectiveConfig.ImportArchiveRoot } else { "" }
+    $rawArchRoot     = if ($EffectiveConfig.ContainsKey("RawArchiveRoot")) { [string]$EffectiveConfig.RawArchiveRoot } else { "" }
+    $devArchRoot     = if ($EffectiveConfig.ContainsKey("DevelopedArchiveRoot")) { [string]$EffectiveConfig.DevelopedArchiveRoot } else { "" }
     $dateRegex       = '^\d{4}(?:[-_.]\d{2}[-_.]\d{2}|\d{4})(?:$|[_\-\s].*)'
 
     $roots = @(
-        @{ Path = $importPrimary;   Type = "Import" },
-        @{ Path = $importSecondary; Type = "Import" },
-        @{ Path = $rawSaveRoot;     Type = "WorkRaw" },
-        @{ Path = $devRoot;         Type = "Dev" }
+        @{ Path = $importPrimary;   Type = "Import";  IsArchive = $false },
+        @{ Path = $importSecondary; Type = "Import";  IsArchive = $false },
+        @{ Path = $rawSaveRoot;     Type = "WorkRaw"; IsArchive = $false },
+        @{ Path = $rawSaveRoot2;    Type = "WorkRaw"; IsArchive = $false },
+        @{ Path = $devRoot;         Type = "Dev";     IsArchive = $false },
+        @{ Path = $impArchRoot;     Type = "Import";  IsArchive = $true  },
+        @{ Path = $rawArchRoot;     Type = "WorkRaw"; IsArchive = $true  },
+        @{ Path = $devArchRoot;     Type = "Dev";     IsArchive = $true  }
     )
 
     foreach ($r in $roots) {
         $rp = ([string]$r.Path).TrimEnd('\')
         if (-not [string]::IsNullOrWhiteSpace($rp) -and (($normFolder -ieq $rp) -or $normFolder.StartsWith(($rp + "\"), [System.StringComparison]::OrdinalIgnoreCase))) {
-            $rel = if ($normFolder.Length -gt $rp.Length) { $normFolder.Substring($rp.Length).TrimStart('\') } else { "" }
+            $rawRel = if ($normFolder.Length -gt $rp.Length) { $normFolder.Substring($rp.Length).TrimStart('\') } else { "" }
+            $archPrefix = ""
+            $rel = $rawRel
+            if ($rawRel -match '^(\d{4}年(?:\\\d+期)?)\\(\d{4}[-_.]?\d{2}[-_.]?\d{2}.*)$') {
+                $archPrefix = $Matches[1].Trim('\')
+                $rel = $Matches[2].Trim('\')
+            }
             $res.RelPath = $rel
+
             if (-not [string]::IsNullOrWhiteSpace($rel)) {
                 $parts = @($rel -split '\\')
                 $datePart = ""
@@ -184,56 +199,76 @@ function Resolve-PairedPhotoFolders {
                     }
                 }
 
-                $cands = @()
-                foreach ($impR in @($importPrimary, $importSecondary)) {
-                    if ([string]::IsNullOrWhiteSpace($impR)) { continue }
-                    if (-not [string]::IsNullOrWhiteSpace($datePart)) {
-                        $matchedDateDir = Find-MatchingDateDirByNameOrDateKey -BaseRoot $impR -DateFolderName $datePart
-                        if (-not [string]::IsNullOrWhiteSpace($matchedDateDir)) {
-                            $cands += if ([string]::IsNullOrWhiteSpace($subRel)) { $matchedDateDir } else { Join-Path $matchedDateDir $subRel }
+                if ($r.IsArchive) {
+                    $subWithArch = if (-not [string]::IsNullOrWhiteSpace($archPrefix)) { Join-Path $archPrefix $rel } else { $rel }
+                    if (-not [string]::IsNullOrWhiteSpace($impArchRoot)) {
+                        $res.ImportFolder = Join-Path $impArchRoot $subWithArch
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($devArchRoot)) {
+                        $res.DevFolder = Join-Path $devArchRoot $subWithArch
+                    }
+                    if (-not [string]::IsNullOrWhiteSpace($rawArchRoot)) {
+                        $res.RawFolder = Join-Path $rawArchRoot $subWithArch
+                    }
+                } else {
+                    $cands = @()
+                    foreach ($impR in @($importSecondary, $importPrimary)) {
+                        if ([string]::IsNullOrWhiteSpace($impR)) { continue }
+                        if (-not [string]::IsNullOrWhiteSpace($datePart)) {
+                            $matchedDateDir = Find-MatchingDateDirByNameOrDateKey -BaseRoot $impR -DateFolderName $datePart
+                            if (-not [string]::IsNullOrWhiteSpace($matchedDateDir)) {
+                                $cands += if ([string]::IsNullOrWhiteSpace($subRel)) { $matchedDateDir } else { Join-Path $matchedDateDir $subRel }
+                            } else {
+                                $cands += (Join-Path $impR $rel)
+                            }
                         } else {
                             $cands += (Join-Path $impR $rel)
                         }
-                    } else {
-                        $cands += (Join-Path $impR $rel)
                     }
-                }
-                if (-not [string]::IsNullOrWhiteSpace($rawSaveRoot)) {
-                    if (-not [string]::IsNullOrWhiteSpace($datePart)) {
-                        $matchedRawDate = Find-MatchingDateDirByNameOrDateKey -BaseRoot $rawSaveRoot -DateFolderName $datePart
-                        $rawCand = if (-not [string]::IsNullOrWhiteSpace($matchedRawDate)) {
-                            if ([string]::IsNullOrWhiteSpace($subRel)) { $matchedRawDate } else { Join-Path $matchedRawDate $subRel }
+
+                    $rawCands = @()
+                    foreach ($rawR in @($rawSaveRoot2, $rawSaveRoot)) {
+                        if ([string]::IsNullOrWhiteSpace($rawR)) { continue }
+                        if (-not [string]::IsNullOrWhiteSpace($datePart)) {
+                            $matchedRawDate = Find-MatchingDateDirByNameOrDateKey -BaseRoot $rawR -DateFolderName $datePart
+                            if (-not [string]::IsNullOrWhiteSpace($matchedRawDate)) {
+                                $rawCands += if ([string]::IsNullOrWhiteSpace($subRel)) { $matchedRawDate } else { Join-Path $matchedRawDate $subRel }
+                            } else {
+                                $rawCands += (Join-Path $rawR $rel)
+                            }
                         } else {
-                            Join-Path $rawSaveRoot $rel
+                            $rawCands += (Join-Path $rawR $rel)
                         }
-                        $res.RawFolder = $rawCand
-                        $cands += $rawCand
-                    } else {
-                        $rawCand = Join-Path $rawSaveRoot $rel
-                        $res.RawFolder = $rawCand
-                        $cands += $rawCand
                     }
-                }
+                    $chosenRaw = ""
+                    foreach ($rc in $rawCands) {
+                        if (Test-Path -LiteralPath $rc) { $chosenRaw = $rc; break }
+                    }
+                    if ([string]::IsNullOrWhiteSpace($chosenRaw) -and @($rawCands).Count -gt 0) {
+                        $chosenRaw = $rawCands[0]
+                    }
+                    $res.RawFolder = $chosenRaw
 
-                $chosenImport = ""
-                foreach ($c in $cands) {
-                    if (Test-Path -LiteralPath $c) { $chosenImport = $c; break }
-                }
-                if ([string]::IsNullOrWhiteSpace($chosenImport) -and @($cands).Count -gt 0) {
-                    $chosenImport = $cands[0]
-                }
-                $res.ImportFolder = $chosenImport
+                    $chosenImport = ""
+                    foreach ($c in $cands) {
+                        if (Test-Path -LiteralPath $c) { $chosenImport = $c; break }
+                    }
+                    if ([string]::IsNullOrWhiteSpace($chosenImport) -and @($cands).Count -gt 0) {
+                        $chosenImport = $cands[0]
+                    }
+                    $res.ImportFolder = $chosenImport
 
-                if (-not [string]::IsNullOrWhiteSpace($devRoot)) {
-                    if (-not [string]::IsNullOrWhiteSpace($datePart)) {
-                        $matchedDevDate = Find-MatchingDateDirByNameOrDateKey -BaseRoot $devRoot -DateFolderName $datePart
-                        if (-not [string]::IsNullOrWhiteSpace($matchedDevDate)) {
-                            $res.DevFolder = if ([string]::IsNullOrWhiteSpace($subRel)) { $matchedDevDate } else { Join-Path $matchedDevDate $subRel }
+                    if (-not [string]::IsNullOrWhiteSpace($devRoot)) {
+                        if (-not [string]::IsNullOrWhiteSpace($datePart)) {
+                            $matchedDevDate = Find-MatchingDateDirByNameOrDateKey -BaseRoot $devRoot -DateFolderName $datePart
+                            if (-not [string]::IsNullOrWhiteSpace($matchedDevDate)) {
+                                $res.DevFolder = if ([string]::IsNullOrWhiteSpace($subRel)) { $matchedDevDate } else { Join-Path $matchedDevDate $subRel }
+                            } else {
+                                $res.DevFolder = Join-Path $devRoot $rel
+                            }
                         } else {
                             $res.DevFolder = Join-Path $devRoot $rel
                         }
-                    } else {
-                        $res.DevFolder = Join-Path $devRoot $rel
                     }
                 }
             }
@@ -300,7 +335,7 @@ function Resolve-SceneFromFolders {
             return $sInfo
         }
     }
-    return @{ Category = "イベント"; SceneName = ""; SourceFile = "" }
+    return @{ Category = ""; SceneName = ""; SourceFile = "" }
 }
 
 function Read-PhotoInfoData {
@@ -332,7 +367,7 @@ function Read-PhotoInfoData {
     $persons = New-Object System.Collections.Generic.List[hashtable]
     $persons.Add(@{ Name = ""; CostumeOrChar = ""; XAccount = ""; Comment = "" })
     return @{
-        Category       = "イベント"
+        Category       = ""
         DateStr        = [string]$PairedObj.DateStr
         EventName      = ""
         MegaLink       = ""
@@ -586,6 +621,7 @@ function Save-AllPhotoInfoAndLedger {
                 ImportFolder    = $PairedObj.ImportFolder
                 DevRoot         = $EffectiveConfig.DevRoot
                 DevFolder       = $PairedObj.DevFolder
+                RawFolder       = if ($PairedObj -is [System.Collections.IDictionary] -and $PairedObj.Contains("RawFolder")) { [string]$PairedObj["RawFolder"] } else { "" }
                 FolderName      = $PairedObj.FolderName
                 PersonIndex     = ($i + 1)
             })

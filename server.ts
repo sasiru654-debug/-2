@@ -15,12 +15,60 @@ interface PackageFileEntry {
   content: string;
 }
 
+type PackageEdition = 'ps' | 'vbnet' | 'gigafile' | 'legacy';
+
 const PORT = 3000;
 const ROOT_DIR = process.cwd();
 const PACKAGE_DIR = path.resolve(ROOT_DIR, 'phototools');
+const VBNET_DIR = path.resolve(ROOT_DIR, 'phototools_net');
+const GIGAFILE_DIR = path.resolve(ROOT_DIR, 'gigafile_standalone');
+const LEGACY_DIR = path.resolve(ROOT_DIR, 'legacy_merger_standalone');
 
-function getCategory(relPath: string): string {
+function resolveEdition(raw: unknown): PackageEdition {
+  if (raw === 'vbnet') return 'vbnet';
+  if (raw === 'gigafile') return 'gigafile';
+  if (raw === 'legacy') return 'legacy';
+  return 'ps';
+}
+
+function getEditionDir(edition: PackageEdition): string {
+  if (edition === 'vbnet') return VBNET_DIR;
+  if (edition === 'gigafile') return GIGAFILE_DIR;
+  if (edition === 'legacy') return LEGACY_DIR;
+  return PACKAGE_DIR;
+}
+
+function getCategory(relPath: string, edition: PackageEdition): string {
   const parts = relPath.split('/');
+  if (edition === 'legacy') {
+    if (relPath.toLowerCase().endsWith('.bat')) return '起動ランチャー';
+    if (relPath.toLowerCase().endsWith('.txt') || relPath.toLowerCase().endsWith('.md')) return 'ガイド';
+    return 'PowerShell本体';
+  }
+  if (edition === 'gigafile') {
+    if (parts.length === 1) {
+      if (relPath.endsWith('.command') || relPath.endsWith('.sh') || relPath.endsWith('.bat')) {
+        return '起動ランチャー';
+      }
+      return '本体・ガイド';
+    }
+    if (parts[0] === '.github') {
+      return '自動ビルド (.github)';
+    }
+    return `${parts[0]}/`;
+  }
+  if (edition === 'vbnet') {
+    if (parts.length === 1) {
+      return 'ソリューション・ガイド';
+    }
+    if (parts[0] === 'src' && parts.length >= 2) {
+      return `${parts[1]}/`;
+    }
+    if (parts[0] === 'tests' && parts.length >= 2) {
+      return `${parts[1]}/`;
+    }
+    return `${parts[0]}/`;
+  }
   if (parts.length === 1) {
     return relPath.toLowerCase().endsWith('.bat') ? 'バッチランチャー' : '設定ファイル';
   }
@@ -54,8 +102,28 @@ function walkPackageFiles(dir: string, baseDir: string): string[] {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   const results: string[] = [];
   for (const entry of entries) {
-    if (entry.name.startsWith('.')) continue;
-    if (entry.name.toLowerCase() === 'gemini_api_key.dat') continue;
+    if (entry.name.startsWith('.') && entry.name !== '.github') continue;
+    const lowerName = entry.name.toLowerCase();
+    if (
+      lowerName === 'gemini_api_key.dat' ||
+      lowerName === 'scene_history.json' ||
+      lowerName === 'x_history.json' ||
+      lowerName === 'updater_settings.json' ||
+      lowerName === 'updater_settings_net.json'
+    ) {
+      continue;
+    }
+    if (
+      entry.isDirectory() &&
+      (lowerName === 'bin' ||
+        lowerName === 'obj' ||
+        lowerName === '.vs' ||
+        lowerName === '__pycache__' ||
+        lowerName === 'publish' ||
+        lowerName === 'backup')
+    ) {
+      continue;
+    }
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       results.push(...walkPackageFiles(fullPath, baseDir));
@@ -86,22 +154,24 @@ async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
-  app.get('/api/files', (_req: Request, res: Response) => {
+  app.get('/api/files', (req: Request, res: Response) => {
     try {
-      if (!fs.existsSync(PACKAGE_DIR)) {
-        res.status(404).json({ error: 'phototools ディレクトリが見つかりません。' });
+      const edition = resolveEdition(req.query.edition);
+      const targetDir = getEditionDir(edition);
+      if (!fs.existsSync(targetDir)) {
+        res.status(404).json({ error: `${path.basename(targetDir)} ディレクトリが見つかりません。` });
         return;
       }
-      const relPaths = sortRelPaths(walkPackageFiles(PACKAGE_DIR, PACKAGE_DIR));
+      const relPaths = sortRelPaths(walkPackageFiles(targetDir, targetDir));
       const files: PackageFileEntry[] = relPaths.map((relPath) => {
-        const fullPath = path.join(PACKAGE_DIR, relPath);
+        const fullPath = path.join(targetDir, relPath);
         const raw = fs.readFileSync(fullPath);
         const content = decodeBuffer(relPath, raw);
         const lines = content.length === 0 ? 0 : content.split(/\r\n|\r|\n/).length;
         return {
           path: relPath,
           name: path.basename(relPath),
-          category: getCategory(relPath),
+          category: getCategory(relPath, edition),
           encoding: getEncodingLabel(relPath, raw),
           bytes: raw.length,
           lines,
@@ -109,8 +179,9 @@ async function startServer(): Promise<void> {
         };
       });
 
-      const settingsEntry = files.find((f) => f.path === 'settings.ini');
+      const settingsEntry = edition === 'ps' ? files.find((f) => f.path === 'settings.ini') : undefined;
       res.json({
+        edition,
         files,
         defaultSettingsIni: settingsEntry ? settingsEntry.content : '',
       });
@@ -122,13 +193,15 @@ async function startServer(): Promise<void> {
 
   app.get('/api/file', (req: Request, res: Response) => {
     try {
+      const edition = resolveEdition(req.query.edition);
+      const targetDir = getEditionDir(edition);
       const requested = typeof req.query.path === 'string' ? req.query.path : '';
       if (!requested) {
         res.status(400).json({ error: 'path パラメータが必要です。' });
         return;
       }
-      const resolved = path.resolve(PACKAGE_DIR, requested);
-      if (!resolved.startsWith(PACKAGE_DIR + path.sep) || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+      const resolved = path.resolve(targetDir, requested);
+      if (!resolved.startsWith(targetDir + path.sep) || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
         res.status(404).json({ error: '指定されたファイルが見つかりません。' });
         return;
       }
@@ -145,27 +218,35 @@ async function startServer(): Promise<void> {
 
   const handleDownloadZip = async (req: Request, res: Response) => {
     try {
-      if (!fs.existsSync(PACKAGE_DIR)) {
-        res.status(404).json({ error: 'phototools ディレクトリが見つかりません。' });
+      const edition = resolveEdition(req.body?.edition ?? req.query.edition);
+      const targetDir = getEditionDir(edition);
+      if (!fs.existsSync(targetDir)) {
+        res.status(404).json({ error: `${path.basename(targetDir)} ディレクトリが見つかりません。` });
         return;
       }
-      const customSettings = typeof req.body?.settingsIni === 'string' ? req.body.settingsIni : null;
-      const relPaths = sortRelPaths(walkPackageFiles(PACKAGE_DIR, PACKAGE_DIR));
+      const customSettings =
+        edition === 'ps' && typeof req.body?.settingsIni === 'string' ? req.body.settingsIni : null;
+      const relPaths = sortRelPaths(walkPackageFiles(targetDir, targetDir));
       const zip = new JSZip();
 
       for (const relPath of relPaths) {
-        if (relPath === 'settings.ini' && customSettings !== null && customSettings.trim().length > 0) {
+        if (edition === 'ps' && relPath === 'settings.ini' && customSettings !== null && customSettings.trim().length > 0) {
           zip.file(relPath, encodeUtf8BomCrlf(customSettings));
         } else {
-          const fullPath = path.join(PACKAGE_DIR, relPath);
+          const fullPath = path.join(targetDir, relPath);
           const raw = fs.readFileSync(fullPath);
-          zip.file(relPath, raw);
+          if (edition === 'gigafile') {
+            const isExec = relPath.endsWith('.command') || relPath.endsWith('.sh') || relPath.endsWith('.py');
+            zip.file(relPath, raw, { unixPermissions: isExec ? '755' : '644' });
+          } else {
+            zip.file(relPath, raw);
+          }
         }
       }
 
       const zipBuffer = await zip.generateAsync({
         type: 'nodebuffer',
-        platform: 'DOS',
+        platform: edition === 'gigafile' ? 'UNIX' : 'DOS',
         compression: 'DEFLATE',
         compressionOptions: { level: 6 },
       });
@@ -177,7 +258,15 @@ async function startServer(): Promise<void> {
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, '0');
       const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-      const zipFilename = `PhotoTools_${timestamp}.zip`;
+      const zipPrefix =
+        edition === 'vbnet'
+          ? 'PhotoTools_Net'
+          : edition === 'gigafile'
+            ? 'GigaFileUploader_CrossOS'
+            : edition === 'legacy'
+              ? 'PhotoTools_LegacyMerger'
+              : 'PhotoTools';
+      const zipFilename = `${zipPrefix}_${timestamp}.zip`;
 
       res.status(200);
       res.setHeader('Content-Type', 'application/zip');

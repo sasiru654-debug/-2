@@ -19,14 +19,24 @@ function Normalize-XAccount {
     return ""
 }
 
+$script:GenericXTitles = @(
+    "X", "Twitter", "Log in", "Log in to X", "Log in to Twitter",
+    "ログイン", "Xにログイン", "Home", "ホーム", "Profile",
+    "Suspended", "Account suspended", "This account doesn't exist"
+)
+
 function Clean-XDisplayName {
     param([string]$RawName)
     if ([string]::IsNullOrWhiteSpace($RawName)) { return "" }
     $n = [System.Net.WebUtility]::HtmlDecode($RawName).Trim()
-    $n = $n -replace '\s*\(@[A-Za-z0-9_]+\)\s*/\s*X\s*$', ''
-    $n = $n -replace '\s*\(@[A-Za-z0-9_]+\)\s*$', ''
-    $n = $n -replace '\s*/\s*X\s*$', ''
-    $n = $n -replace '\s*on\s+X\s*$', ''
+    if ([string]::IsNullOrWhiteSpace($n)) { return "" }
+    # "表示名 on X: ..." 形式を除去
+    $n = $n -replace '(?i)\s+on\s+(X|Twitter)\s*:.*$', ''
+    # "表示名 (@handle) / X" や "表示名（@handle）" を除去
+    $n = $n -replace '(?i)\s*[\(（]\s*[@＠][A-Za-z0-9_]+\s*[\)）](\s*[/／|｜]\s*(X|Twitter))?\s*$', ''
+    # 末尾の "/ X", "| X", "on X" を除去
+    $n = $n -replace '(?i)\s*([/／|｜]\s*(X|Twitter)|on\s+(X|Twitter))\s*$', ''
+    $n = $n.Trim('"', "'").Trim()
     $idxHalf = $n.IndexOf('@')
     $idxFull = $n.IndexOf('＠')
     $cut = -1
@@ -36,19 +46,37 @@ function Clean-XDisplayName {
     if ($cut -gt 0) {
         $n = $n.Substring(0, $cut).Trim()
     }
-    return $n.Trim()
+    $n = $n.Trim()
+    if ([string]::IsNullOrWhiteSpace($n)) { return "" }
+    foreach ($gt in $script:GenericXTitles) {
+        if ($n -ieq $gt) { return "" }
+    }
+    if ($n -match '(?i)^Log in' -or $n.Contains("ログイン")) { return "" }
+    return $n
+}
+
+function Test-XBareHandle {
+    param(
+        [string]$Candidate,
+        [string]$Handle
+    )
+    if ([string]::IsNullOrWhiteSpace($Candidate) -or [string]::IsNullOrWhiteSpace($Handle)) { return $false }
+    return ($Candidate.Trim().TrimStart('@', '＠') -ieq $Handle.Trim())
 }
 
 function Invoke-XUtf8Get {
     param(
         [Parameter(Mandatory = $true)][string]$Url,
-        [int]$TimeoutMs = 8000
+        [int]$TimeoutMs = 10000,
+        [string]$AcceptHeader = "application/json, text/plain, */*"
     )
     $req = [System.Net.HttpWebRequest]::Create($Url)
     $req.Method = "GET"
     $req.Timeout = $TimeoutMs
     $req.ReadWriteTimeout = $TimeoutMs
-    $req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    $req.AllowAutoRedirect = $true
+    $req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    $req.Accept = $AcceptHeader
     $req.Headers.Add("Accept-Language", "ja,en-US;q=0.9,en;q=0.8")
     $req.AutomaticDecompression = [System.Net.DecompressionMethods]::GZip -bor [System.Net.DecompressionMethods]::Deflate
     $resp = $req.GetResponse()
@@ -97,6 +125,141 @@ function Write-XHelperLog {
     } catch {}
 }
 
+function Find-XNameByScreenNameRecursive {
+    param(
+        [object]$Node,
+        [string]$Handle,
+        [int]$Depth = 0
+    )
+    if ($null -eq $Node -or $Depth -gt 12) { return "" }
+    if ($Node -is [string] -or $Node -is [ValueType]) { return "" }
+
+    if ($Node -is [System.Collections.IDictionary]) {
+        $sn = [string](Get-XPropValue -Obj $Node -Key "screen_name" -DefaultVal "")
+        if (-not [string]::IsNullOrWhiteSpace($sn) -and ($sn.Trim() -ieq $Handle)) {
+            $nm = [string](Get-XPropValue -Obj $Node -Key "name" -DefaultVal "")
+            $cleaned = Clean-XDisplayName $nm
+            if (-not [string]::IsNullOrWhiteSpace($cleaned)) { return $cleaned }
+        }
+        foreach ($k in $Node.Keys) {
+            $hit = Find-XNameByScreenNameRecursive -Node $Node[$k] -Handle $Handle -Depth ($Depth + 1)
+            if (-not [string]::IsNullOrWhiteSpace($hit)) { return $hit }
+        }
+        return ""
+    }
+
+    if ($Node -is [System.Collections.IEnumerable]) {
+        foreach ($item in $Node) {
+            $hit = Find-XNameByScreenNameRecursive -Node $item -Handle $Handle -Depth ($Depth + 1)
+            if (-not [string]::IsNullOrWhiteSpace($hit)) { return $hit }
+        }
+        return ""
+    }
+
+    $snProp = Get-XPropValue -Obj $Node -Key "screen_name" -DefaultVal ""
+    if (-not [string]::IsNullOrWhiteSpace([string]$snProp) -and (([string]$snProp).Trim() -ieq $Handle)) {
+        $nmProp = [string](Get-XPropValue -Obj $Node -Key "name" -DefaultVal "")
+        $cleaned = Clean-XDisplayName $nmProp
+        if (-not [string]::IsNullOrWhiteSpace($cleaned)) { return $cleaned }
+    }
+    foreach ($p in $Node.PSObject.Properties) {
+        if ($null -eq $p -or $null -eq $p.Value) { continue }
+        $hit = Find-XNameByScreenNameRecursive -Node $p.Value -Handle $Handle -Depth ($Depth + 1)
+        if (-not [string]::IsNullOrWhiteSpace($hit)) { return $hit }
+    }
+    return ""
+}
+
+function Get-XDisplayNameFromJsonProfile {
+    param(
+        [string]$RawJson,
+        [string[]]$TopKeys = @()
+    )
+    if ([string]::IsNullOrWhiteSpace($RawJson)) { return "" }
+    $obj = $RawJson | ConvertFrom-Json
+    if ($null -eq $obj) { return "" }
+
+    $userObj = Get-XPropValue -Obj $obj -Key "user" -DefaultVal $null
+    if ($null -ne $userObj) {
+        foreach ($uk in @("name", "user_name", "display_name")) {
+            $uVal = [string](Get-XPropValue -Obj $userObj -Key $uk -DefaultVal "")
+            if (-not [string]::IsNullOrWhiteSpace($uVal)) {
+                $cleaned = Clean-XDisplayName $uVal
+                if (-not [string]::IsNullOrWhiteSpace($cleaned)) { return $cleaned }
+            }
+        }
+    }
+
+    foreach ($tk in @($TopKeys)) {
+        $tVal = [string](Get-XPropValue -Obj $obj -Key $tk -DefaultVal "")
+        if (-not [string]::IsNullOrWhiteSpace($tVal)) {
+            $cleaned = Clean-XDisplayName $tVal
+            if (-not [string]::IsNullOrWhiteSpace($cleaned)) { return $cleaned }
+        }
+    }
+    return ""
+}
+
+function Get-XDisplayNameFromSyndicationHtml {
+    param(
+        [string]$Html,
+        [string]$Handle
+    )
+    if ([string]::IsNullOrWhiteSpace($Html)) { return "" }
+    if ($Html -match '(?is)<script[^>]+id=["'']__NEXT_DATA__["''][^>]*>(.*?)</script>') {
+        try {
+            $nextObj = $Matches[1] | ConvertFrom-Json
+            if ($null -ne $nextObj) {
+                $hit = Find-XNameByScreenNameRecursive -Node $nextObj -Handle $Handle -Depth 0
+                if (-not [string]::IsNullOrWhiteSpace($hit)) { return $hit }
+            }
+        } catch {}
+    }
+    return ""
+}
+
+function Get-XDisplayNameFromProfileHtml {
+    param([string]$Html)
+    if ([string]::IsNullOrWhiteSpace($Html)) { return "" }
+    $patterns = @(
+        '(?is)<meta[^>]+(?:property|name)=["'']og:title["''][^>]+content=["'']([^"'']+)["'']',
+        '(?is)<meta[^>]+content=["'']([^"'']+)["''][^>]+(?:property|name)=["'']og:title["'']',
+        '(?is)<meta[^>]+(?:property|name)=["'']twitter:title["''][^>]+content=["'']([^"'']+)["'']',
+        '(?is)<title[^>]*>([^<]+)</title>'
+    )
+    foreach ($pat in $patterns) {
+        if ($Html -match $pat) {
+            $cleaned = Clean-XDisplayName $Matches[1]
+            if (-not [string]::IsNullOrWhiteSpace($cleaned)) { return $cleaned }
+        }
+    }
+    return ""
+}
+
+function Find-XHistoryByAccount {
+    param(
+        [Parameter(Position = 0)]
+        [string]$Account,
+        [Parameter(Position = 1)]
+        [hashtable]$Config = @{}
+    )
+    $norm = Normalize-XAccount $Account
+    if ([string]::IsNullOrWhiteSpace($norm)) { return $null }
+    $histPath = Get-XHistoryFilePath -Config $Config
+    if ([string]::IsNullOrWhiteSpace($histPath) -or -not (Test-Path -LiteralPath $histPath)) { return $null }
+    $items = @(Read-XHistoryList -HistoryPath $histPath | Where-Object { $null -ne $_ })
+    foreach ($it in $items) {
+        $acc = [string](Get-XPropValue -Obj $it -Key "account" -DefaultVal "")
+        if (-not [string]::IsNullOrWhiteSpace($acc) -and ($acc -ieq $norm)) {
+            $nm = [string](Get-XPropValue -Obj $it -Key "name" -DefaultVal "")
+            if (-not [string]::IsNullOrWhiteSpace($nm)) {
+                return $it
+            }
+        }
+    }
+    return $null
+}
+
 function Get-XDisplayName {
     param(
         [Parameter(Position = 0)]
@@ -108,7 +271,8 @@ function Get-XDisplayName {
     $norm = Normalize-XAccount $Account
     if ([string]::IsNullOrWhiteSpace($norm)) { return "" }
     $id = $norm.TrimStart('@')
-    $fallbackName = ""
+    $escId = [System.Uri]::EscapeDataString($id)
+    $softFallback = ""
 
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
@@ -116,102 +280,92 @@ function Get-XDisplayName {
         try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
     }
 
-    # 1. X / Twitter oEmbed API
+    # Stage 1: api.fxtwitter.com
     try {
-        $oembedUrl = "https://publish.twitter.com/oembed?url=" + [System.Uri]::EscapeDataString("https://x.com/$id")
-        $rawJson = Invoke-XUtf8Get -Url $oembedUrl -TimeoutMs 8000
-        if (-not [string]::IsNullOrWhiteSpace($rawJson)) {
-            $resp = $rawJson | ConvertFrom-Json
-            $authorRaw = [string](Get-XPropValue -Obj $resp -Key "author_name" -DefaultVal "")
-            if (-not [string]::IsNullOrWhiteSpace($authorRaw)) {
-                $cleaned = Clean-XDisplayName $authorRaw
-                if (-not [string]::IsNullOrWhiteSpace($cleaned) -and $cleaned -ne $id) {
-                    Write-XHelperLog "X表示名取得成功 (oEmbed): $norm -> $cleaned"
-                    return $cleaned
-                }
-                if (-not [string]::IsNullOrWhiteSpace($cleaned)) {
-                    $fallbackName = $cleaned
-                }
+        $fxJson = Invoke-XUtf8Get -Url ("https://api.fxtwitter.com/" + $escId) -TimeoutMs 10000 -AcceptHeader "application/json, text/plain, */*"
+        $cand = Get-XDisplayNameFromJsonProfile -RawJson $fxJson -TopKeys @("name", "user_name")
+        if (-not [string]::IsNullOrWhiteSpace($cand)) {
+            if (-not (Test-XBareHandle -Candidate $cand -Handle $id)) {
+                Write-XHelperLog "X表示名取得成功 (Stage1 fxtwitter): $norm -> $cand"
+                return $cand
             }
+            if ([string]::IsNullOrWhiteSpace($softFallback)) { $softFallback = $cand }
         }
     } catch {
-        Write-XHelperLog "X表示名取得 Stage1(oEmbed) 失敗 ($norm): $($_.Exception.Message)" "WARN"
+        Write-XHelperLog "X表示名取得 Stage1(fxtwitter) 失敗 ($norm): $($_.Exception.Message)" "WARN"
     }
 
-    # 2. fxtwitter public profile API
+    # Stage 2: api.vxtwitter.com
     try {
-        $fxUrl = "https://api.fxtwitter.com/$id"
-        $fxJson = Invoke-XUtf8Get -Url $fxUrl -TimeoutMs 8000
-        if (-not [string]::IsNullOrWhiteSpace($fxJson)) {
-            $fxResp = $fxJson | ConvertFrom-Json
-            $fxUser = Get-XPropValue -Obj $fxResp -Key "user" -DefaultVal $null
-            $fxNameRaw = [string](Get-XPropValue -Obj $fxUser -Key "name" -DefaultVal "")
-            if (-not [string]::IsNullOrWhiteSpace($fxNameRaw)) {
-                $cleaned = Clean-XDisplayName $fxNameRaw
-                if (-not [string]::IsNullOrWhiteSpace($cleaned)) {
-                    Write-XHelperLog "X表示名取得成功 (fxtwitter): $norm -> $cleaned"
-                    return $cleaned
-                }
+        $vxJson = Invoke-XUtf8Get -Url ("https://api.vxtwitter.com/" + $escId) -TimeoutMs 10000 -AcceptHeader "application/json, text/plain, */*"
+        $cand = Get-XDisplayNameFromJsonProfile -RawJson $vxJson -TopKeys @("user_name", "name")
+        if (-not [string]::IsNullOrWhiteSpace($cand)) {
+            if (-not (Test-XBareHandle -Candidate $cand -Handle $id)) {
+                Write-XHelperLog "X表示名取得成功 (Stage2 vxtwitter): $norm -> $cand"
+                return $cand
             }
+            if ([string]::IsNullOrWhiteSpace($softFallback)) { $softFallback = $cand }
         }
     } catch {
-        Write-XHelperLog "X表示名取得 Stage2(fxtwitter) 失敗 ($norm): $($_.Exception.Message)" "WARN"
+        Write-XHelperLog "X表示名取得 Stage2(vxtwitter) 失敗 ($norm): $($_.Exception.Message)" "WARN"
     }
 
-    # 3. vxtwitter public profile API
+    # Stage 3: syndication.twitter.com (__NEXT_DATA__ 解析)
     try {
-        $vxUrl = "https://api.vxtwitter.com/$id"
-        $vxJson = Invoke-XUtf8Get -Url $vxUrl -TimeoutMs 8000
-        if (-not [string]::IsNullOrWhiteSpace($vxJson)) {
-            $vxResp = $vxJson | ConvertFrom-Json
-            $vxNameRaw = [string](Get-XPropValue -Obj $vxResp -Key "user_name" -DefaultVal "")
-            if (-not [string]::IsNullOrWhiteSpace($vxNameRaw)) {
-                $cleaned = Clean-XDisplayName $vxNameRaw
-                if (-not [string]::IsNullOrWhiteSpace($cleaned)) {
-                    Write-XHelperLog "X表示名取得成功 (vxtwitter): $norm -> $cleaned"
-                    return $cleaned
-                }
+        $synHtml = Invoke-XUtf8Get -Url ("https://syndication.twitter.com/srv/timeline-profile/screen-name/" + $escId) -TimeoutMs 10000 -AcceptHeader "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        $cand = Get-XDisplayNameFromSyndicationHtml -Html $synHtml -Handle $id
+        if (-not [string]::IsNullOrWhiteSpace($cand)) {
+            if (-not (Test-XBareHandle -Candidate $cand -Handle $id)) {
+                Write-XHelperLog "X表示名取得成功 (Stage3 syndication): $norm -> $cand"
+                return $cand
             }
+            if ([string]::IsNullOrWhiteSpace($softFallback)) { $softFallback = $cand }
         }
     } catch {
-        Write-XHelperLog "X表示名取得 Stage3(vxtwitter) 失敗 ($norm): $($_.Exception.Message)" "WARN"
+        Write-XHelperLog "X表示名取得 Stage3(syndication) 失敗 ($norm): $($_.Exception.Message)" "WARN"
     }
 
-    # 4. Direct HTML title / og:title fallback
+    # Stage 4: publish.twitter.com/oembed (twitter.com / x.com 両方試行)
+    $oembedTargets = @(
+        ("https://publish.twitter.com/oembed?url=" + [System.Uri]::EscapeDataString("https://twitter.com/$id")),
+        ("https://publish.twitter.com/oembed?url=" + [System.Uri]::EscapeDataString("https://x.com/$id"))
+    )
+    foreach ($oembedUrl in $oembedTargets) {
+        try {
+            $rawJson = Invoke-XUtf8Get -Url $oembedUrl -TimeoutMs 10000 -AcceptHeader "application/json, text/plain, */*"
+            $cand = Get-XDisplayNameFromJsonProfile -RawJson $rawJson -TopKeys @("author_name")
+            if (-not [string]::IsNullOrWhiteSpace($cand)) {
+                if (-not (Test-XBareHandle -Candidate $cand -Handle $id)) {
+                    Write-XHelperLog "X表示名取得成功 (Stage4 oEmbed): $norm -> $cand"
+                    return $cand
+                }
+                if ([string]::IsNullOrWhiteSpace($softFallback)) { $softFallback = $cand }
+            }
+        } catch {
+            Write-XHelperLog "X表示名取得 Stage4(oEmbed) 失敗 ($norm): $($_.Exception.Message)" "WARN"
+        }
+    }
+
+    # Stage 5: x.com profile HTML (og:title / twitter:title / <title>)
     try {
-        $pageUrl = "https://x.com/$id"
-        $html = Invoke-XUtf8Get -Url $pageUrl -TimeoutMs 8000
-        if (-not [string]::IsNullOrWhiteSpace($html)) {
-            $ogRaw = ""
-            if ($html -match '<meta[^>]+property=["'']og:title["''][^>]+content=["'']([^"'']+)["'']') {
-                $ogRaw = $Matches[1]
-            } elseif ($html -match '<meta[^>]+content=["'']([^"'']+)["''][^>]+property=["'']og:title["'']') {
-                $ogRaw = $Matches[1]
+        $html = Invoke-XUtf8Get -Url ("https://x.com/" + $escId) -TimeoutMs 10000 -AcceptHeader "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        $cand = Get-XDisplayNameFromProfileHtml -Html $html
+        if (-not [string]::IsNullOrWhiteSpace($cand)) {
+            if (-not (Test-XBareHandle -Candidate $cand -Handle $id)) {
+                Write-XHelperLog "X表示名取得成功 (Stage5 HTML): $norm -> $cand"
+                return $cand
             }
-            if (-not [string]::IsNullOrWhiteSpace($ogRaw)) {
-                $cleaned = Clean-XDisplayName $ogRaw
-                if (-not [string]::IsNullOrWhiteSpace($cleaned) -and $cleaned -ne "X") {
-                    Write-XHelperLog "X表示名取得成功 (HTML og:title): $norm -> $cleaned"
-                    return $cleaned
-                }
-            }
-            if ($html -match '<title[^>]*>([^<]+)</title>') {
-                $cleaned = Clean-XDisplayName $Matches[1]
-                if (-not [string]::IsNullOrWhiteSpace($cleaned) -and $cleaned -ne "X") {
-                    Write-XHelperLog "X表示名取得成功 (HTML title): $norm -> $cleaned"
-                    return $cleaned
-                }
-            }
+            if ([string]::IsNullOrWhiteSpace($softFallback)) { $softFallback = $cand }
         }
     } catch {
-        Write-XHelperLog "X表示名取得 Stage4(HTML) 失敗 ($norm): $($_.Exception.Message)" "WARN"
+        Write-XHelperLog "X表示名取得 Stage5(HTML) 失敗 ($norm): $($_.Exception.Message)" "WARN"
     }
 
-    if (-not [string]::IsNullOrWhiteSpace($fallbackName)) {
-        Write-XHelperLog "X表示名取得フォールバック使用 ($norm): $fallbackName" "WARN"
-        return $fallbackName
+    if (-not [string]::IsNullOrWhiteSpace($softFallback)) {
+        Write-XHelperLog "X表示名取得フォールバック使用 ($norm): $softFallback" "WARN"
+        return $softFallback
     }
-    Write-XHelperLog "X表示名取得全段階失敗 ($norm)" "WARN"
+    Write-XHelperLog "X表示名取得全5段階失敗 ($norm)" "WARN"
     return ""
 }
 

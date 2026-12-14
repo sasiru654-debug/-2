@@ -58,7 +58,7 @@ function Get-DefaultDownloadDir {
 function Load-UpdaterSettings {
     $defaults = [ordered]@{
         DownloadDir           = Get-DefaultDownloadDir
-        BaseFileName          = 'PhotoTools.zip'
+        BaseFileName          = 'PhotoTools*.zip'
         TargetDir             = Get-DefaultTargetDir
         GitHubRepo            = ''
         GitHubBranch          = 'main'
@@ -72,13 +72,18 @@ function Load-UpdaterSettings {
         return [PSCustomObject]$defaults
     }
     try {
-        $raw = [System.IO.File]::ReadAllText($Script:SettingsPath, [System.Text.Encoding]::UTF8)
+        $raw = ([System.IO.File]::ReadAllText($Script:SettingsPath, [System.Text.Encoding]::UTF8)).TrimStart([char]0xFEFF)
         $loaded = $raw | ConvertFrom-Json
         foreach ($key in @($defaults.Keys)) {
             $prop = $loaded.PSObject.Properties[$key]
             if ($null -ne $prop -and $null -ne $prop.Value) {
                 $defaults[$key] = $prop.Value
             }
+        }
+        # 旧設定値 "PhotoTools.zip" / "PhotoTools" が保存されている場合は "PhotoTools*.zip" へ自動移行
+        $loadedBase = ([string]$defaults['BaseFileName']).Trim()
+        if ([string]::IsNullOrWhiteSpace($loadedBase) -or $loadedBase -ieq 'PhotoTools.zip' -or $loadedBase -ieq 'PhotoTools') {
+            $defaults['BaseFileName'] = 'PhotoTools*.zip'
         }
     } catch {
         # 破損時はデフォルトへフォールバック
@@ -95,51 +100,68 @@ function Save-UpdaterSettings {
 function Get-BaseStemFromInput {
     param([string]$InputName)
     $s = if ($null -eq $InputName) { '' } else { $InputName.Trim() }
+    if ([string]::IsNullOrWhiteSpace($s)) {
+        return 'PhotoTools*'
+    }
     if ($s -match '(?i)\.zip$') {
         $s = $s.Substring(0, $s.Length - 4)
     }
     # 誤って "PhotoTools (1)" のように連番付きで入力された場合もベース名へ正規化
     $s = $s -replace '\s*\(\d+\)\s*$', ''
-    return $s.Trim()
+    $s = $s.Trim()
+    if ([string]::IsNullOrWhiteSpace($s)) {
+        return 'PhotoTools*'
+    }
+    return $s
 }
 
 function Find-MatchingZipFiles {
     param(
         [Parameter(Mandatory = $true)][string]$DownloadDir,
-        [Parameter(Mandatory = $true)][string]$BaseFileName
+        [string]$BaseFileName = 'PhotoTools*.zip'
     )
     if ([string]::IsNullOrWhiteSpace($DownloadDir) -or -not (Test-Path -LiteralPath $DownloadDir)) {
-        return ,@()
+        return @()
     }
     $stem = Get-BaseStemFromInput -InputName $BaseFileName
     if ([string]::IsNullOrWhiteSpace($stem)) {
-        return ,@()
+        $stem = 'PhotoTools*'
     }
 
-    # ワイルドカード (*) 指定にも対応しつつ、ブラウザ連番 " (1)" / "(2)" 等を同一視
+    # PhotoTools*.zip のように * 部分は「空白（0文字）または任意の文字列（連番・タイムスタンプ・枝番等すべて）」を対象とする
+    # ユーザーがワイルドカード無し（例: PhotoTools.zip）のまま指定した場合も先頭一致（PhotoTools*.zip 相当）として扱う
+    if (-not $stem.Contains('*')) {
+        $stem = $stem + '*'
+    }
     $escaped = [regex]::Escape($stem) -replace '\\\*', '.*'
-    $pattern = '(?i)^' + $escaped + '(?:\s*\(\d+\))?\.zip$'
+    $pattern = '(?i)^' + $escaped + '\.zip$'
 
+    $excludeNetZip = ($stem -notmatch '(?i)_net')
     $allZips = @(Get-ChildItem -LiteralPath $DownloadDir -File -Filter '*.zip' -ErrorAction SilentlyContinue)
     $matched = New-Object System.Collections.ArrayList
     foreach ($f in $allZips) {
+        if ($excludeNetZip -and $f.Name -match '(?i)^PhotoTools_Net(?:[_.\-\s(]|$)') {
+            continue
+        }
         if ($f.Name -match $pattern) {
             [void]$matched.Add($f)
         }
     }
     if ($matched.Count -eq 0) {
-        return ,@()
+        return @()
     }
 
-    # 更新日時が最新のものを先頭にする (同秒の場合は連番が大きいものを優先)
+    # ダウンロード時刻(CreationTimeUtc)と更新時刻(LastWriteTimeUtc)の新しい方を基準に、確実に最新ファイルを先頭へ並べる
     $sorted = @($matched | Sort-Object -Property @(
-            @{ Expression = { $_.LastWriteTime }; Descending = $true },
-            @{ Expression = { $_.CreationTime }; Descending = $true },
+            @{ Expression = { [Math]::Max($_.LastWriteTimeUtc.Ticks, $_.CreationTimeUtc.Ticks) }; Descending = $true },
+            @{ Expression = { $_.LastWriteTimeUtc.Ticks }; Descending = $true },
+            @{ Expression = { $_.CreationTimeUtc.Ticks }; Descending = $true },
             @{ Expression = {
                 if ($_.BaseName -match '\((\d+)\)\s*$') { [int]$Matches[1] } else { 0 }
-            }; Descending = $true }
+            }; Descending = $true },
+            @{ Expression = { $_.Name }; Descending = $true }
         ))
-    return ,$sorted
+    return $sorted
 }
 
 function Parse-GitHubRepoSpec {
@@ -291,6 +313,7 @@ function Test-IsProtectedRelPath {
     if ($norm -match '(?i)^backup(\\|$)') { return $true }
     if ($norm -match '(?i)^settings\.ini\.bak') { return $true }
     if ($norm -match '(?i)(^|\\)updater_settings\.json$') { return $true }
+    if ($norm -match '(?i)(^|\\)(scene_history|x_history)\.json$') { return $true }
     return $false
 }
 
@@ -346,7 +369,7 @@ function Merge-SettingsIniFile {
 
     $addedKeys = New-Object System.Collections.ArrayList
     if ($missingBySection.Count -eq 0) {
-        return ,@()
+        return @()
     }
 
     # 既存セクション末尾へ挿入 (インデックスずれを防ぐため毎回セクション終端を再検索)
@@ -390,7 +413,7 @@ function Merge-SettingsIniFile {
 
     $mergedContent = ($existingLines -join "`r`n").TrimEnd("`r", "`n") + "`r`n"
     Write-Utf8BomText -Path $ExistingPath -Content $mergedContent
-    return ,@($addedKeys)
+    return @($addedKeys)
 }
 
 function Invoke-TargetBackup {
@@ -552,7 +575,7 @@ function Show-ObsoleteFileDeleteDialog {
         }
     }
     $dlg.Dispose()
-    return ,@($selectedToDelete)
+    return @($selectedToDelete)
 }
 
 function Show-PhotoToolsUpdaterGui {
@@ -566,12 +589,18 @@ function Show-PhotoToolsUpdaterGui {
     $form.Font = New-Object System.Drawing.Font('Meiryo UI', 9)
     $form.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
     $form.AllowDrop = $true
+    try {
+        $parentIco = Join-Path (Split-Path -Parent $Script:ScriptDir) 'icons\phototools.ico'
+        $fallbackIco = 'D:\PhotoTools\icons\phototools.ico'
+        $icoPath = if (Test-Path -LiteralPath $parentIco) { $parentIco } elseif (Test-Path -LiteralPath $fallbackIco) { $fallbackIco } else { '' }
+        if (-not [string]::IsNullOrWhiteSpace($icoPath)) { $form.Icon = New-Object System.Drawing.Icon($icoPath) }
+    } catch {}
 
     # --------------------------------------------------------------------------
     # GroupBox 1: ローカルZIP選択
     # --------------------------------------------------------------------------
     $gbZip = New-Object System.Windows.Forms.GroupBox
-    $gbZip.Text = '1. ダウンロード済みZIP選択（ブラウザ連番 (1)(2)... を同一ファイル名として自動認識）'
+    $gbZip.Text = '1. ダウンロード済みZIP選択（PhotoTools*.zip：*が空欄または任意の文字列すべてから最新を自動選択）'
     $gbZip.Location = New-Object System.Drawing.Point(14, 12)
     $gbZip.Size = New-Object System.Drawing.Size(776, 136)
     $gbZip.Anchor = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
@@ -946,15 +975,15 @@ function Show-PhotoToolsUpdaterGui {
             return
         }
         if ([string]::IsNullOrWhiteSpace($baseName)) {
-            [System.Windows.Forms.MessageBox]::Show($form, '対象ファイル名を入力してください（例: PhotoTools.zip）。', '入力確認', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
-            return
+            $baseName = 'PhotoTools*.zip'
+            $txtBaseFileName.Text = $baseName
         }
 
         $matchedZips = @(Find-MatchingZipFiles -DownloadDir $dlDir -BaseFileName $baseName)
         if ($matchedZips.Count -eq 0) {
             & $setSelectedZipDisplay '' ''
-            & $appendLog ("一致するZIPが見つかりませんでした: フォルダ={0} / 対象名={1}" -f $dlDir, $baseName)
-            [System.Windows.Forms.MessageBox]::Show($form, "一致するZIPファイルが見つかりませんでした。`r`nフォルダ: $dlDir`r`n対象ファイル名: $baseName`r`n※「(1)」「(2)」等の連番付きも自動検索対象です。", '見つかりません', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+            & $appendLog ("一致するZIPが見つかりませんでした: フォルダ={0} / 検索条件={1}" -f $dlDir, $baseName)
+            [System.Windows.Forms.MessageBox]::Show($form, "一致するZIPファイルが見つかりませんでした。`r`nフォルダ: $dlDir`r`n検索条件: $baseName`r`n※PhotoTools.zip / PhotoTools_日時.zip / PhotoTools (1).zip 等すべて対象です。", '見つかりません', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
             return
         }
 
@@ -1330,10 +1359,12 @@ function Show-PhotoToolsUpdaterGui {
     $form.Dispose()
 }
 
-try {
-    Show-PhotoToolsUpdaterGui
-} catch {
-    $errText = "PhotoTools 更新支援ツールで予期しないエラーが発生しました。`r`n`r`n$($_.Exception.Message)`r`n$($_.ScriptStackTrace)"
-    [System.Windows.Forms.MessageBox]::Show($errText, 'PhotoToolsUpdater エラー', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
-    exit 1
+if ($MyInvocation.InvocationName -ne '.') {
+    try {
+        Show-PhotoToolsUpdaterGui
+    } catch {
+        $errText = "PhotoTools 更新支援ツールで予期しないエラーが発生しました。`r`n`r`n$($_.Exception.Message)`r`n$($_.ScriptStackTrace)"
+        [System.Windows.Forms.MessageBox]::Show($errText, 'PhotoToolsUpdater エラー', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
+        exit 1
+    }
 }

@@ -17,6 +17,7 @@ try {
     $WorkflowDir = $PSScriptRoot
     if ([string]::IsNullOrWhiteSpace($WorkflowDir)) { $WorkflowDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
     if ([string]::IsNullOrWhiteSpace($WorkflowDir)) { $WorkflowDir = "D:\PhotoTools\workflow" }
+    $ScriptDir = $WorkflowDir
     $RootDir = Split-Path -Parent $WorkflowDir
     if (-not (Test-Path -LiteralPath (Join-Path $RootDir "settings.ini"))) {
         if (Test-Path -LiteralPath "D:\PhotoTools\settings.ini") { $RootDir = "D:\PhotoTools" }
@@ -30,6 +31,15 @@ try {
     . (Join-Path $CommonDir "PhotoInfoHelper.ps1")
     . (Join-Path $CommonDir "ExcelHelper.ps1")
     . (Join-Path $CommonDir "GigaFileHelper.ps1")
+    if (Test-Path -LiteralPath (Join-Path $CommonDir "SampleImageHelper.ps1")) {
+        . (Join-Path $CommonDir "SampleImageHelper.ps1")
+    }
+    if (Test-Path -LiteralPath (Join-Path $CommonDir "WindowNavHelper.ps1")) {
+        . (Join-Path $CommonDir "WindowNavHelper.ps1")
+    }
+    if (Test-Path -LiteralPath (Join-Path $CommonDir "FolderRenameHelper.ps1")) {
+        . (Join-Path $CommonDir "FolderRenameHelper.ps1")
+    }
 
     . (Join-Path $WorkflowDir "WorkflowStep1Helper.ps1")
     . (Join-Path $WorkflowDir "WorkflowStep2Helper.ps1")
@@ -41,6 +51,9 @@ try {
     $Config = Get-PhotoToolsConfig -RootDir $RootDir
     if (Get-Command Ensure-XHistoryFile -ErrorAction SilentlyContinue) {
         Ensure-XHistoryFile -HistoryPath ([string]$Config.XHistoryPath)
+    }
+    if (Get-Command Ensure-SceneHistoryFile -ErrorAction SilentlyContinue) {
+        Ensure-SceneHistoryFile -Config $Config -HistoryPath ([string]$Config.SceneHistoryPath)
     }
 
 $script:ActiveDateName = ""
@@ -110,6 +123,60 @@ function Find-DateFolderInBaseRoot {
         }
     }
     return ""
+}
+
+function Find-DateFolderInArchiveRoot {
+    param(
+        [string]$BaseRoot,
+        [string]$DateFolderName,
+        [string]$DateKey = ""
+    )
+    if ([string]::IsNullOrWhiteSpace($BaseRoot) -or [string]::IsNullOrWhiteSpace($DateFolderName)) { return "" }
+    $normBase = $BaseRoot.Trim().TrimEnd('\')
+    if (-not (Test-Path -LiteralPath $normBase -PathType Container)) { return "" }
+
+    $direct = Find-DateFolderInBaseRoot -BaseRoot $normBase -DateFolderName $DateFolderName -DateKey $DateKey
+    if (-not [string]::IsNullOrWhiteSpace($direct)) { return $direct }
+
+    $targetKey = if (-not [string]::IsNullOrWhiteSpace($DateKey)) { $DateKey } else { Get-NormalizedDateKeyFromName -FolderName $DateFolderName }
+    $yearPrefix = if ($targetKey -match '^(\d{4})-') { $Matches[1] + "年" } else { "" }
+
+    $lvl1 = @(Get-ChildItem -LiteralPath $normBase -Directory -ErrorAction SilentlyContinue)
+    # 該当年度フォルダを最優先で探索
+    $orderedLvl1 = if (-not [string]::IsNullOrWhiteSpace($yearPrefix)) {
+        @($lvl1 | Where-Object { $_.Name -ieq $yearPrefix }) + @($lvl1 | Where-Object { $_.Name -ine $yearPrefix })
+    } else {
+        $lvl1
+    }
+
+    foreach ($d1 in $orderedLvl1) {
+        $f2 = Find-DateFolderInBaseRoot -BaseRoot $d1.FullName -DateFolderName $DateFolderName -DateKey $targetKey
+        if (-not [string]::IsNullOrWhiteSpace($f2)) { return $f2 }
+        foreach ($d2 in @(Get-ChildItem -LiteralPath $d1.FullName -Directory -ErrorAction SilentlyContinue)) {
+            $f3 = Find-DateFolderInBaseRoot -BaseRoot $d2.FullName -DateFolderName $DateFolderName -DateKey $targetKey
+            if (-not [string]::IsNullOrWhiteSpace($f3)) { return $f3 }
+        }
+    }
+    return ""
+}
+
+function Get-CurrentWorkflowStage {
+    $imp2 = if ($Config.ContainsKey("ImportRoot2")) { [string]$Config.ImportRoot2 } else { "" }
+    $raw2 = if ($Config.ContainsKey("RawSaveRoot2")) { [string]$Config.RawSaveRoot2 } else { "" }
+    $impA = if ($Config.ContainsKey("ImportArchiveRoot")) { [string]$Config.ImportArchiveRoot } else { "J:\写真2\eos" }
+    $rawA = if ($Config.ContainsKey("RawArchiveRoot")) { [string]$Config.RawArchiveRoot } else { "L:\" }
+    $devA = if ($Config.ContainsKey("DevelopedArchiveRoot")) { [string]$Config.DevelopedArchiveRoot } else { "J:\写真2\現像後" }
+
+    $isWork = (Test-IsSameOrSubPath -Path $script:ActiveImportDateFolder -BaseRoot $imp2) -or
+              (Test-IsSameOrSubPath -Path $script:ActiveRawDateFolder -BaseRoot $raw2)
+    if ($isWork) { return "Work" }
+
+    $isArch = (Test-IsSameOrSubPath -Path $script:ActiveDevDateFolder -BaseRoot $devA) -or
+              (Test-IsSameOrSubPath -Path $script:ActiveImportDateFolder -BaseRoot $impA) -or
+              (Test-IsSameOrSubPath -Path $script:ActiveRawDateFolder -BaseRoot $rawA)
+    if ($isArch) { return "Archive" }
+
+    return "Completed"
 }
 
 function Resolve-DateFolderFromTarget {
@@ -298,7 +365,7 @@ function Find-ExistingSceneInDirs {
     foreach ($dir in @(Get-PairedDirsForActiveSubPath -SubFolderPath $FolderPath -RelSubPath $RelSubPath)) {
         if ([string]::IsNullOrWhiteSpace($dir) -or -not (Test-Path -LiteralPath $dir)) { continue }
         $parsed = Read-SceneFileRaw -DirPath $dir
-        if ($null -ne $parsed -and -not [string]::IsNullOrWhiteSpace([string]$parsed.SceneName)) {
+        if ($null -ne $parsed -and (-not [string]::IsNullOrWhiteSpace([string]$parsed.SceneName) -or -not [string]::IsNullOrWhiteSpace([string]$parsed.Category))) {
             return $parsed
         }
     }
@@ -312,6 +379,9 @@ $Form.MinimumSize = New-Object System.Drawing.Size(880, 740)
 $Form.StartPosition = "CenterScreen"
 $Form.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.5)
 $Form.BackColor = [System.Drawing.Color]::FromArgb(246, 248, 250)
+if (Get-Command Set-PhotoToolsWindowIcon -ErrorAction SilentlyContinue) {
+    Set-PhotoToolsWindowIcon -Form $Form -RootDir $RootDir
+}
 
 $ToolTip = New-Object System.Windows.Forms.ToolTip
 
@@ -324,15 +394,29 @@ $Form.Controls.Add($LblDateCaption)
 
 $LblDateSummary = New-Object System.Windows.Forms.Label
 $LblDateSummary.Location = New-Object System.Drawing.Point(92, 12)
-$LblDateSummary.Size = New-Object System.Drawing.Size(634, 22)
+$LblDateSummary.Size = New-Object System.Drawing.Size(494, 22)
+$LblDateSummary.Anchor = "Top, Left, Right"
 $LblDateSummary.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.5, [System.Drawing.FontStyle]::Bold)
 $LblDateSummary.ForeColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
 $Form.Controls.Add($LblDateSummary)
 
+$BtnOpenMaster = New-Object System.Windows.Forms.Button
+$BtnOpenMaster.Text = "マスターを開く"
+$BtnOpenMaster.Location = New-Object System.Drawing.Point(594, 9)
+$BtnOpenMaster.Size = New-Object System.Drawing.Size(148, 27)
+$BtnOpenMaster.Anchor = "Top, Right"
+$BtnOpenMaster.BackColor = [System.Drawing.Color]::FromArgb(30, 64, 175)
+$BtnOpenMaster.ForeColor = [System.Drawing.Color]::White
+$BtnOpenMaster.FlatStyle = "Flat"
+$BtnOpenMaster.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9, [System.Drawing.FontStyle]::Bold)
+$ToolTip.SetToolTip($BtnOpenMaster, "PhotoTools Master を開き、現在作業中の撮影日を自動選択します（起動中なら前面へ移動）")
+$Form.Controls.Add($BtnOpenMaster)
+
 $BtnRefresh = New-Object System.Windows.Forms.Button
 $BtnRefresh.Text = "一覧更新"
-$BtnRefresh.Location = New-Object System.Drawing.Point(736, 9)
-$BtnRefresh.Size = New-Object System.Drawing.Size(150, 27)
+$BtnRefresh.Location = New-Object System.Drawing.Point(750, 9)
+$BtnRefresh.Size = New-Object System.Drawing.Size(136, 27)
+$BtnRefresh.Anchor = "Top, Right"
 $Form.Controls.Add($BtnRefresh)
 
 $LblImportFolder = New-Object System.Windows.Forms.Label
@@ -429,7 +513,7 @@ $CmbSceneCat = New-Object System.Windows.Forms.ComboBox
 $CmbSceneCat.Location = New-Object System.Drawing.Point(84, 61)
 $CmbSceneCat.Size = New-Object System.Drawing.Size(112, 25)
 $CmbSceneCat.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
-[void]$CmbSceneCat.Items.AddRange(@("イベント", "個撮", "併せ", "その他"))
+[void]$CmbSceneCat.Items.AddRange(@("イベント", "個撮", "併せ", "スタジオ", "その他"))
 $CmbSceneCat.SelectedIndex = 0
 $GrpScene.Controls.Add($CmbSceneCat)
 
@@ -477,13 +561,24 @@ $Form.Controls.Add($TreeFolders)
 $BtnOpenEditor = New-Object System.Windows.Forms.Button
 $BtnOpenEditor.Text = "被写体プロパティ"
 $BtnOpenEditor.Location = New-Object System.Drawing.Point(16, 514)
-$BtnOpenEditor.Size = New-Object System.Drawing.Size(155, 32)
+$BtnOpenEditor.Size = New-Object System.Drawing.Size(116, 32)
 $Form.Controls.Add($BtnOpenEditor)
+
+$BtnPhotoGallery = New-Object System.Windows.Forms.Button
+$BtnPhotoGallery.Text = "写真一覧"
+$BtnPhotoGallery.Location = New-Object System.Drawing.Point(136, 514)
+$BtnPhotoGallery.Size = New-Object System.Drawing.Size(76, 32)
+$BtnPhotoGallery.BackColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
+$BtnPhotoGallery.ForeColor = [System.Drawing.Color]::White
+$BtnPhotoGallery.FlatStyle = "Flat"
+$BtnPhotoGallery.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.0, [System.Drawing.FontStyle]::Bold)
+$ToolTip.SetToolTip($BtnPhotoGallery, "選択フォルダの写真をサムネイル一覧で表示します（現像後優先・取込元切替可）")
+$Form.Controls.Add($BtnPhotoGallery)
 
 $BtnGigaSend = New-Object System.Windows.Forms.Button
 $BtnGigaSend.Text = "ギガファイル便で送る"
-$BtnGigaSend.Location = New-Object System.Drawing.Point(177, 514)
-$BtnGigaSend.Size = New-Object System.Drawing.Size(205, 32)
+$BtnGigaSend.Location = New-Object System.Drawing.Point(216, 514)
+$BtnGigaSend.Size = New-Object System.Drawing.Size(134, 32)
 $BtnGigaSend.BackColor = [System.Drawing.Color]::FromArgb(26, 115, 232)
 $BtnGigaSend.ForeColor = [System.Drawing.Color]::White
 $BtnGigaSend.FlatStyle = "Flat"
@@ -491,32 +586,45 @@ $Form.Controls.Add($BtnGigaSend)
 
 $BtnCreateMessage = New-Object System.Windows.Forms.Button
 $BtnCreateMessage.Text = "メッセージ作成(まとめ可)"
-$BtnCreateMessage.Location = New-Object System.Drawing.Point(388, 514)
-$BtnCreateMessage.Size = New-Object System.Drawing.Size(182, 32)
+$BtnCreateMessage.Location = New-Object System.Drawing.Point(354, 514)
+$BtnCreateMessage.Size = New-Object System.Drawing.Size(144, 32)
 $BtnCreateMessage.BackColor = [System.Drawing.Color]::FromArgb(15, 118, 110)
 $BtnCreateMessage.ForeColor = [System.Drawing.Color]::White
 $BtnCreateMessage.FlatStyle = "Flat"
-$BtnCreateMessage.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.5, [System.Drawing.FontStyle]::Bold)
+$BtnCreateMessage.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.0, [System.Drawing.FontStyle]::Bold)
 $ToolTip.SetToolTip($BtnCreateMessage, "選択フォルダのモデルと同一Xアカウントを含む同日フォルダをまとめて送付メッセージ作成します")
 $Form.Controls.Add($BtnCreateMessage)
 
 $BtnOpenExplorer = New-Object System.Windows.Forms.Button
 $BtnOpenExplorer.Text = "フォルダを開く"
-$BtnOpenExplorer.Location = New-Object System.Drawing.Point(576, 514)
-$BtnOpenExplorer.Size = New-Object System.Drawing.Size(148, 32)
+$BtnOpenExplorer.Location = New-Object System.Drawing.Point(502, 514)
+$BtnOpenExplorer.Size = New-Object System.Drawing.Size(96, 32)
 $Form.Controls.Add($BtnOpenExplorer)
 
 $BtnRenameSubFolder = New-Object System.Windows.Forms.Button
-$BtnRenameSubFolder.Text = "フォルダ名変更(3同期)"
-$BtnRenameSubFolder.Location = New-Object System.Drawing.Point(730, 514)
-$BtnRenameSubFolder.Size = New-Object System.Drawing.Size(156, 32)
-$ToolTip.SetToolTip($BtnRenameSubFolder, "選択した子フォルダ名を取込元・現像後・RAWの3ルートおよびExcel台帳で一括変更・同期します")
+$BtnRenameSubFolder.Text = "手動フォルダ変更"
+$BtnRenameSubFolder.Location = New-Object System.Drawing.Point(602, 514)
+$BtnRenameSubFolder.Size = New-Object System.Drawing.Size(118, 32)
+$ToolTip.SetToolTip($BtnRenameSubFolder, "選択した子・孫フォルダ名を手動入力で取込元・現像後・RAWの3ルートおよびExcel台帳へ同期します")
 $Form.Controls.Add($BtnRenameSubFolder)
 
+$BtnRenameByPerson = New-Object System.Windows.Forms.Button
+$BtnRenameByPerson.Text = "名前/キャラ変更(3同期)"
+$BtnRenameByPerson.Location = New-Object System.Drawing.Point(724, 514)
+$BtnRenameByPerson.Size = New-Object System.Drawing.Size(162, 32)
+$BtnRenameByPerson.BackColor = [System.Drawing.Color]::FromArgb(79, 70, 229)
+$BtnRenameByPerson.ForeColor = [System.Drawing.Color]::White
+$BtnRenameByPerson.FlatStyle = "Flat"
+$BtnRenameByPerson.Font = New-Object System.Drawing.Font("Yu Gothic UI", 9.0, [System.Drawing.FontStyle]::Bold)
+$ToolTip.SetToolTip($BtnRenameByPerson, "日付配下の子・孫フォルダを登録済みの名前/キャラ名へ一括変更し、取込・現像後・RAW・Excel台帳を連動します（日付フォルダは対象外）")
+$Form.Controls.Add($BtnRenameByPerson)
+
 $TreeCtxMenu = New-Object System.Windows.Forms.ContextMenuStrip
-$MnuCtxRename = $TreeCtxMenu.Items.Add("子フォルダ名を変更（取込・現像後・RAW 3ルート一括同期）")
 $MnuCtxEditor = $TreeCtxMenu.Items.Add("被写体プロパティを開く")
+$MnuCtxPhotoGallery = $TreeCtxMenu.Items.Add("写真をサムネイル一覧で見る")
 $MnuCtxMessage = $TreeCtxMenu.Items.Add("メッセージ作成（同一Xアカウントまとめ可）")
+$MnuCtxRename = $TreeCtxMenu.Items.Add("子・孫フォルダ名を手動変更（取込・現像後・RAW 3ルート一括同期）")
+$MnuCtxRenameByPerson = $TreeCtxMenu.Items.Add("名前/キャラでフォルダ名変更（3ルート連動）")
 $TreeFolders.ContextMenuStrip = $TreeCtxMenu
 
 $TxtWorkflowLog = New-Object System.Windows.Forms.TextBox
@@ -544,6 +652,7 @@ function Update-SceneCategoryLabel {
         "イベント" { $LblSceneName.Text = "イベント名:" }
         "個撮"     { $LblSceneName.Text = "スタジオ名:" }
         "併せ"     { $LblSceneName.Text = "併せ名:" }
+        "スタジオ" { $LblSceneName.Text = "スタジオ名:" }
         "その他"   { $LblSceneName.Text = "場所:" }
         default    { $LblSceneName.Text = "イベント名:" }
     }
@@ -922,11 +1031,23 @@ function Refresh-LinkedFoldersUIState {
         $LblRouteBadge.ForeColor = [System.Drawing.Color]::FromArgb(180, 83, 9)
     }
 
-    if ($script:StepButtons.ContainsKey(1)) { $script:StepButtons[1].Enabled = $hasImport -or (-not [string]::IsNullOrWhiteSpace([string]$Config.ImportRoot1)) }
-    if ($script:StepButtons.ContainsKey(2)) { $script:StepButtons[2].Enabled = $hasImport }
-    if ($script:StepButtons.ContainsKey(3)) { $script:StepButtons[3].Enabled = $hasDev }
-    if ($script:StepButtons.ContainsKey(4)) { $script:StepButtons[4].Enabled = $hasImport }
-    if ($script:StepButtons.ContainsKey(5)) { $script:StepButtons[5].Enabled = ($hasDev -or $hasRaw) }
+    $curStage = Get-CurrentWorkflowStage
+    if ($script:StepButtons.ContainsKey(1)) { $script:StepButtons[1].Enabled = ($curStage -ne "Archive") -and ($hasImport -or (-not [string]::IsNullOrWhiteSpace([string]$Config.ImportRoot1))) }
+    if ($script:StepButtons.ContainsKey(2)) { $script:StepButtons[2].Enabled = ($curStage -ne "Archive") -and $hasImport }
+    if ($script:StepButtons.ContainsKey(3)) { $script:StepButtons[3].Enabled = ($curStage -ne "Archive") -and $hasDev }
+    if ($script:StepButtons.ContainsKey(4)) { $script:StepButtons[4].Enabled = ($curStage -ne "Archive") -and $hasImport }
+    if ($script:StepButtons.ContainsKey(5)) {
+        if ($curStage -eq "Archive") {
+            $script:StepButtons[5].Text = "Step5 アーカイブ済"
+            $script:StepButtons[5].Enabled = $false
+        } elseif ($curStage -eq "Work") {
+            $script:StepButtons[5].Text = "Step5 作業完了後(G:)へ"
+            $script:StepButtons[5].Enabled = ($hasImport -or $hasRaw)
+        } else {
+            $script:StepButtons[5].Text = "Step5 長期アーカイブへ"
+            $script:StepButtons[5].Enabled = ($hasDev -or $hasRaw -or $hasImport)
+        }
+    }
 }
 
 function Set-ActiveLinkedFolders {
@@ -956,16 +1077,36 @@ function Set-ActiveLinkedFolders {
     $script:ActiveDateFolder = $normDate
     $script:SelectedChildSceneRoot = ""
 
+    $impArchRoot = if ($Config.ContainsKey("ImportArchiveRoot") -and -not [string]::IsNullOrWhiteSpace([string]$Config.ImportArchiveRoot)) { [string]$Config.ImportArchiveRoot } else { "J:\写真2\eos" }
+    $devArchRoot = if ($Config.ContainsKey("DevelopedArchiveRoot") -and -not [string]::IsNullOrWhiteSpace([string]$Config.DevelopedArchiveRoot)) { [string]$Config.DevelopedArchiveRoot } else { "J:\写真2\現像後" }
+    $rawArchRoot = if ($Config.ContainsKey("RawArchiveRoot") -and -not [string]::IsNullOrWhiteSpace([string]$Config.RawArchiveRoot)) { [string]$Config.RawArchiveRoot } else { "L:\" }
+
+    $anchorIsArchive = (Test-IsSameOrSubPath -Path $normDate -BaseRoot $devArchRoot) -or
+                       (Test-IsSameOrSubPath -Path $normDate -BaseRoot $impArchRoot) -or
+                       (Test-IsSameOrSubPath -Path $normDate -BaseRoot $rawArchRoot) -or
+                       ($normDate -like "*写真2*")
+    $anchorIsWork = (-not $anchorIsArchive) -and (
+        (Test-IsSameOrSubPath -Path $normDate -BaseRoot ([string]$Config.ImportRoot2)) -or
+        (Test-IsSameOrSubPath -Path $normDate -BaseRoot ([string]$Config.RawSaveRoot2))
+    )
+
     # 1. カメラ取り込み元日付フォルダを日付で紐づけ解決
     if (-not [string]::IsNullOrWhiteSpace($ExplicitImportDateDir) -and (Test-Path -LiteralPath $ExplicitImportDateDir -PathType Container)) {
         $script:ActiveImportDateFolder = $ExplicitImportDateDir.Trim().TrimEnd('\')
     } elseif ($sameDateAsBefore -and -not [string]::IsNullOrWhiteSpace($script:ActiveImportDateFolder) -and (Test-Path -LiteralPath $script:ActiveImportDateFolder -PathType Container)) {
         # 同一日付内での現像後切り替え時は現在の取り込み元選択を保持
+    } elseif ($anchorIsArchive) {
+        if ((Test-IsSameOrSubPath -Path $normDate -BaseRoot $impArchRoot) -and (Test-Path -LiteralPath $normDate -PathType Container)) {
+            $script:ActiveImportDateFolder = $normDate
+        } else {
+            $script:ActiveImportDateFolder = Find-DateFolderInArchiveRoot -BaseRoot $impArchRoot -DateFolderName $dateName -DateKey $dateKey
+        }
     } elseif ((Test-IsAllowedImportPath -Path $normDate) -and (Test-Path -LiteralPath $normDate -PathType Container)) {
         $script:ActiveImportDateFolder = $normDate
     } else {
+        $impSearchOrder = if ($anchorIsWork) { @([string]$Config.ImportRoot2, [string]$Config.ImportRoot1) } else { @([string]$Config.ImportRoot1, [string]$Config.ImportRoot2) }
         $foundImp = ""
-        foreach ($ir in @([string]$Config.ImportRoot1, [string]$Config.ImportRoot2)) {
+        foreach ($ir in $impSearchOrder) {
             $candImp = Find-DateFolderInBaseRoot -BaseRoot $ir -DateFolderName $dateName -DateKey $dateKey
             if (-not [string]::IsNullOrWhiteSpace($candImp)) { $foundImp = $candImp; break }
         }
@@ -977,44 +1118,57 @@ function Set-ActiveLinkedFolders {
         $script:ActiveDevDateFolder = $ExplicitDevDateDir.Trim().TrimEnd('\')
     } elseif ($sameDateAsBefore -and -not [string]::IsNullOrWhiteSpace($script:ActiveDevDateFolder) -and (Test-Path -LiteralPath $script:ActiveDevDateFolder -PathType Container)) {
         # 同一日付内での取り込み元切り替え時は現在の現像後選択を保持
+    } elseif ($anchorIsArchive) {
+        if ((Test-IsSameOrSubPath -Path $normDate -BaseRoot $devArchRoot) -and (Test-Path -LiteralPath $normDate -PathType Container)) {
+            $script:ActiveDevDateFolder = $normDate
+        } else {
+            $script:ActiveDevDateFolder = Find-DateFolderInArchiveRoot -BaseRoot $devArchRoot -DateFolderName $dateName -DateKey $dateKey
+        }
     } elseif ((Test-IsSameOrSubPath -Path $normDate -BaseRoot ([string]$Config.DevelopedRoot)) -and (Test-Path -LiteralPath $normDate -PathType Container)) {
         $script:ActiveDevDateFolder = $normDate
     } else {
         $script:ActiveDevDateFolder = Find-DateFolderInBaseRoot -BaseRoot ([string]$Config.DevelopedRoot) -DateFolderName $dateName -DateKey $dateKey
     }
 
-    # 3. RAW保存日付フォルダを日付で紐づけ解決（現像後ルートに応じたRAW候補切替）
-    $rawCandidates = New-Object System.Collections.Generic.List[string]
-    $devCheckPath = if (-not [string]::IsNullOrWhiteSpace($ExplicitDevDateDir)) { $ExplicitDevDateDir } elseif (-not [string]::IsNullOrWhiteSpace($script:ActiveDevDateFolder)) { $script:ActiveDevDateFolder } else { [string]$Config.DevelopedRoot }
-    $isArchiveDev = (Test-IsSameOrSubPath -Path $devCheckPath -BaseRoot "J:\写真2\現像後") -or
-                    (-not [string]::IsNullOrWhiteSpace([string]$Config.DevelopedArchiveRoot) -and (Test-IsSameOrSubPath -Path $devCheckPath -BaseRoot ([string]$Config.DevelopedArchiveRoot))) -or
-                    ($devCheckPath -like "*写真2*")
-    if ($isArchiveDev) {
-        if (-not [string]::IsNullOrWhiteSpace([string]$Config.RawArchiveRoot)) { [void]$rawCandidates.Add([string]$Config.RawArchiveRoot) }
-        [void]$rawCandidates.Add("L:\")
-    } else {
-        if (-not [string]::IsNullOrWhiteSpace([string]$Config.RawSaveRoot2)) { [void]$rawCandidates.Add([string]$Config.RawSaveRoot2) }
-        [void]$rawCandidates.Add("H:\写真作業用\作業用RAW")
-        if (-not [string]::IsNullOrWhiteSpace([string]$Config.RawSaveRoot)) { [void]$rawCandidates.Add([string]$Config.RawSaveRoot) }
-        [void]$rawCandidates.Add("G:\写真raw")
-    }
-
+    # 3. RAW保存日付フォルダを日付で紐づけ解決（ステージに応じたRAW候補切替）
     $foundRaw = ""
-    foreach ($rr in $rawCandidates) {
-        if ([string]::IsNullOrWhiteSpace($rr)) { continue }
-        $cand = Find-DateFolderInBaseRoot -BaseRoot $rr -DateFolderName $dateName -DateKey $dateKey
-        if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path -LiteralPath $cand)) {
-            $foundRaw = $cand
-            break
+    if ($anchorIsArchive) {
+        if ((Test-IsSameOrSubPath -Path $normDate -BaseRoot $rawArchRoot) -and (Test-Path -LiteralPath $normDate -PathType Container)) {
+            $foundRaw = $normDate
+        } else {
+            $foundRaw = Find-DateFolderInArchiveRoot -BaseRoot $rawArchRoot -DateFolderName $dateName -DateKey $dateKey
         }
-    }
-    if ([string]::IsNullOrWhiteSpace($foundRaw)) {
+    } else {
+        $rawCandidates = New-Object System.Collections.Generic.List[string]
+        $isWorkNow = $anchorIsWork -or (Test-IsSameOrSubPath -Path $script:ActiveImportDateFolder -BaseRoot ([string]$Config.ImportRoot2))
+        if ($isWorkNow) {
+            if (-not [string]::IsNullOrWhiteSpace([string]$Config.RawSaveRoot2)) { [void]$rawCandidates.Add([string]$Config.RawSaveRoot2) }
+            [void]$rawCandidates.Add("H:\写真作業用\作業用RAW")
+            if (-not [string]::IsNullOrWhiteSpace([string]$Config.RawSaveRoot)) { [void]$rawCandidates.Add([string]$Config.RawSaveRoot) }
+            [void]$rawCandidates.Add("G:\写真raw")
+        } else {
+            if (-not [string]::IsNullOrWhiteSpace([string]$Config.RawSaveRoot)) { [void]$rawCandidates.Add([string]$Config.RawSaveRoot) }
+            [void]$rawCandidates.Add("G:\写真raw")
+            if (-not [string]::IsNullOrWhiteSpace([string]$Config.RawSaveRoot2)) { [void]$rawCandidates.Add([string]$Config.RawSaveRoot2) }
+            [void]$rawCandidates.Add("H:\写真作業用\作業用RAW")
+        }
+
         foreach ($rr in $rawCandidates) {
-            if (-not [string]::IsNullOrWhiteSpace($rr)) {
-                $subCand = Join-Path $rr $dateName
-                if (Test-Path -LiteralPath $subCand) {
-                    $foundRaw = $subCand
-                    break
+            if ([string]::IsNullOrWhiteSpace($rr)) { continue }
+            $cand = Find-DateFolderInBaseRoot -BaseRoot $rr -DateFolderName $dateName -DateKey $dateKey
+            if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path -LiteralPath $cand)) {
+                $foundRaw = $cand
+                break
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($foundRaw)) {
+            foreach ($rr in $rawCandidates) {
+                if (-not [string]::IsNullOrWhiteSpace($rr)) {
+                    $subCand = Join-Path $rr $dateName
+                    if (Test-Path -LiteralPath $subCand) {
+                        $foundRaw = $subCand
+                        break
+                    }
                 }
             }
         }
@@ -1022,7 +1176,7 @@ function Set-ActiveLinkedFolders {
     $script:ActiveRawDateFolder = $foundRaw
 
     # いずれの既知ルート配下にも該当しない任意フォルダが直接開かれた場合のフォールバック
-    if ([string]::IsNullOrWhiteSpace($script:ActiveImportDateFolder) -and [string]::IsNullOrWhiteSpace($script:ActiveDevDateFolder) -and (Test-Path -LiteralPath $normDate -PathType Container)) {
+    if ([string]::IsNullOrWhiteSpace($script:ActiveImportDateFolder) -and [string]::IsNullOrWhiteSpace($script:ActiveDevDateFolder) -and [string]::IsNullOrWhiteSpace($script:ActiveRawDateFolder) -and (Test-Path -LiteralPath $normDate -PathType Container)) {
         $script:ActiveDevDateFolder = $normDate
     }
 
@@ -1104,6 +1258,13 @@ function Open-PhotoInfoEditorForPath {
         Show-MsgBox -Text "対象フォルダが見つかりません:`n$resolvedTarget`n`n先にフォルダを作成するか、Step1を実行してください。" -Title "フォルダ未作成" -Buttons "OK" -Icon "Warning" -Owner $Form | Out-Null
         return
     }
+    $normEdKey = "editor:" + $resolvedTarget.TrimEnd('\').ToLowerInvariant()
+    if (Get-Command Try-ActivatePhotoToolsWindow -ErrorAction SilentlyContinue) {
+        if (Try-ActivatePhotoToolsWindow -RootDir $RootDir -Key $normEdKey) {
+            Append-WfLog "既に開いている被写体プロパティを前面に表示しました: $resolvedTarget"
+            return
+        }
+    }
     $editorScript = Join-Path $RootDir "editor\PhotoInfoEditor.ps1"
     if (-not (Test-Path -LiteralPath $editorScript)) {
         Show-MsgBox -Text "PhotoInfoEditor.ps1 が見つかりません:`n$editorScript" -Title "エラー" -Buttons "OK" -Icon "Error" -Owner $Form | Out-Null
@@ -1166,14 +1327,15 @@ $TreeFolders.Add_NodeMouseDoubleClick({
 
 function Get-DirFileStemSet {
     param([string]$DirPath)
-    $set = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    # PowerShell 5.1 のパイプライン展開で HashSet が $null / 単一文字列に崩れるのを防ぐため Hashtable を返す
+    $set = @{}
     if ([string]::IsNullOrWhiteSpace($DirPath) -or -not (Test-Path -LiteralPath $DirPath -PathType Container)) {
         return $set
     }
     foreach ($f in @(Get-ChildItem -LiteralPath $DirPath -File -ErrorAction SilentlyContinue)) {
         if ($f.Name -ieq "写真情報.txt" -or $f.Name -ieq "scene.txt") { continue }
         $stem = [System.IO.Path]::GetFileNameWithoutExtension($f.Name)
-        if (-not [string]::IsNullOrWhiteSpace($stem)) { [void]$set.Add($stem) }
+        if (-not [string]::IsNullOrWhiteSpace($stem)) { $set[$stem] = $true }
     }
     return $set
 }
@@ -1232,10 +1394,9 @@ function Invoke-SubFolderRenameThreeRoots {
             -NewImportPath $newImp `
             -OldDevPath $oldDev `
             -NewDevPath $newDev `
+            -OldRawPath $oldRaw `
+            -NewRawPath $newRaw `
             -Config $Config
-    }
-    if (-not [string]::IsNullOrWhiteSpace($oldRaw) -and (Get-Command Update-PhotoLedgerPathsAfterMove -ErrorAction SilentlyContinue)) {
-        [void](Update-PhotoLedgerPathsAfterMove -OldBasePath $oldRaw -NewBasePath $newRaw -ColumnType "RAW" -Config $Config)
     }
 
     $topChild = ($newRel -split '[\\/]')[0]
@@ -1297,11 +1458,13 @@ function Sync-ExternalRenamedSubFolders {
                         $matchedOldDir = $od
                         break
                     }
-                    if ($candStems.Count -gt 0) {
+                    if ($null -ne $candStems -and $candStems.Count -gt 0) {
                         $otherStems = Get-DirFileStemSet -DirPath $od.FullName
                         $overlap = 0
-                        foreach ($st in $candStems) {
-                            if ($otherStems.Contains($st)) { $overlap++; break }
+                        if ($null -ne $otherStems -and $otherStems.Count -gt 0) {
+                            foreach ($st in @($candStems.Keys)) {
+                                if ($otherStems.ContainsKey($st)) { $overlap++; break }
+                            }
                         }
                         if ($overlap -gt 0) {
                             $matchedOldDir = $od
@@ -1349,7 +1512,80 @@ $PromptRenameSubFolderAction = {
 }
 $BtnRenameSubFolder.Add_Click($PromptRenameSubFolderAction)
 $MnuCtxRename.Add_Click($PromptRenameSubFolderAction)
+
+function Invoke-WorkflowRenameByPerson {
+    param([bool]$PreselectSelectedOnly = $false)
+    if (-not (Get-Command Show-FolderRenameConfirmDialog -ErrorAction SilentlyContinue)) {
+        Show-MsgBox -Text "FolderRenameHelper.ps1 が見つかりません。" -Title "エラー" -Buttons "OK" -Icon "Error" -Owner $Form | Out-Null
+        return
+    }
+    if ([string]::IsNullOrWhiteSpace($script:ActiveDateName)) { return }
+
+    $preRel = ""
+    if ($PreselectSelectedOnly) {
+        $sel = $TreeFolders.SelectedNode
+        if ($null -eq $sel -or $null -eq $sel.Tag -or [bool]$sel.Tag.IsDateRoot -or [string]::IsNullOrWhiteSpace([string]$sel.Tag.RelSubPath)) {
+            Show-MsgBox -Text "日付フォルダ名は変更対象外です。`n子フォルダまたは孫フォルダを選択するか、「名前/キャラ変更(3同期)」ボタンから一括変更してください。" -Title "日付フォルダは対象外" -Buttons "OK" -Icon "Information" -Owner $Form | Out-Null
+            return
+        }
+        $preRel = ([string]$sel.Tag.RelSubPath).Trim().Trim('\', '/')
+    }
+
+    try {
+        $prefs = Get-FolderRenamePreferences -Config $Config
+        $plans = @(Get-SubFolderRenamePlansForDate `
+            -ImportDateDir ([string]$script:ActiveImportDateFolder) `
+            -RawDateDir ([string]$script:ActiveRawDateFolder) `
+            -DevDateDir ([string]$script:ActiveDevDateFolder) `
+            -Config $Config `
+            -Options $prefs `
+            -PreselectRelSubPath $preRel)
+
+        if ($plans.Count -eq 0) {
+            Show-MsgBox -Text "変更対象となる子フォルダ・孫フォルダが見つかりません（日付フォルダは対象外です）。" -Title "確認" -Buttons "OK" -Icon "Information" -Owner $Form | Out-Null
+            return
+        }
+
+        $res = Show-FolderRenameConfirmDialog `
+            -DateName ([string]$script:ActiveDateName) `
+            -ImportDateDir ([string]$script:ActiveImportDateFolder) `
+            -RawDateDir ([string]$script:ActiveRawDateFolder) `
+            -DevDateDir ([string]$script:ActiveDevDateFolder) `
+            -Plans $plans `
+            -Config $Config `
+            -IsSingleMode $false `
+            -Owner $Form
+
+        if ($null -eq $res) { return }
+        Update-FolderTree
+        if ($RdoPatternB.Checked) { Update-SceneModeUI -ReloadContent }
+        foreach ($lg in @($res.Logs)) { Append-WfLog ([string]$lg) }
+
+        $lines = New-Object System.Collections.Generic.List[string]
+        [void]$lines.Add(("フォルダ名変更完了: {0} 件（取込・現像後・RAW 連動）" -f @($res.RenamedItems).Count))
+        [void]$lines.Add(("Excel台帳更新: {0} 行" -f [int]$res.LedgerUpdatedRows))
+        if (@($res.SkippedItems).Count -gt 0) {
+            [void]$lines.Add(("スキップ: {0} 件" -f @($res.SkippedItems).Count))
+        }
+        if (@($res.Errors).Count -gt 0) {
+            [void]$lines.Add("")
+            [void]$lines.Add("エラー:")
+            $errLim = [Math]::Min(10, @($res.Errors).Count)
+            for ($ei = 0; $ei -lt $errLim; $ei++) { [void]$lines.Add("・" + [string]$res.Errors[$ei]) }
+        }
+        $icon = if (@($res.Errors).Count -gt 0) { "Warning" } else { "Information" }
+        Show-MsgBox -Text ($lines.ToArray() -join "`n") -Title "名前/キャラ フォルダ名変更結果" -Buttons "OK" -Icon $icon -Owner $Form | Out-Null
+    } catch {
+        Write-LogError -ModuleName "DailyWorkflow" -Message $_.Exception.Message -ErrorRecord $_ | Out-Null
+        Append-WfLog "[ERROR] 名前/キャラ フォルダ名変更エラー: $($_.Exception.Message)"
+        Show-MsgBox -Text ("フォルダ名変更画面の実行中にエラーが発生しました:`n" + $_.Exception.Message) -Title "エラー" -Buttons "OK" -Icon "Error" -Owner $Form | Out-Null
+    }
+}
+
+$BtnRenameByPerson.Add_Click({ Invoke-WorkflowRenameByPerson -PreselectSelectedOnly $false })
+$MnuCtxRenameByPerson.Add_Click({ Invoke-WorkflowRenameByPerson -PreselectSelectedOnly $true })
 $MnuCtxEditor.Add_Click({ $BtnOpenEditor.PerformClick() })
+$MnuCtxPhotoGallery.Add_Click({ $BtnPhotoGallery.PerformClick() })
 $MnuCtxMessage.Add_Click({ $BtnCreateMessage.PerformClick() })
 
 $BtnAddChildFolder.Add_Click({
@@ -1455,6 +1691,59 @@ $BtnOpenEditor.Add_Click({
     Open-PhotoInfoEditorForPath -TargetSubFolder ([string]$sel.Tag.FolderPath)
 })
 
+$BtnPhotoGallery.Add_Click({
+    if (-not (Get-Command Show-PhotoThumbnailGallery -ErrorAction SilentlyContinue)) {
+        Show-MsgBox -Text "SampleImageHelper.ps1 が見つかりません。" -Title "エラー" -Buttons "OK" -Icon "Error" -Owner $Form | Out-Null
+        return
+    }
+    $sel = $TreeFolders.SelectedNode
+    $relSub = ""
+    $folderPath = ""
+    if ($null -ne $sel -and $null -ne $sel.Tag) {
+        if (-not [bool]$sel.Tag.IsDateRoot -and -not [string]::IsNullOrWhiteSpace([string]$sel.Tag.RelSubPath)) {
+            $relSub = ([string]$sel.Tag.RelSubPath).Trim().Trim('\', '/')
+        }
+        $folderPath = [string]$sel.Tag.FolderPath
+    }
+    if ([string]::IsNullOrWhiteSpace($folderPath)) {
+        $folderPath = Resolve-PreferredSubFolderPath -RelSubPath $relSub
+    }
+
+    $devPath = ""
+    if (-not [string]::IsNullOrWhiteSpace($script:ActiveDevDateFolder)) {
+        $devPath = if ([string]::IsNullOrWhiteSpace($relSub)) { $script:ActiveDevDateFolder } else { Join-Path $script:ActiveDevDateFolder $relSub }
+    }
+    $impPath = ""
+    if (-not [string]::IsNullOrWhiteSpace($script:ActiveImportDateFolder)) {
+        $impPath = if ([string]::IsNullOrWhiteSpace($relSub)) { $script:ActiveImportDateFolder } else { Join-Path $script:ActiveImportDateFolder $relSub }
+    }
+    $rawPath = ""
+    if (-not [string]::IsNullOrWhiteSpace($script:ActiveRawDateFolder)) {
+        $rawPath = if ([string]::IsNullOrWhiteSpace($relSub)) { $script:ActiveRawDateFolder } else { Join-Path $script:ActiveRawDateFolder $relSub }
+    }
+
+    $hasAny = ((-not [string]::IsNullOrWhiteSpace($devPath)) -and (Test-Path -LiteralPath $devPath -PathType Container)) -or
+              ((-not [string]::IsNullOrWhiteSpace($impPath)) -and (Test-Path -LiteralPath $impPath -PathType Container)) -or
+              ((-not [string]::IsNullOrWhiteSpace($folderPath)) -and (Test-Path -LiteralPath $folderPath -PathType Container))
+    if (-not $hasAny) {
+        Show-MsgBox -Text "サムネイル一覧を表示するフォルダが見つかりません。" -Title "確認" -Buttons "OK" -Icon "Warning" -Owner $Form | Out-Null
+        return
+    }
+
+    $pairedObj = [PSCustomObject]@{
+        Target       = $folderPath
+        DevFolder    = $devPath
+        ImportFolder = $impPath
+        RawFolder    = $rawPath
+    }
+    $titleSuffix = if (-not [string]::IsNullOrWhiteSpace($relSub)) { "$($script:ActiveDateName)\$relSub" } else { [string]$script:ActiveDateName }
+    try {
+        [void](Show-PhotoThumbnailGallery -PairedObj $pairedObj -FallbackFolder $folderPath -TitleSuffix $titleSuffix -RootDir $RootDir -OwnerForm $Form)
+    } catch {
+        Show-MsgBox -Text "写真サムネイル一覧の表示中にエラーが発生しました:`n$($_.Exception.Message)" -Title "エラー" -Buttons "OK" -Icon "Error" -Owner $Form | Out-Null
+    }
+})
+
 $BtnOpenExplorer.Add_Click({
     $targetToOpen = Get-ActiveAnchorFolder
     $sel = $TreeFolders.SelectedNode
@@ -1498,8 +1787,10 @@ $BtnGigaSend.Add_Click({
                 $info.GigaFileLink = $res.Url
                 $info.DlPassword = [string]$res.Password
                 $info.GigaFileExpiry = $expStr
-                $info.SentStatus = "送付済み"
-                $info.IsSent = $true
+                if ($res.ContainsKey("MarkSent") -and [bool]$res.MarkSent) {
+                    $info.SentStatus = "送付済み"
+                    $info.IsSent = $true
+                }
                 if ([string]::IsNullOrWhiteSpace($info.Notes)) {
                     $info.Notes = $memo
                 } elseif ($info.Notes -notmatch [regex]::Escape($res.Url)) {
@@ -1509,7 +1800,7 @@ $BtnGigaSend.Add_Click({
                 if ($pairDir -ieq $targetFolder) {
                     $updatedInfos += $info
                 }
-                Append-WfLog "写真情報.txt へ送付済み反映: $pairDir"
+                Append-WfLog "写真情報.txt へギガファイル便URLを反映: $pairDir"
             }
             if (@($updatedInfos).Count -gt 0) {
                 Sync-RecordsToExcelLedger -Config $Config -Records $updatedInfos
@@ -1636,10 +1927,32 @@ for ($i = 0; $i -lt $StepLabels.Count; $i++) {
                     }
                     Append-WfLog "Step2 を別プロセス非同期で実行します (対象: $impDir)..."
                     $outJsonFile = Join-Path ([System.IO.Path]::GetTempPath()) ("wf_step2_" + [Guid]::NewGuid().ToString("N") + ".json")
-                    $runnerCode = "& { . '$CommonDir\LogHelper.ps1'; . '$CommonDir\ConfigHelper.ps1'; . '$ScriptDir\WorkflowStep2Helper.ps1'; `$cfg = Get-PhotoToolsConfig -RootDir '$RootDir'; `$res = Invoke-WorkflowStep2 -ImportDateFolder '$impDir' -Config `$cfg; `$res | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath '$outJsonFile' -Encoding UTF8 }"
+                    $qCommon   = $CommonDir.Replace("'", "''")
+                    $qWorkflow = $WorkflowDir.Replace("'", "''")
+                    $qRoot     = $RootDir.Replace("'", "''")
+                    $qImp      = $impDir.Replace("'", "''")
+                    $qOut      = $outJsonFile.Replace("'", "''")
+                    $runnerCode = @"
+`$ErrorActionPreference = 'Stop'
+`$utf8Bom = New-Object System.Text.UTF8Encoding(`$true)
+try {
+    . '$qCommon\LogHelper.ps1'
+    . '$qCommon\ConfigHelper.ps1'
+    . '$qWorkflow\WorkflowStep2Helper.ps1'
+    Initialize-PhotoLogger -RootDir '$qRoot' | Out-Null
+    `$cfg = Get-PhotoToolsConfig -RootDir '$qRoot'
+    `$res = Invoke-WorkflowStep2 -ImportDateFolder '$qImp' -Config `$cfg
+    `$payload = @{ Ok = `$true; Result = `$res } | ConvertTo-Json -Depth 5
+    [System.IO.File]::WriteAllText('$qOut', `$payload, `$utf8Bom)
+} catch {
+    `$payload = @{ Ok = `$false; Error = `$_.Exception.Message; Trace = `$_.ScriptStackTrace } | ConvertTo-Json -Depth 4
+    [System.IO.File]::WriteAllText('$qOut', `$payload, `$utf8Bom)
+}
+"@
+                    $encodedCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($runnerCode))
                     $psi = New-Object System.Diagnostics.ProcessStartInfo
                     $psi.FileName = "powershell.exe"
-                    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command `"$runnerCode`""
+                    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $encodedCmd"
                     $psi.UseShellExecute = $false
                     $psi.CreateNoWindow = $true
                     $proc = [System.Diagnostics.Process]::Start($psi)
@@ -1650,8 +1963,14 @@ for ($i = 0; $i -lt $StepLabels.Count; $i++) {
                     }
                     $script:RunningHelperProc = $null
                     if (Test-Path -LiteralPath $outJsonFile) {
-                        $r = Get-Content -LiteralPath $outJsonFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                        $rawJson = ([System.IO.File]::ReadAllText($outJsonFile, [System.Text.Encoding]::UTF8)).TrimStart([char]0xFEFF)
                         Remove-Item -LiteralPath $outJsonFile -Force -ErrorAction SilentlyContinue
+                        $payloadObj = $rawJson | ConvertFrom-Json
+                        if ($null -ne $payloadObj.PSObject.Properties["Ok"] -and -not [bool]$payloadObj.Ok) {
+                            $errText = if ($null -ne $payloadObj.PSObject.Properties["Error"]) { [string]$payloadObj.Error } else { "Step2 別プロセスでエラーが発生しました。" }
+                            throw $errText
+                        }
+                        $r = if ($null -ne $payloadObj.PSObject.Properties["Result"]) { $payloadObj.Result } else { $payloadObj }
                         Append-WfLog "Step2 完了: RAW $($r.MovedRawCount) 件を移動しました ($impDir)。"
                     } else {
                         Append-WfLog "Step2 プロセスが中断または終了しました。"
@@ -1677,7 +1996,7 @@ for ($i = 0; $i -lt $StepLabels.Count; $i++) {
                         return
                     }
                     Append-WfLog "Step4 を実行します (対象: $impDir)..."
-                    $r = Show-WorkflowStep4Dialog -ImportDateFolder $impDir -Config $Config
+                    $r = Show-WorkflowStep4Dialog -ImportDateFolder $impDir -Config $Config -DevelopedDateFolder $devDir
                     if ($r.Skipped -eq $true) {
                         Append-WfLog "Step4 スキップ: $($r.Message)"
                         Show-MsgBox -Text ([string]$r.Message) -Title "Step4 確認" -Buttons "OK" -Icon "Information" -Owner $Form | Out-Null
@@ -1686,21 +2005,59 @@ for ($i = 0; $i -lt $StepLabels.Count; $i++) {
                     }
                 }
                 5 {
+                    $curStage = Get-CurrentWorkflowStage
+                    if ($curStage -eq "Archive") {
+                        Show-MsgBox -Text "この日付フォルダはすでに長期アーカイブへ移動済みです。" -Title "Step5 確認" -Buttons "OK" -Icon "Information" -Owner $Form | Out-Null
+                        return
+                    }
                     $hasDevTarget = (-not [string]::IsNullOrWhiteSpace($devDir)) -and (Test-Path -LiteralPath $devDir)
                     $hasRawTarget = (-not [string]::IsNullOrWhiteSpace($rawDir)) -and (Test-Path -LiteralPath $rawDir)
                     $hasImpTarget = (-not [string]::IsNullOrWhiteSpace($impDir)) -and (Test-Path -LiteralPath $impDir)
                     if ((-not $hasDevTarget) -and (-not $hasRawTarget) -and (-not $hasImpTarget)) {
-                        Show-MsgBox -Text "アーカイブ対象のフォルダ（現像後・RAW・取込元）が見つかりません。" -Title "Step5 確認" -Buttons "OK" -Icon "Information" -Owner $Form | Out-Null
+                        Show-MsgBox -Text "移動対象のフォルダ（現像後・RAW・取込元）が見つかりません。" -Title "Step5 確認" -Buttons "OK" -Icon "Information" -Owner $Form | Out-Null
                         return
                     }
-                    $ans = Show-MsgBox -Text "[$dateName] の現像後・RAW・取込元フォルダを写真アーカイブ先（ImportArchiveRoot等）へ移動し、台帳パスを更新しますか？" -Title "Step5 アーカイブ移動確認" -Buttons "YesNo" -Icon "Question" -Owner $Form
+                    $confirmMsg = if ($curStage -eq "Work") {
+                        "[$dateName] は作業用 (H:) にあります。`n取込元・RAWフォルダを作業完了後 (G:) へ移動し、Excel台帳パスを更新しますか？`n（※現像後フォルダ G: はそのまま維持されます）"
+                    } else {
+                        "[$dateName] は作業完了後 (G:) にあります。`n現像後・RAW・取込元フォルダを長期アーカイブ (J:, L: 年\期) へ移動し、Excel台帳パスを更新しますか？"
+                    }
+                    $confirmTitle = if ($curStage -eq "Work") { "Step5 作業完了後(G:)へ移動確認" } else { "Step5 長期アーカイブ移動確認" }
+                    $ans = Show-MsgBox -Text $confirmMsg -Title $confirmTitle -Buttons "YesNo" -Icon "Question" -Owner $Form
                     if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { Append-WfLog "Step5 がキャンセルされました。"; return }
-                    Append-WfLog "Step5 を別プロセス非同期で実行します (日付: $dateName)..."
+                    $stageDesc = if ($curStage -eq "Work") { "作業用(H:) → 作業完了後(G:)" } else { "作業完了後(G:) → 長期アーカイブ(J:,L:)" }
+                    Append-WfLog "Step5 ($stageDesc) を別プロセス非同期で実行します (日付: $dateName)..."
                     $outJsonFile = Join-Path ([System.IO.Path]::GetTempPath()) ("wf_step5_" + [Guid]::NewGuid().ToString("N") + ".json")
-                    $runnerCode = "& { . '$CommonDir\LogHelper.ps1'; . '$CommonDir\ConfigHelper.ps1'; . '$CommonDir\ExcelHelper.ps1'; . '$ScriptDir\WorkflowStep5Helper.ps1'; `$cfg = Get-PhotoToolsConfig -RootDir '$RootDir'; `$res = Invoke-WorkflowStep5 -DateFolderName '$dateName' -Config `$cfg -DevelopedDateFolder '$devDir' -RawDateFolder '$rawDir' -ImportDateFolder '$impDir'; `$res | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath '$outJsonFile' -Encoding UTF8 }"
+                    $qCommon   = $CommonDir.Replace("'", "''")
+                    $qWorkflow = $WorkflowDir.Replace("'", "''")
+                    $qRoot     = $RootDir.Replace("'", "''")
+                    $qDateName = ([string]$dateName).Replace("'", "''")
+                    $qDev      = ([string]$devDir).Replace("'", "''")
+                    $qRaw      = ([string]$rawDir).Replace("'", "''")
+                    $qImp      = ([string]$impDir).Replace("'", "''")
+                    $qOut      = $outJsonFile.Replace("'", "''")
+                    $runnerCode = @"
+`$ErrorActionPreference = 'Stop'
+`$utf8Bom = New-Object System.Text.UTF8Encoding(`$true)
+try {
+    . '$qCommon\LogHelper.ps1'
+    . '$qCommon\ConfigHelper.ps1'
+    . '$qCommon\ExcelHelper.ps1'
+    . '$qWorkflow\WorkflowStep5Helper.ps1'
+    Initialize-PhotoLogger -RootDir '$qRoot' | Out-Null
+    `$cfg = Get-PhotoToolsConfig -RootDir '$qRoot'
+    `$res = Invoke-WorkflowStep5 -DateFolderName '$qDateName' -Config `$cfg -DevelopedDateFolder '$qDev' -RawDateFolder '$qRaw' -ImportDateFolder '$qImp'
+    `$payload = @{ Ok = `$true; Result = `$res } | ConvertTo-Json -Depth 5
+    [System.IO.File]::WriteAllText('$qOut', `$payload, `$utf8Bom)
+} catch {
+    `$payload = @{ Ok = `$false; Error = `$_.Exception.Message; Trace = `$_.ScriptStackTrace } | ConvertTo-Json -Depth 4
+    [System.IO.File]::WriteAllText('$qOut', `$payload, `$utf8Bom)
+}
+"@
+                    $encodedCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($runnerCode))
                     $psi = New-Object System.Diagnostics.ProcessStartInfo
                     $psi.FileName = "powershell.exe"
-                    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command `"$runnerCode`""
+                    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $encodedCmd"
                     $psi.UseShellExecute = $false
                     $psi.CreateNoWindow = $true
                     $proc = [System.Diagnostics.Process]::Start($psi)
@@ -1710,14 +2067,40 @@ for ($i = 0; $i -lt $StepLabels.Count; $i++) {
                         Start-Sleep -Milliseconds 100
                     }
                     $script:RunningHelperProc = $null
+                    $newAnchor = ""
                     if (Test-Path -LiteralPath $outJsonFile) {
-                        $r = Get-Content -LiteralPath $outJsonFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                        $rawJson = ([System.IO.File]::ReadAllText($outJsonFile, [System.Text.Encoding]::UTF8)).TrimStart([char]0xFEFF)
                         Remove-Item -LiteralPath $outJsonFile -Force -ErrorAction SilentlyContinue
-                        Append-WfLog "Step5 完了: 現像後移動=$($r.MovedDeveloped) / RAW移動=$($r.MovedRaw) / 取込元移動=$($r.MovedImport)"
+                        $payloadObj = $rawJson | ConvertFrom-Json
+                        if ($null -ne $payloadObj.PSObject.Properties["Ok"] -and -not [bool]$payloadObj.Ok) {
+                            $errText = if ($null -ne $payloadObj.PSObject.Properties["Error"]) { [string]$payloadObj.Error } else { "Step5 別プロセスでエラーが発生しました。" }
+                            throw $errText
+                        }
+                        $r = if ($null -ne $payloadObj.PSObject.Properties["Result"]) { $payloadObj.Result } else { $payloadObj }
+                        $srcS = if ($null -ne $r.PSObject.Properties["SourceStage"]) { [string]$r.SourceStage } else { $curStage }
+                        $dstS = if ($null -ne $r.PSObject.Properties["TargetStage"]) { [string]$r.TargetStage } else { "Archive" }
+                        Append-WfLog "Step5 完了 ($srcS → $dstS): 現像後移動=$($r.MovedDeveloped) / RAW移動=$($r.MovedRaw) / 取込元移動=$($r.MovedImport)"
+                        foreach ($candProp in @("DestDevelopedPath", "DestImportPath", "DestRawPath", "ArchiveDevelopedPath", "ArchiveImportPath", "ArchiveRawPath")) {
+                            if ($null -ne $r.PSObject.Properties[$candProp]) {
+                                $cp = [string]$r.$candProp
+                                if (-not [string]::IsNullOrWhiteSpace($cp) -and (Test-Path -LiteralPath $cp -PathType Container)) {
+                                    $newAnchor = $cp
+                                    break
+                                }
+                            }
+                        }
                     } else {
                         Append-WfLog "Step5 プロセスが中断または終了しました。"
                     }
-                    Set-ActiveLinkedFolders -BaseFolderPath (Get-ActiveAnchorFolder)
+                    $script:ActiveImportDateFolder = ""
+                    $script:ActiveDevDateFolder    = ""
+                    $script:ActiveRawDateFolder    = ""
+                    $script:ActiveDateKey          = ""
+                    if (-not [string]::IsNullOrWhiteSpace($newAnchor)) {
+                        Set-ActiveLinkedFolders -BaseFolderPath $newAnchor
+                    } else {
+                        Set-ActiveLinkedFolders -BaseFolderPath (Get-ActiveAnchorFolder)
+                    }
                     return
                 }
             }
@@ -1734,6 +2117,98 @@ for ($i = 0; $i -lt $StepLabels.Count; $i++) {
     })
     $Form.Controls.Add($btn)
 }
+
+$script:RegisteredWfNavKey = ""
+
+$BtnOpenMaster.Add_Click({
+    try {
+        $dateName = if (-not [string]::IsNullOrWhiteSpace($script:ActiveDateName)) {
+            $script:ActiveDateName
+        } elseif (-not [string]::IsNullOrWhiteSpace($script:ActiveDateFolder)) {
+            [System.IO.Path]::GetFileName($script:ActiveDateFolder.TrimEnd('\'))
+        } else {
+            ""
+        }
+        $dateKey = if (-not [string]::IsNullOrWhiteSpace($script:ActiveDateKey)) {
+            $script:ActiveDateKey
+        } elseif (Get-Command Get-PhotoToolsNormalizedDateKey -ErrorAction SilentlyContinue) {
+            Get-PhotoToolsNormalizedDateKey -InputText $dateName
+        } else {
+            $dateName
+        }
+        $stageHint = Get-CurrentWorkflowStage
+
+        if (Get-Command Try-ActivatePhotoToolsWindow -ErrorAction SilentlyContinue) {
+            $cmd = @{
+                action    = "focus-date"
+                dateKey   = $dateKey
+                dateName  = $dateName
+                stageHint = $stageHint
+            }
+            if (Try-ActivatePhotoToolsWindow -RootDir $RootDir -Key "master" -Command $cmd) {
+                Append-WfLog "開いている PhotoTools Master を前面に表示し、撮影日 $dateName を選択しました。"
+                return
+            }
+        }
+
+        $masterScript = Join-Path $RootDir "PhotoToolsMaster.ps1"
+        if (-not (Test-Path -LiteralPath $masterScript)) {
+            Show-MsgBox -Text "PhotoToolsMaster.ps1 が見つかりません:`n$masterScript" -Title "エラー" -Buttons "OK" -Icon "Error" -Owner $Form | Out-Null
+            return
+        }
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = "powershell.exe"
+        $argStr = "-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File `"$masterScript`""
+        if (-not [string]::IsNullOrWhiteSpace($dateName)) {
+            $argStr += " -FocusDate `"$dateName`""
+        }
+        if (-not [string]::IsNullOrWhiteSpace($stageHint)) {
+            $argStr += " -StageHint `"$stageHint`""
+        }
+        $psi.Arguments = $argStr
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
+        [void][System.Diagnostics.Process]::Start($psi)
+        Append-WfLog "PhotoTools Master を起動しました（初期選択: $dateName / $stageHint）。"
+    } catch {
+        Write-LogError -ModuleName "DailyWorkflow" -Message $_.Exception.Message -ErrorRecord $_ | Out-Null
+        Show-MsgBox -Text "マスター管理画面の起動中にエラーが発生しました:`n$($_.Exception.Message)" -Title "エラー" -Buttons "OK" -Icon "Error" -Owner $Form | Out-Null
+    }
+})
+
+$NavCmdTimer = New-Object System.Windows.Forms.Timer
+$NavCmdTimer.Interval = 400
+$NavCmdTimer.Add_Tick({
+    if ($Form.IsDisposed -or $Form.Disposing -or $script:IsStepBusy) { return }
+    if (Get-Command Read-PhotoToolsWindowCommand -ErrorAction SilentlyContinue) {
+        $cmd = Read-PhotoToolsWindowCommand -RootDir $RootDir
+        if ($null -ne $cmd -and $null -ne $cmd.PSObject.Properties["action"]) {
+            $act = [string]$cmd.action
+            if ($act -ieq "refresh") {
+                try {
+                    Refresh-LinkedFoldersUIState
+                    Update-FolderTree
+                } catch {}
+            }
+        }
+    }
+})
+
+$Form.Add_Shown({
+    $dk = if (-not [string]::IsNullOrWhiteSpace($script:ActiveDateKey)) {
+        $script:ActiveDateKey
+    } elseif (Get-Command Get-PhotoToolsNormalizedDateKey -ErrorAction SilentlyContinue) {
+        Get-PhotoToolsNormalizedDateKey -InputText $script:ActiveDateName
+    } else {
+        $script:ActiveDateName
+    }
+    if (-not [string]::IsNullOrWhiteSpace($dk) -and (Get-Command Register-PhotoToolsWindow -ErrorAction SilentlyContinue)) {
+        $script:RegisteredWfNavKey = "workflow:" + $dk
+        Register-PhotoToolsWindow -RootDir $RootDir -Key $script:RegisteredWfNavKey -Form $Form -TargetPath (Get-ActiveAnchorFolder)
+    }
+    $NavCmdTimer.Start()
+})
 
 $Form.Add_FormClosing({
     param($sender, $e)
@@ -1754,6 +2229,13 @@ $Form.Add_FormClosing({
                 $script:RunningHelperProc.Kill()
             }
         } catch {}
+    }
+    try {
+        $NavCmdTimer.Stop()
+        $NavCmdTimer.Dispose()
+    } catch {}
+    if (-not [string]::IsNullOrWhiteSpace($script:RegisteredWfNavKey) -and (Get-Command Unregister-PhotoToolsWindow -ErrorAction SilentlyContinue)) {
+        Unregister-PhotoToolsWindow -RootDir $RootDir -Key $script:RegisteredWfNavKey
     }
     $EditorWatchTimer.Stop()
     $EditorWatchTimer.Dispose()

@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 # ==============================================================================
-# SceneHelper.ps1 - Scene / Costume History and Same Model Search (100% ASCII source, Unicode [char])
+# SceneHelper.ps1 - Scene / Costume History and Same Model Search (UTF-8 BOM / CRLF)
 # ==============================================================================
 
 function Get-Tag {
@@ -51,6 +51,25 @@ function Get-SceneHistoryPath {
     return (Join-Path $root "data\scene_history.json")
 }
 
+function Ensure-SceneHistoryFile {
+    param(
+        [hashtable]$Config = @{},
+        [string]$HistoryPath = ""
+    )
+    $path = if (-not [string]::IsNullOrWhiteSpace($HistoryPath)) { $HistoryPath } else { Get-SceneHistoryPath -Config $Config }
+    if ([string]::IsNullOrWhiteSpace($path)) { return }
+    try {
+        $dir = [System.IO.Path]::GetDirectoryName($path)
+        if (-not [string]::IsNullOrWhiteSpace($dir) -and -not (Test-Path -LiteralPath $dir)) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        }
+        if (-not (Test-Path -LiteralPath $path)) {
+            $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+            [System.IO.File]::WriteAllText($path, "[]`r`n", $utf8Bom)
+        }
+    } catch {}
+}
+
 function Read-SceneHistory {
     param(
         [hashtable]$Config = @{},
@@ -58,10 +77,11 @@ function Read-SceneHistory {
     )
     $path = if (-not [string]::IsNullOrWhiteSpace($HistoryPath)) { $HistoryPath } else { Get-SceneHistoryPath -Config $Config }
     if (-not (Test-Path -LiteralPath $path)) {
+        Ensure-SceneHistoryFile -Config $Config -HistoryPath $path
         return @()
     }
     try {
-        $raw = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+        $raw = ([System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)).TrimStart([char]0xFEFF)
         if ([string]::IsNullOrWhiteSpace($raw)) { return @() }
         $parsed = $raw | ConvertFrom-Json
         if ($null -eq $parsed) { return @() }
@@ -86,10 +106,7 @@ function Save-SceneHistoryEntry {
         return
     }
     $path = if (-not [string]::IsNullOrWhiteSpace($HistoryPath)) { $HistoryPath } else { Get-SceneHistoryPath -Config $Config }
-    $dir = Split-Path -Parent $path
-    if (-not [string]::IsNullOrWhiteSpace($dir) -and -not (Test-Path -LiteralPath $dir)) {
-        New-Item -ItemType Directory -Path $dir -Force | Out-Null
-    }
+    Ensure-SceneHistoryFile -Config $Config -HistoryPath $path
 
     $list = New-Object System.Collections.ArrayList
     foreach ($item in @(Read-SceneHistory -Config $Config -HistoryPath $path)) {
@@ -303,19 +320,28 @@ function Get-ScenePatternCandidateDirs {
 }
 
 function Read-SceneFileRaw {
-    param([string]$DirPath)
+    param(
+        [Alias("FolderPath", "SceneFilePath")]
+        [string]$DirPath
+    )
     if ([string]::IsNullOrWhiteSpace($DirPath) -or -not (Test-Path -LiteralPath $DirPath)) { return $null }
-    $sceneFile = Join-Path $DirPath "scene.txt"
-    $eventFile = Join-Path $DirPath "event.txt"
-    if ((Test-Path -LiteralPath $eventFile) -and (-not (Test-Path -LiteralPath $sceneFile))) {
-        try {
-            Rename-Item -LiteralPath $eventFile -NewName "scene.txt" -Force -ErrorAction Stop
-        } catch {
-            Copy-Item -LiteralPath $eventFile -Destination $sceneFile -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $DirPath -PathType Leaf) {
+        $sceneFile = $DirPath
+        $DirPath = Split-Path -Parent $DirPath
+    } else {
+        $sceneFile = Join-Path $DirPath "scene.txt"
+        $eventFile = Join-Path $DirPath "event.txt"
+        if ((Test-Path -LiteralPath $eventFile) -and (-not (Test-Path -LiteralPath $sceneFile))) {
+            try {
+                Rename-Item -LiteralPath $eventFile -NewName "scene.txt" -Force -ErrorAction Stop
+            } catch {
+                Copy-Item -LiteralPath $eventFile -Destination $sceneFile -Force -ErrorAction SilentlyContinue
+            }
         }
     }
     if (-not (Test-Path -LiteralPath $sceneFile)) { return $null }
     $raw = try { [System.IO.File]::ReadAllText($sceneFile, [System.Text.Encoding]::UTF8) } catch { "" }
+    if ($null -ne $raw) { $raw = $raw.TrimStart([char]0xFEFF) }
     if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
 
     $res = @{
@@ -324,33 +350,113 @@ function Read-SceneFileRaw {
         CostumeOrChar = ""
         SourceFile    = $sceneFile
     }
-    $lines = $raw -split "`r?`n"
+    $lines = @($raw -split "`r?`n")
     $hasTag = $false
+    $hadLegacyTypoTag = $false
 
-    $tCat  = Get-Tag @(0x3010, 0x64EE, 0x5F71, 0x533A, 0x5206, 0x3011)
-    $tEv1  = Get-Tag @(0x3010, 0x50AC, 0x4E8B, 0x540D, 0x3011)
-    $tEv2  = Get-Tag @(0x3010, 0x30A4, 0x30D9, 0x30F3, 0x30C8, 0x540D, 0x3011)
-    $tEv3  = Get-Tag @(0x3010, 0x30B9, 0x30BF, 0x30B8, 0x30AA, 0x540D, 0x3011)
-    $tEv4  = Get-Tag @(0x3010, 0x5834, 0x6245, 0x3011)
-    $tCos1 = Get-Tag @(0x3010, 0x8863, 0x88C5, 0x30FB, 0x30AD, 0x30E3, 0x30E9, 0x30BF, 0x30FC, 0x3011)
-    $tCos2 = Get-Tag @(0x3010, 0x8863, 0x88C5, 0x3011)
-    $bClose = [string][char]0x3011
+    # 正規タグ + 旧リビジョン文字コード誤記タグ(0x64EE/0x6245/キャラター)の両方を互換読込
+    $legacyCatTypo = Get-Tag @(0x3010, 0x64EE, 0x5F71, 0x533A, 0x5206, 0x3011)
+    $legacyScnTypo = Get-Tag @(0x3010, 0x50AC, 0x4E8B, 0x30FB, 0x5834, 0x6245, 0x540D, 0x3011)
+    $legacyPlcTypo = Get-Tag @(0x3010, 0x5834, 0x6245, 0x3011)
+    $legacyCosTypo = Get-Tag @(0x3010, 0x8863, 0x88C5, 0x30FB, 0x30AD, 0x30E3, 0x30E9, 0x30BF, 0x30FC, 0x3011)
+
+    $catTags = @("【撮影区分】", "【区分】", $legacyCatTypo)
+    $evTags  = @(
+        "【催事・場所名】",
+        "【イベント名】",
+        "【イベント・場所】",
+        "【催事名】",
+        "【スタジオ名】",
+        "【併せ名】",
+        "【場所名】",
+        "【場所】",
+        $legacyScnTypo,
+        $legacyPlcTypo
+    )
+    $cosTags = @(
+        "【衣装・キャラクター】",
+        "【衣装・キャラ】",
+        "【衣装】",
+        "【キャラクター名】",
+        "【キャラ名】",
+        $legacyCosTypo
+    )
+    $bOpen  = "【"
+    $bClose = "】"
 
     foreach ($ln in $lines) {
-        $trimLn = $ln.Trim()
-        if ($trimLn.StartsWith($tCat)) { $res.Category = $trimLn.Substring($tCat.Length).Trim(); $hasTag = $true }
-        elseif ($trimLn.StartsWith($tEv1) -or $trimLn.StartsWith($tEv2) -or $trimLn.StartsWith($tEv3) -or $trimLn.StartsWith($tEv4)) {
-            $colonIdx = $trimLn.IndexOf($bClose)
-            if ($colonIdx -ge 0) { $res.SceneName = $trimLn.Substring($colonIdx + 1).Trim(); $hasTag = $true }
+        if ($null -eq $ln) { continue }
+        $trimLn = $ln.Trim().TrimStart([char]0xFEFF)
+        if ([string]::IsNullOrWhiteSpace($trimLn)) { continue }
+
+        if ($trimLn.StartsWith($legacyCatTypo) -or $trimLn.StartsWith($legacyScnTypo) -or $trimLn.StartsWith($legacyPlcTypo) -or $trimLn.StartsWith($legacyCosTypo)) {
+            $hadLegacyTypoTag = $true
         }
-        elseif ($trimLn.StartsWith($tCos1) -or $trimLn.StartsWith($tCos2)) {
-            $colonIdx = $trimLn.IndexOf($bClose)
-            if ($colonIdx -ge 0) { $res.CostumeOrChar = $trimLn.Substring($colonIdx + 1).Trim(); $hasTag = $true }
+
+        $matchedCat = $false
+        foreach ($ct in $catTags) {
+            if ($trimLn.StartsWith($ct)) {
+                $res.Category = $trimLn.Substring($ct.Length).Trim()
+                $hasTag = $true
+                $matchedCat = $true
+                break
+            }
+        }
+        if ($matchedCat) { continue }
+
+        $matchedEv = $false
+        foreach ($et in $evTags) {
+            if ($trimLn.StartsWith($et)) {
+                $colonIdx = $trimLn.IndexOf($bClose)
+                if ($colonIdx -ge 0) {
+                    $val = $trimLn.Substring($colonIdx + 1).Trim()
+                    # 旧バグで【撮影区分】行が誤って催事・場所名へ保存されていた場合は除外
+                    if ($val.StartsWith("【撮影区分】") -or $val.StartsWith($legacyCatTypo)) {
+                        $val = ""
+                    }
+                    $res.SceneName = $val
+                    $hasTag = $true
+                }
+                $matchedEv = $true
+                break
+            }
+        }
+        if ($matchedEv) { continue }
+
+        foreach ($cst in $cosTags) {
+            if ($trimLn.StartsWith($cst)) {
+                $colonIdx = $trimLn.IndexOf($bClose)
+                if ($colonIdx -ge 0) {
+                    $res.CostumeOrChar = $trimLn.Substring($colonIdx + 1).Trim()
+                    $hasTag = $true
+                }
+                break
+            }
         }
     }
+
+    # タグなし1行形式（イベント名のみベタ書き）のフォールバック（【...】タグ行は絶対にイベント名として誤採用しない）
     if (-not $hasTag -and $lines.Count -gt 0) {
-        $res.SceneName = ($lines[0]).Trim()
+        foreach ($ln in $lines) {
+            if ($null -eq $ln) { continue }
+            $cand = $ln.Trim().TrimStart([char]0xFEFF)
+            if (-not [string]::IsNullOrWhiteSpace($cand) -and -not $cand.StartsWith($bOpen)) {
+                $res.SceneName = $cand
+                break
+            }
+        }
     }
+
+    # 旧文字コード誤記タグが含まれていた場合は元の更新日時を維持したまま正規タグへ自動修復
+    if ($hadLegacyTypoTag -and (-not [string]::IsNullOrWhiteSpace($res.SceneName) -or -not [string]::IsNullOrWhiteSpace($res.Category))) {
+        try {
+            $origWriteTime = (Get-Item -LiteralPath $sceneFile -ErrorAction Stop).LastWriteTime
+            $fixCat = if ([string]::IsNullOrWhiteSpace($res.Category)) { "イベント" } else { $res.Category }
+            Save-SceneFile -TargetDir $DirPath -Category $fixCat -SceneName $res.SceneName -CostumeOrChar $res.CostumeOrChar
+            (Get-Item -LiteralPath $sceneFile -ErrorAction SilentlyContinue).LastWriteTime = $origWriteTime
+        } catch {}
+    }
+
     return $res
 }
 
@@ -378,7 +484,7 @@ function Find-SceneInfo {
 
     foreach ($candDir in @($patternBCands) + @($patternACands)) {
         $parsed = Read-SceneFileRaw -DirPath $candDir
-        if ($null -ne $parsed -and (-not [string]::IsNullOrWhiteSpace($parsed.SceneName) -or -not [string]::IsNullOrWhiteSpace($parsed.CostumeOrChar))) {
+        if ($null -ne $parsed -and (-not [string]::IsNullOrWhiteSpace($parsed.SceneName) -or -not [string]::IsNullOrWhiteSpace($parsed.CostumeOrChar) -or -not [string]::IsNullOrWhiteSpace($parsed.Category))) {
             return $parsed
         }
     }
@@ -404,8 +510,9 @@ function Resolve-SceneInfoFromHierarchy {
 
 function Save-SceneFile {
     param(
+        [Alias("FolderPath", "DirPath")]
         [string]$TargetDir,
-        [string]$Category = "Event",
+        [string]$Category = "イベント",
         [string]$SceneName = "",
         [string]$CostumeOrChar = ""
     )
@@ -414,14 +521,11 @@ function Save-SceneFile {
 
     $utf8Bom = New-Object System.Text.UTF8Encoding($true)
     $sceneFile = Join-Path $TargetDir "scene.txt"
-    $tCat = Get-Tag @(0x3010, 0x64EE, 0x5F71, 0x533A, 0x5206, 0x3011)
-    $tScn = Get-Tag @(0x3010, 0x50AC, 0x4E8B, 0x30FB, 0x5834, 0x6245, 0x540D, 0x3011)
-    $tCos = Get-Tag @(0x3010, 0x8863, 0x88C5, 0x30FB, 0x30AD, 0x30E3, 0x30E9, 0x30BF, 0x30FC, 0x3011)
     $sb = New-Object System.Text.StringBuilder
-    [void]$sb.AppendLine("$tCat$Category")
-    [void]$sb.AppendLine("$tScn$SceneName")
+    [void]$sb.AppendLine("【撮影区分】$Category")
+    [void]$sb.AppendLine("【催事・場所名】$SceneName")
     if (-not [string]::IsNullOrWhiteSpace($CostumeOrChar)) {
-        [void]$sb.AppendLine("$tCos$CostumeOrChar")
+        [void]$sb.AppendLine("【衣装・キャラクター】$CostumeOrChar")
     }
     [System.IO.File]::WriteAllText($sceneFile, $sb.ToString(), $utf8Bom)
 }
@@ -489,15 +593,10 @@ function Find-SameModelFoldersOnDate {
         return @()
     }
 
-    $tName1 = Get-Tag @(0x3010, 0x540D, 0x524D, 0x3011)
-    $tName2 = Get-Tag @(0x3010, 0x30E2, 0x30C7, 0x30EB, 0x540D, 0x3011)
-    $tCos1  = Get-Tag @(0x3010, 0x8863, 0x88C5, 0x30FB, 0x30AD, 0x30E3, 0x30E9, 0x3011)
-    $tCos2  = Get-Tag @(0x3010, 0x8863, 0x88C5, 0x3011)
-    $tCos3  = Get-Tag @(0x3010, 0x30ad, 0x30e3, 0x30e9, 0x30bf, 0x30fc, 0x540d, 0x3011)
-    $tEv1   = Get-Tag @(0x3010, 0x30A4, 0x30D9, 0x30F3, 0x30C8, 0x540D, 0x3011)
-    $tEv2   = Get-Tag @(0x3010, 0x50AC, 0x4E8B, 0x540D, 0x3011)
-    $tEv3   = Get-Tag @(0x3010, 0x5834, 0x6245, 0x3011)
-    $bClose = [string][char]0x3011
+    $nameTags = @("【名前】", "【モデル名】")
+    $cosTags2 = @("【衣装・キャラ】", "【衣装・キャラクター】", "【衣装】", "【キャラクター名】", "【キャラ名】", (Get-Tag @(0x3010, 0x30AD, 0x30E3, 0x30E9, 0x30BF, 0x30FC, 0x540D, 0x3011)))
+    $evTags2  = @("【イベント名】", "【催事・場所名】", "【イベント・場所】", "【催事名】", "【スタジオ名】", "【併せ名】", "【場所】", (Get-Tag @(0x3010, 0x5834, 0x6245, 0x3011)), (Get-Tag @(0x3010, 0x50AC, 0x4E8B, 0x30FB, 0x5834, 0x6245, 0x540D, 0x3011)))
+    $bClose   = "】"
 
     $normCurrent = ($CurrentFolder -replace '\\+$', '')
     $seenFolders = @{}
@@ -511,6 +610,7 @@ function Find-SameModelFoldersOnDate {
             if ($seenFolders.ContainsKey($dir)) { continue }
 
             $raw = try { [System.IO.File]::ReadAllText($fi.FullName, [System.Text.Encoding]::UTF8) } catch { "" }
+            if ($null -ne $raw) { $raw = $raw.TrimStart([char]0xFEFF) }
             if ([string]::IsNullOrWhiteSpace($raw)) { continue }
 
             $personBlocks = @()
@@ -518,29 +618,47 @@ function Find-SameModelFoldersOnDate {
             $curCostume = ""
             $scene = ""
             foreach ($ln in ($raw -split "`r?`n")) {
-                $trimLn = $ln.Trim()
+                $trimLn = $ln.Trim().TrimStart([char]0xFEFF)
                 if ($trimLn -match '^-{5,}$') {
                     if (-not [string]::IsNullOrWhiteSpace($curName)) {
                         $personBlocks += @{ Name = $curName; Costume = $curCostume }
                     }
                     $curName = ""
                     $curCostume = ""
+                    continue
                 }
-                elseif ($trimLn.StartsWith($tName1) -or $trimLn.StartsWith($tName2)) {
-                    if (-not [string]::IsNullOrWhiteSpace($curName)) {
-                        $personBlocks += @{ Name = $curName; Costume = $curCostume }
-                        $curCostume = ""
+                $hitNm = $false
+                foreach ($nt in $nameTags) {
+                    if ($trimLn.StartsWith($nt)) {
+                        if (-not [string]::IsNullOrWhiteSpace($curName)) {
+                            $personBlocks += @{ Name = $curName; Costume = $curCostume }
+                            $curCostume = ""
+                        }
+                        $colonIdx = $trimLn.IndexOf($bClose)
+                        if ($colonIdx -ge 0) { $curName = $trimLn.Substring($colonIdx + 1).Trim() }
+                        $hitNm = $true
+                        break
                     }
-                    $colonIdx = $trimLn.IndexOf($bClose)
-                    if ($colonIdx -ge 0) { $curName = $trimLn.Substring($colonIdx + 1).Trim() }
                 }
-                elseif ($trimLn.StartsWith($tCos1) -or $trimLn.StartsWith($tCos2) -or $trimLn.StartsWith($tCos3)) {
-                    $colonIdx = $trimLn.IndexOf($bClose)
-                    if ($colonIdx -ge 0) { $curCostume = $trimLn.Substring($colonIdx + 1).Trim() }
+                if ($hitNm) { continue }
+
+                $hitCs = $false
+                foreach ($ct in $cosTags2) {
+                    if ($trimLn.StartsWith($ct)) {
+                        $colonIdx = $trimLn.IndexOf($bClose)
+                        if ($colonIdx -ge 0) { $curCostume = $trimLn.Substring($colonIdx + 1).Trim() }
+                        $hitCs = $true
+                        break
+                    }
                 }
-                elseif ($trimLn.StartsWith($tEv1) -or $trimLn.StartsWith($tEv2) -or $trimLn.StartsWith($tEv3)) {
-                    $colonIdx = $trimLn.IndexOf($bClose)
-                    if ($colonIdx -ge 0) { $scene = $trimLn.Substring($colonIdx + 1).Trim() }
+                if ($hitCs) { continue }
+
+                foreach ($et in $evTags2) {
+                    if ($trimLn.StartsWith($et)) {
+                        $colonIdx = $trimLn.IndexOf($bClose)
+                        if ($colonIdx -ge 0) { $scene = $trimLn.Substring($colonIdx + 1).Trim() }
+                        break
+                    }
                 }
             }
             if (-not [string]::IsNullOrWhiteSpace($curName)) {

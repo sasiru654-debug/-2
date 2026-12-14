@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <RootNamespace>PhotoTools.Core</RootNamespace>
+    <AssemblyName>PhotoTools.Core</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+    <OptionExplicit>On</OptionExplicit>
+    <OptionCompare>Binary</OptionCompare>
+    <OptionStrict>On</OptionStrict>
+    <OptionInfer>On</OptionInfer>
+    <Deterministic>true</Deterministic>
+    <Version>1.2.12</Version>
+    <AssemblyVersion>1.2.12.0</AssemblyVersion>
+    <FileVersion>1.2.12.0</FileVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\phototools.ico">
+      <LogicalName>PhotoTools.Core.phototools.ico</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\gigafile.ico">
+      <LogicalName>PhotoTools.Core.gigafile.ico</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Update="Forms\GigaFileUploadForm.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\GigaFileUploadForm.Designer.vb">
+      <DependentUpon>GigaFileUploadForm.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\GigaFileFirstRunSetupDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\GigaFileFirstRunSetupDialog.Designer.vb">
+      <DependentUpon>GigaFileFirstRunSetupDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\UninstallConfirmDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\UninstallConfirmDialog.Designer.vb">
+      <DependentUpon>UninstallConfirmDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\ErrorReportDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\ErrorReportDialog.Designer.vb">
+      <DependentUpon>ErrorReportDialog.vb</DependentUpon>
+    </Compile>
+  </ItemGroup>
+
+</Project>

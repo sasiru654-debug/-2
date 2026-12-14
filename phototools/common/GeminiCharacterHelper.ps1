@@ -4,12 +4,36 @@
 #   - APIキーは Windows DPAPI (CurrentUser) で data\gemini_api_key.dat に暗号化保存
 #   - 画像はメモリ上のみで Exif完全除去・縮小・顔マスク適用（一時ファイル生成なし）
 #   - モデル名・Xアカウント・日付・ファイル名等の個人情報はAPIへ一切送信しない
+#   - モデル404時は利用可能モデル一覧(GET /v1beta/models)から自動検出・フォールバック保存
 # ==============================================================================
 
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Security
 
 $script:GeminiKeyEntropy = [System.Text.Encoding]::UTF8.GetBytes("PhotoTools.GeminiCharacterHelper.DPAPI.v1")
+$script:DefaultGeminiModelId = "gemini-4-hydrogen"
+
+function Normalize-GeminiModelName {
+    param(
+        [string]$ModelName = ""
+    )
+    if ($null -eq $ModelName -or [string]::IsNullOrWhiteSpace($ModelName)) {
+        return $script:DefaultGeminiModelId
+    }
+    $m = $ModelName.Trim()
+    # 表示名付き ("gemini-4-hydrogen (Gemini 4 Hydrogen)" 等) の場合は先頭トークンのみ抽出
+    $parts = @($m -split '\s+')
+    if ($parts.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace($parts[0])) {
+        $m = $parts[0].Trim()
+    }
+    if ($m -match '^(?i)models/(.+)$') {
+        $m = $Matches[1].Trim()
+    }
+    if ([string]::IsNullOrWhiteSpace($m)) {
+        return $script:DefaultGeminiModelId
+    }
+    return $m
+}
 
 function Get-GeminiDataDir {
     param(
@@ -48,7 +72,7 @@ function Get-GeminiKeyPath {
 function Get-DefaultGeminiCharacterSettings {
     return [ordered]@{
         Version             = 1
-        ModelName           = "gemini-2.5-flash"
+        ModelName           = $script:DefaultGeminiModelId
         PaidTierConfirmed   = $false
         MaxImageEdgePx      = 640
         JpegQuality         = 75
@@ -77,7 +101,7 @@ function Get-GeminiCharacterSettings {
         if ($null -eq $obj) { return $def }
         $res = Get-DefaultGeminiCharacterSettings
         if ($null -ne $obj.PSObject.Properties["ModelName"] -and -not [string]::IsNullOrWhiteSpace([string]$obj.ModelName)) {
-            $res["ModelName"] = ([string]$obj.ModelName).Trim()
+            $res["ModelName"] = Normalize-GeminiModelName -ModelName ([string]$obj.ModelName)
         }
         if ($null -ne $obj.PSObject.Properties["PaidTierConfirmed"]) {
             $res["PaidTierConfirmed"] = [bool]$obj.PaidTierConfirmed
@@ -123,9 +147,14 @@ function Save-GeminiCharacterSettings {
     if (-not [string]::IsNullOrWhiteSpace($dir) -and -not (Test-Path -LiteralPath $dir)) {
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
     }
+    $mdlVal = if ($Settings.Contains("ModelName") -and -not [string]::IsNullOrWhiteSpace([string]$Settings["ModelName"])) {
+        Normalize-GeminiModelName -ModelName ([string]$Settings["ModelName"])
+    } else {
+        $script:DefaultGeminiModelId
+    }
     $payload = [ordered]@{
         Version             = 1
-        ModelName           = if ($Settings.Contains("ModelName") -and -not [string]::IsNullOrWhiteSpace([string]$Settings["ModelName"])) { ([string]$Settings["ModelName"]).Trim() } else { "gemini-2.5-flash" }
+        ModelName           = $mdlVal
         PaidTierConfirmed   = if ($Settings.Contains("PaidTierConfirmed")) { [bool]$Settings["PaidTierConfirmed"] } else { $false }
         MaxImageEdgePx      = if ($Settings.Contains("MaxImageEdgePx")) { [int]$Settings["MaxImageEdgePx"] } else { 640 }
         JpegQuality         = if ($Settings.Contains("JpegQuality")) { [int]$Settings["JpegQuality"] } else { 75 }
@@ -488,59 +517,253 @@ function New-SanitizedImagePayload {
     }
 }
 
+function Resolve-WebExceptionFromError {
+    param(
+        $ErrorOrException
+    )
+    if ($null -eq $ErrorOrException) { return $null }
+    $ex = $null
+    if ($ErrorOrException -is [System.Management.Automation.ErrorRecord]) {
+        $ex = $ErrorOrException.Exception
+    } elseif ($ErrorOrException -is [System.Exception]) {
+        $ex = $ErrorOrException
+    }
+    for ($depth = 0; $depth -lt 10 -and $null -ne $ex; $depth++) {
+        if ($ex -is [System.Net.WebException]) {
+            return $ex
+        }
+        $ex = $ex.InnerException
+    }
+    return $null
+}
+
+function Get-GeminiWebErrorInfo {
+    param(
+        $ErrorOrException,
+        [string]$ModelName = ""
+    )
+    $webEx = Resolve-WebExceptionFromError -ErrorOrException $ErrorOrException
+    $statusCode = 0
+    $bodyText = ""
+    $apiMsg = ""
+
+    if ($null -ne $webEx -and $null -ne $webEx.Response) {
+        try {
+            $httpResp = $webEx.Response -as [System.Net.HttpWebResponse]
+            if ($null -ne $httpResp) {
+                $statusCode = [int]$httpResp.StatusCode
+            }
+            $stream = $webEx.Response.GetResponseStream()
+            if ($null -ne $stream) {
+                $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+                try {
+                    $bodyText = $reader.ReadToEnd()
+                } finally {
+                    $reader.Dispose()
+                }
+            }
+        } catch {}
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($bodyText)) {
+        $bodyText = $bodyText -replace 'AIza[0-9A-Za-z\-_]+', '[REDACTED_KEY]'
+        try {
+            $errJson = $bodyText | ConvertFrom-Json
+            if ($null -ne $errJson -and $null -ne $errJson.PSObject.Properties["error"] -and $null -ne $errJson.error) {
+                if ($null -ne $errJson.error.PSObject.Properties["message"] -and -not [string]::IsNullOrWhiteSpace([string]$errJson.error.message)) {
+                    $apiMsg = ([string]$errJson.error.message).Trim() -replace 'AIza[0-9A-Za-z\-_]+', '[REDACTED_KEY]'
+                }
+            }
+        } catch {}
+    }
+
+    $detailSuffix = if (-not [string]::IsNullOrWhiteSpace($apiMsg)) { "`n詳細: $apiMsg" } elseif (-not [string]::IsNullOrWhiteSpace($bodyText)) { "`n詳細: $($bodyText.Trim())" } else { "" }
+
+    $friendly = ""
+    if ($statusCode -eq 400) {
+        $friendly = "APIリクエストエラー (400): APIキーの形式または送信設定を確認してください。$detailSuffix"
+    } elseif ($statusCode -eq 401 -or $statusCode -eq 403) {
+        $friendly = "認証エラー ($statusCode): APIキーが無効か権限がありません。AI設定タブでAPIキーを確認してください。$detailSuffix"
+    } elseif ($statusCode -eq 404) {
+        $friendly = "モデル未検出 (404): 指定モデル '$ModelName' は廃止または現在のAPIキーで利用できません。「AI設定を開く...」→「モデル一覧を取得」または「接続テスト」で利用可能な最新モデルへ切り替えてください。$detailSuffix"
+    } elseif ($statusCode -eq 429) {
+        $friendly = "レート制限/上限エラー (429): リクエスト上限に達したか、選択モデルが請求先未設定キーで制限されています。Google Cloud の請求先設定・クォータを確認のうえ少し待って再試行してください。$detailSuffix"
+    } elseif ($statusCode -gt 0) {
+        $friendly = "Gemini API エラー (HTTP $statusCode):$detailSuffix"
+    } else {
+        $rawExMsg = ""
+        if ($null -ne $webEx) {
+            $rawExMsg = $webEx.Message
+        } elseif ($ErrorOrException -is [System.Management.Automation.ErrorRecord] -and $null -ne $ErrorOrException.Exception) {
+            if ($null -ne $ErrorOrException.Exception.InnerException) {
+                $rawExMsg = $ErrorOrException.Exception.InnerException.Message
+            } else {
+                $rawExMsg = $ErrorOrException.Exception.Message
+            }
+        } elseif ($ErrorOrException -is [System.Exception]) {
+            if ($null -ne $ErrorOrException.InnerException) {
+                $rawExMsg = $ErrorOrException.InnerException.Message
+            } else {
+                $rawExMsg = $ErrorOrException.Message
+            }
+        } else {
+            $rawExMsg = [string]$ErrorOrException
+        }
+        $rawExMsg = $rawExMsg -replace 'AIza[0-9A-Za-z\-_]+', '[REDACTED_KEY]'
+        $friendly = "通信エラー: $rawExMsg"
+    }
+
+    return @{
+        StatusCode      = $statusCode
+        ApiMessage      = $apiMsg
+        RawBody         = $bodyText
+        FriendlyMessage = $friendly
+        IsWebException  = ($null -ne $webEx)
+    }
+}
+
 function Convert-HttpWebErrorMessage {
     param(
         $ExceptionObj,
         [string]$ModelName = ""
     )
-    $statusCode = 0
-    $bodyText = ""
-    try {
-        $resp = $ExceptionObj.Response
-        if ($null -ne $resp) {
-            $statusCode = [int]$resp.StatusCode
-            $stream = $resp.GetResponseStream()
-            if ($null -ne $stream) {
-                $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
-                $bodyText = $reader.ReadToEnd()
-                $reader.Dispose()
+    $info = Get-GeminiWebErrorInfo -ErrorOrException $ExceptionObj -ModelName $ModelName
+    return [string]$info.FriendlyMessage
+}
+
+function Get-GeminiModelPriorityScore {
+    param(
+        [string]$ModelId = ""
+    )
+    $m = $ModelId.ToLowerInvariant()
+    if ($m -eq "gemini-4-hydrogen") { return 10 }
+    if ($m -match '^gemini-4-hydrogen-') { return 15 }
+    if ($m -eq "gemini-3.1-flash-lite") { return 20 }
+    if ($m -match '^gemini-3\.1-flash-lite-') { return 25 }
+    if ($m -match '^gemini-3(\.\d+)?-flash(-lite)?$') { return 30 }
+    if ($m -match '^gemini-3(\.\d+)?-flash') { return 35 }
+    if ($m -eq "gemini-4-neon") { return 40 }
+    if ($m -eq "gemini-4-argon") { return 45 }
+    if ($m -eq "gemini-4-carbon") { return 50 }
+    if ($m -match '^gemini-3(\.\d+)?-pro') { return 55 }
+    if ($m -eq "gemini-2.5-flash") { return 60 }
+    if ($m -eq "gemini-2.5-flash-lite") { return 65 }
+    if ($m -match '^gemini-2\.5-flash') { return 70 }
+    if ($m -eq "gemini-2.5-pro") { return 75 }
+    if ($m -match 'flash') { return 80 }
+    return 90
+}
+
+function Select-PreferredGeminiModelFromList {
+    param(
+        [object[]]$ModelEntries = @()
+    )
+    $excludePattern = '(?i)(embedding|aqa|imagen|veo|lyria|tts|transcribe|translate|live|gemma|learnlm|robotics|computer-use|thinking|-image|nano-banana|decision|omni|^gemini-1\.|^gemini-2\.0|^gemini-pro$|^gemini-pro-vision)'
+    $seen = @{}
+    $candidates = New-Object System.Collections.ArrayList
+
+    foreach ($entry in @($ModelEntries)) {
+        if ($null -eq $entry) { continue }
+        $rawName = ""
+        $dispName = ""
+        $hasMethodsProp = $false
+        $methods = @()
+
+        if ($entry -is [string]) {
+            $rawName = $entry
+        } else {
+            if ($null -ne $entry.PSObject.Properties["name"]) {
+                $rawName = [string]$entry.name
+            } elseif ($null -ne $entry.PSObject.Properties["ModelName"]) {
+                $rawName = [string]$entry.ModelName
+            }
+            if ($null -ne $entry.PSObject.Properties["displayName"]) {
+                $dispName = [string]$entry.displayName
+            } elseif ($null -ne $entry.PSObject.Properties["DisplayName"]) {
+                $dispName = [string]$entry.DisplayName
+            }
+            if ($null -ne $entry.PSObject.Properties["supportedGenerationMethods"] -and $null -ne $entry.supportedGenerationMethods) {
+                $hasMethodsProp = $true
+                $methods = @($entry.supportedGenerationMethods | ForEach-Object { [string]$_ })
             }
         }
-    } catch {}
 
-    if ($statusCode -eq 400) {
-        return "APIリクエストエラー (400): APIキー形式またはリクエスト内容を確認してください。`n$bodyText"
+        if ([string]::IsNullOrWhiteSpace($rawName)) { continue }
+        $id = Normalize-GeminiModelName -ModelName $rawName
+        if ($id -notmatch '^(?i)gemini-') { continue }
+        if ($id -match $excludePattern) { continue }
+        if ($hasMethodsProp -and ($methods -notcontains "generateContent")) { continue }
+
+        $key = $id.ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+
+        if ([string]::IsNullOrWhiteSpace($dispName)) { $dispName = $id }
+        $score = Get-GeminiModelPriorityScore -ModelId $id
+        [void]$candidates.Add([PSCustomObject]@{
+            ModelName   = $id
+            DisplayName = $dispName
+            Score       = [int]$score
+        })
     }
-    if ($statusCode -eq 401 -or $statusCode -eq 403) {
-        return "認証エラー ($statusCode): APIキーが無効か権限がありません。AI設定タブでAPIキーを確認してください。"
+
+    $sorted = @($candidates.ToArray() | Sort-Object -Property @{ Expression = { $_.Score }; Ascending = $true }, @{ Expression = { $_.ModelName }; Ascending = $false })
+    return $sorted
+}
+
+function Get-AvailableGeminiModels {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ApiKey
+    )
+    if ([string]::IsNullOrWhiteSpace($ApiKey)) {
+        throw "APIキーが入力されていません。"
     }
-    if ($statusCode -eq 404) {
-        return "モデル未検出 (404): 指定モデル '$ModelName' が見つかりません。AI設定タブでモデル名（例: gemini-2.5-flash）を確認してください。"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+    $url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"
+    $req = [System.Net.HttpWebRequest]::Create($url)
+    $req.Method = "GET"
+    $req.Timeout = 15000
+    $req.Headers.Add("x-goog-api-key", $ApiKey.Trim())
+
+    try {
+        $resp = $req.GetResponse()
+        $raw = ""
+        try {
+            $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+            try {
+                $raw = $sr.ReadToEnd()
+            } finally {
+                $sr.Dispose()
+            }
+        } finally {
+            $resp.Close()
+        }
+        $obj = $raw | ConvertFrom-Json
+        $rawModels = if ($null -ne $obj -and $null -ne $obj.PSObject.Properties["models"] -and $null -ne $obj.models) {
+            @($obj.models)
+        } else { @() }
+        return @(Select-PreferredGeminiModelFromList -ModelEntries $rawModels)
+    } catch {
+        $info = Get-GeminiWebErrorInfo -ErrorOrException $_ -ModelName "models"
+        throw [string]$info.FriendlyMessage
     }
-    if ($statusCode -eq 429) {
-        return "レート制限/上限エラー (429): リクエスト上限に達しました。Google Cloud の請求先設定・クォータを確認のうえ少し待って再試行してください。"
-    }
-    if ($statusCode -gt 0) {
-        return "Gemini API エラー (HTTP $statusCode): $bodyText"
-    }
-    return "通信エラー: $($ExceptionObj.Message)"
 }
 
 function Test-GeminiApiConnection {
     param(
         [Parameter(Mandatory = $true)]
         [string]$ApiKey,
-        [string]$ModelName = "gemini-2.5-flash"
+        [string]$ModelName = "gemini-4-hydrogen"
     )
     if ([string]::IsNullOrWhiteSpace($ApiKey)) {
         throw "APIキーが入力されていません。"
     }
-    if ([string]::IsNullOrWhiteSpace($ModelName)) {
-        $ModelName = "gemini-2.5-flash"
-    }
+    $cleanModel = Normalize-GeminiModelName -ModelName $ModelName
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    $url = "https://generativelanguage.googleapis.com/v1beta/models/$($ModelName.Trim())"
+    $url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel"
     $req = [System.Net.HttpWebRequest]::Create($url)
     $req.Method = "GET"
     $req.Timeout = 15000
@@ -550,22 +773,130 @@ function Test-GeminiApiConnection {
         $resp = $req.GetResponse()
         try {
             $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
-            $raw = $sr.ReadToEnd()
-            $sr.Dispose()
+            $raw = ""
+            try {
+                $raw = $sr.ReadToEnd()
+            } finally {
+                $sr.Dispose()
+            }
             $obj = $raw | ConvertFrom-Json
-            $disp = if ($null -ne $obj -and $null -ne $obj.PSObject.Properties["displayName"]) { [string]$obj.displayName } else { $ModelName }
+            $disp = if ($null -ne $obj -and $null -ne $obj.PSObject.Properties["displayName"] -and -not [string]::IsNullOrWhiteSpace([string]$obj.displayName)) {
+                [string]$obj.displayName
+            } else {
+                $cleanModel
+            }
             return @{
-                Success     = $true
-                ModelName   = $ModelName
-                DisplayName = $disp
+                Success         = $true
+                ModelName       = $cleanModel
+                DisplayName     = $disp
+                AutoSwitched    = $false
+                PreviousModel   = $cleanModel
+                AvailableModels = @()
             }
         } finally {
             $resp.Close()
         }
     } catch {
-        $msg = Convert-HttpWebErrorMessage -ExceptionObj $_.Exception -ModelName $ModelName
-        throw $msg
+        $errInfo = Get-GeminiWebErrorInfo -ErrorOrException $_ -ModelName $cleanModel
+        if ([int]$errInfo.StatusCode -eq 404) {
+            $avail = @(Get-AvailableGeminiModels -ApiKey $ApiKey)
+            if ($avail.Count -gt 0) {
+                $best = $avail[0]
+                return @{
+                    Success         = $true
+                    ModelName       = [string]$best.ModelName
+                    DisplayName     = [string]$best.DisplayName
+                    AutoSwitched    = $true
+                    PreviousModel   = $cleanModel
+                    AvailableModels = @($avail | ForEach-Object { [string]$_.ModelName })
+                }
+            }
+        }
+        throw [string]$errInfo.FriendlyMessage
     }
+}
+
+function Invoke-GeminiGenerateSingleAttempt {
+    param(
+        [Parameter(Mandatory = $true)]
+        [byte[]]$PayloadBytes,
+        [Parameter(Mandatory = $true)]
+        [string]$ApiKey,
+        [Parameter(Mandatory = $true)]
+        [string]$TargetModel
+    )
+    $url = "https://generativelanguage.googleapis.com/v1beta/models/${TargetModel}:generateContent"
+    $req = [System.Net.HttpWebRequest]::Create($url)
+    $req.Method = "POST"
+    $req.ContentType = "application/json; charset=utf-8"
+    $req.Timeout = 45000
+    $req.ContentLength = $PayloadBytes.Length
+    $req.Headers.Add("x-goog-api-key", $ApiKey.Trim())
+
+    $reqStream = $req.GetRequestStream()
+    try {
+        $reqStream.Write($PayloadBytes, 0, $PayloadBytes.Length)
+    } finally {
+        $reqStream.Dispose()
+    }
+
+    $resp = $req.GetResponse()
+    $rawText = ""
+    try {
+        $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        try {
+            $rawText = $sr.ReadToEnd()
+        } finally {
+            $sr.Dispose()
+        }
+    } finally {
+        $resp.Close()
+    }
+
+    $respObj = $rawText | ConvertFrom-Json
+    $outText = ""
+    if ($null -ne $respObj -and $null -ne $respObj.PSObject.Properties["candidates"] -and @($respObj.candidates).Count -gt 0) {
+        $firstCand = $respObj.candidates[0]
+        if ($null -ne $firstCand -and $null -ne $firstCand.PSObject.Properties["content"] -and $null -ne $firstCand.content -and $null -ne $firstCand.content.PSObject.Properties["parts"]) {
+            $parts = @($firstCand.content.parts)
+            foreach ($pt in $parts) {
+                if ($null -ne $pt -and $null -ne $pt.PSObject.Properties["text"] -and -not [string]::IsNullOrWhiteSpace([string]$pt.text)) {
+                    $outText += [string]$pt.text
+                }
+            }
+        }
+    }
+    $cleanJson = $outText.Trim()
+    if ($cleanJson -match '(?s)^```(?:json)?\s*(.*?)\s*```$') {
+        $cleanJson = $Matches[1].Trim()
+    }
+    if ([string]::IsNullOrWhiteSpace($cleanJson)) {
+        throw "AIからの応答が空でした。"
+    }
+
+    $parsed = $cleanJson | ConvertFrom-Json
+    $candList = New-Object System.Collections.ArrayList
+    $rawCands = if ($null -ne $parsed -and $null -ne $parsed.PSObject.Properties["candidates"]) {
+        @($parsed.candidates)
+    } elseif ($parsed -is [System.Collections.IEnumerable] -and -not ($parsed -is [string])) {
+        @($parsed)
+    } else { @() }
+
+    foreach ($c in $rawCands) {
+        if ($null -eq $c) { continue }
+        $cn = if ($null -ne $c.PSObject.Properties["characterName"]) { ([string]$c.characterName).Trim() } else { "" }
+        $sn = if ($null -ne $c.PSObject.Properties["seriesName"])    { ([string]$c.seriesName).Trim() } else { "" }
+        $cf = if ($null -ne $c.PSObject.Properties["confidence"])    { ([string]$c.confidence).Trim() } else { "中" }
+        $rs = if ($null -ne $c.PSObject.Properties["reason"])        { ([string]$c.reason).Trim() } else { "" }
+        if ([string]::IsNullOrWhiteSpace($cn) -and [string]::IsNullOrWhiteSpace($sn)) { continue }
+        [void]$candList.Add([PSCustomObject]@{
+            CharacterName = $cn
+            SeriesName    = $sn
+            Confidence    = $cf
+            Reason        = $rs
+        })
+    }
+    return @($candList.ToArray())
 }
 
 function Invoke-GeminiCharacterLookup {
@@ -575,8 +906,10 @@ function Invoke-GeminiCharacterLookup {
         [string]$MimeType = "image/jpeg",
         [Parameter(Mandatory = $true)]
         [string]$ApiKey,
-        [string]$ModelName = "gemini-2.5-flash",
-        [string]$ExtraHint = ""
+        [string]$ModelName = "gemini-4-hydrogen",
+        [string]$ExtraHint = "",
+        [string]$RootDir = "",
+        [hashtable]$Config = @{}
     )
     if ([string]::IsNullOrWhiteSpace($ApiKey)) {
         throw "Gemini APIキーが未設定です。設定画面の「AIキャラ判定」タブから登録してください。"
@@ -584,9 +917,7 @@ function Invoke-GeminiCharacterLookup {
     if ([string]::IsNullOrWhiteSpace($Base64Image)) {
         throw "送信する画像データが空です。"
     }
-    if ([string]::IsNullOrWhiteSpace($ModelName)) {
-        $ModelName = "gemini-2.5-flash"
-    }
+    $cleanModel = Normalize-GeminiModelName -ModelName $ModelName
 
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -604,11 +935,12 @@ function Invoke-GeminiCharacterLookup {
     $reqBodyObj = @{
         contents = @(
             @{
+                role  = "user"
                 parts = @(
                     @{
-                        inline_data = @{
-                            mime_type = $MimeType
-                            data      = $Base64Image
+                        inlineData = @{
+                            mimeType = $MimeType
+                            data     = $Base64Image
                         }
                     },
                     @{
@@ -644,77 +976,49 @@ function Invoke-GeminiCharacterLookup {
     $jsonPayload = $reqBodyObj | ConvertTo-Json -Depth 12 -Compress
     $payloadBytes = [System.Text.Encoding]::UTF8.GetBytes($jsonPayload)
 
-    $url = "https://generativelanguage.googleapis.com/v1beta/models/$($ModelName.Trim()):generateContent"
-    $req = [System.Net.HttpWebRequest]::Create($url)
-    $req.Method = "POST"
-    $req.ContentType = "application/json; charset=utf-8"
-    $req.Timeout = 45000
-    $req.ContentLength = $payloadBytes.Length
-    $req.Headers.Add("x-goog-api-key", $ApiKey.Trim())
-
-    $reqStream = $req.GetRequestStream()
     try {
-        $reqStream.Write($payloadBytes, 0, $payloadBytes.Length)
-    } finally {
-        $reqStream.Dispose()
-    }
+        return @(Invoke-GeminiGenerateSingleAttempt -PayloadBytes $payloadBytes -ApiKey $ApiKey -TargetModel $cleanModel)
+    } catch {
+        $errInfo = Get-GeminiWebErrorInfo -ErrorOrException $_ -ModelName $cleanModel
+        if ([int]$errInfo.StatusCode -eq 404) {
+            # 設定済みモデルが廃止・未提供(404)の場合、APIキーで利用可能なモデル一覧を動的に取得して自動フォールバック＆設定自己修復
+            $avail = @()
+            try {
+                $avail = @(Get-AvailableGeminiModels -ApiKey $ApiKey)
+            } catch {
+                throw [string]$errInfo.FriendlyMessage
+            }
 
-    try {
-        $resp = $req.GetResponse()
-        $rawText = ""
-        try {
-            $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
-            $rawText = $sr.ReadToEnd()
-            $sr.Dispose()
-        } finally {
-            $resp.Close()
-        }
+            $fallbackModels = @(
+                $avail |
+                    Where-Object { [string]$_.ModelName -ine $cleanModel } |
+                    Select-Object -First 3 |
+                    ForEach-Object { [string]$_.ModelName }
+            )
 
-        $respObj = $rawText | ConvertFrom-Json
-        $outText = ""
-        if ($null -ne $respObj -and $null -ne $respObj.candidates -and @($respObj.candidates).Count -gt 0) {
-            $parts = @($respObj.candidates[0].content.parts)
-            foreach ($pt in $parts) {
-                if ($null -ne $pt.PSObject.Properties["text"] -and -not [string]::IsNullOrWhiteSpace([string]$pt.text)) {
-                    $outText += [string]$pt.text
+            $lastFallbackErr = [string]$errInfo.FriendlyMessage
+            foreach ($fbModel in $fallbackModels) {
+                try {
+                    $fbResult = @(Invoke-GeminiGenerateSingleAttempt -PayloadBytes $payloadBytes -ApiKey $ApiKey -TargetModel $fbModel)
+                    # 成功したモデル名を ai_character_settings.json へ自動保存（次回以降404が発生しないよう自己修復）
+                    if (-not [string]::IsNullOrWhiteSpace($RootDir) -or ($null -ne $Config -and $Config.Count -gt 0)) {
+                        try {
+                            $curSettings = Get-GeminiCharacterSettings -RootDir $RootDir -Config $Config
+                            $curSettings["ModelName"] = $fbModel
+                            [void](Save-GeminiCharacterSettings -Settings $curSettings -RootDir $RootDir -Config $Config)
+                        } catch {}
+                    }
+                    return $fbResult
+                } catch {
+                    $fbErrInfo = Get-GeminiWebErrorInfo -ErrorOrException $_ -ModelName $fbModel
+                    $lastFallbackErr = [string]$fbErrInfo.FriendlyMessage
                 }
             }
-        }
-        $cleanJson = $outText.Trim()
-        if ($cleanJson -match '(?s)^```(?:json)?\s*(.*?)\s*```$') {
-            $cleanJson = $Matches[1].Trim()
-        }
-        if ([string]::IsNullOrWhiteSpace($cleanJson)) {
-            throw "AIからの応答が空でした。"
+            throw $lastFallbackErr
         }
 
-        $parsed = $cleanJson | ConvertFrom-Json
-        $candList = New-Object System.Collections.ArrayList
-        $rawCands = if ($null -ne $parsed -and $null -ne $parsed.PSObject.Properties["candidates"]) {
-            @($parsed.candidates)
-        } elseif ($parsed -is [System.Collections.IEnumerable]) {
-            @($parsed)
-        } else { @() }
-
-        foreach ($c in $rawCands) {
-            if ($null -eq $c) { continue }
-            $cn = if ($null -ne $c.PSObject.Properties["characterName"]) { ([string]$c.characterName).Trim() } else { "" }
-            $sn = if ($null -ne $c.PSObject.Properties["seriesName"])    { ([string]$c.seriesName).Trim() } else { "" }
-            $cf = if ($null -ne $c.PSObject.Properties["confidence"])    { ([string]$c.confidence).Trim() } else { "中" }
-            $rs = if ($null -ne $c.PSObject.Properties["reason"])        { ([string]$c.reason).Trim() } else { "" }
-            if ([string]::IsNullOrWhiteSpace($cn) -and [string]::IsNullOrWhiteSpace($sn)) { continue }
-            [void]$candList.Add([PSCustomObject]@{
-                CharacterName = $cn
-                SeriesName    = $sn
-                Confidence    = $cf
-                Reason        = $rs
-            })
-        }
-        return @($candList.ToArray())
-    } catch {
-        if ($_.Exception -is [System.Net.WebException]) {
-            $msg = Convert-HttpWebErrorMessage -ExceptionObj $_.Exception -ModelName $ModelName
-            throw $msg
+        if ([bool]$errInfo.IsWebException) {
+            throw [string]$errInfo.FriendlyMessage
         }
         throw
     }
