@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -14,7 +14,8 @@ Namespace Infrastructure
         Private Sub New()
         End Sub
 
-        Private Shared ReadOnly _canonRegex As New Regex("^([A-Za-z0-9_]{4}\d{4})(?:[_-].*)?$", RegexOptions.Compiled)
+        Private Shared ReadOnly _canonRegex As New Regex("^([A-Za-z0-9_]{4}\d{4})(?:[_\-\s].*)?$", RegexOptions.Compiled)
+        Private Shared ReadOnly _trailingCopyIndexRegex As New Regex("^(.+\d)(?:[_\-]\d{1,2}|\s*\(\d{1,2}\))+$", RegexOptions.Compiled)
 
         Public Shared Function GetCoreImageName(fileNameOrPath As String) As String
             If String.IsNullOrWhiteSpace(fileNameOrPath) Then Return String.Empty
@@ -30,6 +31,12 @@ Namespace Infrastructure
             If baseName.Length > 8 AndAlso usIdx = 8 Then
                 Return baseName.Substring(0, 8).ToUpperInvariant()
             End If
+
+            Dim mIdx As Match = _trailingCopyIndexRegex.Match(baseName)
+            If mIdx.Success Then
+                Return mIdx.Groups(1).Value.ToUpperInvariant()
+            End If
+
             Return baseName.ToUpperInvariant()
         End Function
     End Class

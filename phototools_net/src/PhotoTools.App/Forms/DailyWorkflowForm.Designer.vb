@@ -1,4 +1,4 @@
-﻿Namespace Forms
+Namespace Forms
 
     <Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
     Partial Class DailyWorkflowForm
@@ -35,7 +35,6 @@
             Me.lblTitle = New System.Windows.Forms.Label()
             Me.lblDateBadge = New System.Windows.Forms.Label()
             Me.btnOpenMaster = New System.Windows.Forms.Button()
-            Me.btnOpenPsDaily = New System.Windows.Forms.Button()
             Me.grpRoots = New System.Windows.Forms.GroupBox()
             Me.lblImpRoot = New System.Windows.Forms.Label()
             Me.txtImpPath = New System.Windows.Forms.TextBox()
@@ -56,6 +55,7 @@
             Me.btnSaveScene = New System.Windows.Forms.Button()
             Me.grpSteps = New System.Windows.Forms.GroupBox()
             Me.btnStep1 = New System.Windows.Forms.Button()
+            Me.btnImportSort = New System.Windows.Forms.Button()
             Me.btnStep2 = New System.Windows.Forms.Button()
             Me.btnLaunchLuminarNeo = New System.Windows.Forms.Button()
             Me.btnStep3 = New System.Windows.Forms.Button()
@@ -66,7 +66,9 @@
             Me.ctxTreeMenu = New System.Windows.Forms.ContextMenuStrip(Me.components)
             Me.mnuCtxEditPhotoInfo = New System.Windows.Forms.ToolStripMenuItem()
             Me.mnuCtxPhotoGallery = New System.Windows.Forms.ToolStripMenuItem()
+            Me.mnuCtxImportSort = New System.Windows.Forms.ToolStripMenuItem()
             Me.mnuCtxSendGiga = New System.Windows.Forms.ToolStripMenuItem()
+            Me.mnuCtxSendPicolin = New System.Windows.Forms.ToolStripMenuItem()
             Me.mnuCtxComposeMessage = New System.Windows.Forms.ToolStripMenuItem()
             Me.mnuCtxOpenExplorer = New System.Windows.Forms.ToolStripMenuItem()
             Me.mnuCtxRenameSub = New System.Windows.Forms.ToolStripMenuItem()
@@ -75,6 +77,7 @@
             Me.btnEditPhotoInfo = New System.Windows.Forms.Button()
             Me.btnPhotoGallery = New System.Windows.Forms.Button()
             Me.btnSendGiga = New System.Windows.Forms.Button()
+            Me.btnSendPicolin = New System.Windows.Forms.Button()
             Me.btnComposeMessage = New System.Windows.Forms.Button()
             Me.btnOpenExplorer = New System.Windows.Forms.Button()
             Me.btnRenameSub = New System.Windows.Forms.Button()
@@ -92,7 +95,6 @@
             'pnlHeader
             '
             Me.pnlHeader.BackColor = System.Drawing.Color.FromArgb(CType(CType(15, Byte), Integer), CType(CType(118, Byte), Integer), CType(CType(110, Byte), Integer))
-            Me.pnlHeader.Controls.Add(Me.btnOpenPsDaily)
             Me.pnlHeader.Controls.Add(Me.btnOpenMaster)
             Me.pnlHeader.Controls.Add(Me.lblDateBadge)
             Me.pnlHeader.Controls.Add(Me.lblTitle)
@@ -111,14 +113,14 @@
             Me.lblTitle.Name = "lblTitle"
             Me.lblTitle.Size = New System.Drawing.Size(265, 20)
             Me.lblTitle.TabIndex = 0
-            Me.lblTitle.Text = "日次ワークフロー (Step 1〜6 統括)"
+            Me.lblTitle.Text = "日次ワークフロー (Step 1〜7 統括)"
             '
             'lblDateBadge
             '
             Me.lblDateBadge.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
             Me.lblDateBadge.Font = New System.Drawing.Font("Consolas", 10.5!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.lblDateBadge.ForeColor = System.Drawing.Color.White
-            Me.lblDateBadge.Location = New System.Drawing.Point(416, 13)
+            Me.lblDateBadge.Location = New System.Drawing.Point(546, 13)
             Me.lblDateBadge.Name = "lblDateBadge"
             Me.lblDateBadge.Size = New System.Drawing.Size(258, 20)
             Me.lblDateBadge.TabIndex = 1
@@ -133,26 +135,12 @@
             Me.btnOpenMaster.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnOpenMaster.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnOpenMaster.ForeColor = System.Drawing.Color.White
-            Me.btnOpenMaster.Location = New System.Drawing.Point(684, 8)
+            Me.btnOpenMaster.Location = New System.Drawing.Point(814, 8)
             Me.btnOpenMaster.Name = "btnOpenMaster"
             Me.btnOpenMaster.Size = New System.Drawing.Size(132, 30)
             Me.btnOpenMaster.TabIndex = 2
             Me.btnOpenMaster.Text = "マスターを開く"
             Me.btnOpenMaster.UseVisualStyleBackColor = False
-            '
-            'btnOpenPsDaily
-            '
-            Me.btnOpenPsDaily.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
-            Me.btnOpenPsDaily.BackColor = System.Drawing.Color.FromArgb(CType(CType(17, Byte), Integer), CType(CType(94, Byte), Integer), CType(CType(89, Byte), Integer))
-            Me.btnOpenPsDaily.FlatStyle = System.Windows.Forms.FlatStyle.Flat
-            Me.btnOpenPsDaily.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
-            Me.btnOpenPsDaily.ForeColor = System.Drawing.Color.White
-            Me.btnOpenPsDaily.Location = New System.Drawing.Point(824, 8)
-            Me.btnOpenPsDaily.Name = "btnOpenPsDaily"
-            Me.btnOpenPsDaily.Size = New System.Drawing.Size(122, 30)
-            Me.btnOpenPsDaily.TabIndex = 3
-            Me.btnOpenPsDaily.Text = "PS版で開く"
-            Me.btnOpenPsDaily.UseVisualStyleBackColor = False
             '
             'grpRoots
             '
@@ -345,30 +333,44 @@
             Me.grpSteps.Controls.Add(Me.btnStep3)
             Me.grpSteps.Controls.Add(Me.btnLaunchLuminarNeo)
             Me.grpSteps.Controls.Add(Me.btnStep2)
+            Me.grpSteps.Controls.Add(Me.btnImportSort)
             Me.grpSteps.Controls.Add(Me.btnStep1)
             Me.grpSteps.Location = New System.Drawing.Point(12, 264)
             Me.grpSteps.Name = "grpSteps"
             Me.grpSteps.Size = New System.Drawing.Size(936, 66)
             Me.grpSteps.TabIndex = 3
             Me.grpSteps.TabStop = False
-            Me.grpSteps.Text = "ワークフロー実行 (Step 1 〜 Step 6)"
+            Me.grpSteps.Text = "ワークフロー実行 (Step 1 〜 Step 7)"
             '
             'btnStep1
             '
             Me.btnStep1.Location = New System.Drawing.Point(10, 22)
             Me.btnStep1.Name = "btnStep1"
-            Me.btnStep1.Size = New System.Drawing.Size(142, 34)
+            Me.btnStep1.Size = New System.Drawing.Size(107, 34)
             Me.btnStep1.TabIndex = 0
             Me.btnStep1.Text = "Step1: 連番作成"
             Me.btnStep1.UseVisualStyleBackColor = True
             '
+            'btnImportSort
+            '
+            Me.btnImportSort.BackColor = System.Drawing.Color.FromArgb(CType(CType(2, Byte), Integer), CType(CType(132, Byte), Integer), CType(CType(199, Byte), Integer))
+            Me.btnImportSort.FlatStyle = System.Windows.Forms.FlatStyle.Flat
+            Me.btnImportSort.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
+            Me.btnImportSort.ForeColor = System.Drawing.Color.White
+            Me.btnImportSort.Location = New System.Drawing.Point(122, 22)
+            Me.btnImportSort.Name = "btnImportSort"
+            Me.btnImportSort.Size = New System.Drawing.Size(115, 34)
+            Me.btnImportSort.TabIndex = 1
+            Me.btnImportSort.Text = "Step2: 仕分け支援"
+            Me.btnImportSort.UseVisualStyleBackColor = False
+            '
             'btnStep2
             '
-            Me.btnStep2.Location = New System.Drawing.Point(158, 22)
+            Me.btnStep2.Location = New System.Drawing.Point(242, 22)
             Me.btnStep2.Name = "btnStep2"
-            Me.btnStep2.Size = New System.Drawing.Size(148, 34)
-            Me.btnStep2.TabIndex = 1
-            Me.btnStep2.Text = "Step2: RAW移動・複製"
+            Me.btnStep2.Size = New System.Drawing.Size(134, 34)
+            Me.btnStep2.TabIndex = 2
+            Me.btnStep2.Text = "Step3: RAW移動・複製"
             Me.btnStep2.UseVisualStyleBackColor = True
             '
             'btnLaunchLuminarNeo
@@ -377,30 +379,30 @@
             Me.btnLaunchLuminarNeo.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnLaunchLuminarNeo.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnLaunchLuminarNeo.ForeColor = System.Drawing.Color.White
-            Me.btnLaunchLuminarNeo.Location = New System.Drawing.Point(312, 22)
+            Me.btnLaunchLuminarNeo.Location = New System.Drawing.Point(381, 22)
             Me.btnLaunchLuminarNeo.Name = "btnLaunchLuminarNeo"
-            Me.btnLaunchLuminarNeo.Size = New System.Drawing.Size(156, 34)
-            Me.btnLaunchLuminarNeo.TabIndex = 2
-            Me.btnLaunchLuminarNeo.Text = "Step3: 現像(Luminar)"
+            Me.btnLaunchLuminarNeo.Size = New System.Drawing.Size(136, 34)
+            Me.btnLaunchLuminarNeo.TabIndex = 3
+            Me.btnLaunchLuminarNeo.Text = "Step4: 現像(Luminar)"
             Me.btnLaunchLuminarNeo.UseVisualStyleBackColor = False
             '
             'btnStep3
             '
             Me.btnStep3.BackColor = System.Drawing.Color.AliceBlue
-            Me.btnStep3.Location = New System.Drawing.Point(474, 22)
+            Me.btnStep3.Location = New System.Drawing.Point(522, 22)
             Me.btnStep3.Name = "btnStep3"
-            Me.btnStep3.Size = New System.Drawing.Size(148, 34)
-            Me.btnStep3.TabIndex = 3
-            Me.btnStep3.Text = "Step4: JPEG振分・監視"
+            Me.btnStep3.Size = New System.Drawing.Size(134, 34)
+            Me.btnStep3.TabIndex = 4
+            Me.btnStep3.Text = "Step5: JPEG振分・監視"
             Me.btnStep3.UseVisualStyleBackColor = False
             '
             'btnStep4
             '
-            Me.btnStep4.Location = New System.Drawing.Point(628, 22)
+            Me.btnStep4.Location = New System.Drawing.Point(661, 22)
             Me.btnStep4.Name = "btnStep4"
-            Me.btnStep4.Size = New System.Drawing.Size(144, 34)
-            Me.btnStep4.TabIndex = 4
-            Me.btnStep4.Text = "Step5: 現像比較・削除"
+            Me.btnStep4.Size = New System.Drawing.Size(136, 34)
+            Me.btnStep4.TabIndex = 5
+            Me.btnStep4.Text = "Step6: 現像比較・削除"
             Me.btnStep4.UseVisualStyleBackColor = True
             '
             'btnStep5
@@ -408,11 +410,11 @@
             Me.btnStep5.BackColor = System.Drawing.Color.FromArgb(CType(CType(26, Byte), Integer), CType(CType(115, Byte), Integer), CType(CType(232, Byte), Integer))
             Me.btnStep5.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnStep5.ForeColor = System.Drawing.Color.White
-            Me.btnStep5.Location = New System.Drawing.Point(778, 22)
+            Me.btnStep5.Location = New System.Drawing.Point(802, 22)
             Me.btnStep5.Name = "btnStep5"
-            Me.btnStep5.Size = New System.Drawing.Size(148, 34)
-            Me.btnStep5.TabIndex = 5
-            Me.btnStep5.Text = "Step6: アーカイブ移動"
+            Me.btnStep5.Size = New System.Drawing.Size(124, 34)
+            Me.btnStep5.TabIndex = 6
+            Me.btnStep5.Text = "Step7: アーカイブ移動"
             Me.btnStep5.UseVisualStyleBackColor = False
             '
             'grpTree
@@ -445,9 +447,9 @@
             '
             'ctxTreeMenu
             '
-            Me.ctxTreeMenu.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.mnuCtxEditPhotoInfo, Me.mnuCtxPhotoGallery, Me.mnuCtxSendGiga, Me.mnuCtxComposeMessage, Me.mnuCtxOpenExplorer, Me.mnuCtxRenameSub, Me.mnuCtxRenameByPerson})
+            Me.ctxTreeMenu.Items.AddRange(New System.Windows.Forms.ToolStripItem() {Me.mnuCtxEditPhotoInfo, Me.mnuCtxPhotoGallery, Me.mnuCtxImportSort, Me.mnuCtxSendGiga, Me.mnuCtxSendPicolin, Me.mnuCtxComposeMessage, Me.mnuCtxOpenExplorer, Me.mnuCtxRenameSub, Me.mnuCtxRenameByPerson})
             Me.ctxTreeMenu.Name = "ctxTreeMenu"
-            Me.ctxTreeMenu.Size = New System.Drawing.Size(316, 158)
+            Me.ctxTreeMenu.Size = New System.Drawing.Size(316, 202)
             '
             'mnuCtxEditPhotoInfo
             '
@@ -461,11 +463,23 @@
             Me.mnuCtxPhotoGallery.Size = New System.Drawing.Size(315, 22)
             Me.mnuCtxPhotoGallery.Text = "写真をサムネイル一覧で見る"
             '
+            'mnuCtxImportSort
+            '
+            Me.mnuCtxImportSort.Name = "mnuCtxImportSort"
+            Me.mnuCtxImportSort.Size = New System.Drawing.Size(315, 22)
+            Me.mnuCtxImportSort.Text = "取込後写真を仕分け支援で整理する"
+            '
             'mnuCtxSendGiga
             '
             Me.mnuCtxSendGiga.Name = "mnuCtxSendGiga"
             Me.mnuCtxSendGiga.Size = New System.Drawing.Size(315, 22)
             Me.mnuCtxSendGiga.Text = "ギガファイル便で送る"
+            '
+            'mnuCtxSendPicolin
+            '
+            Me.mnuCtxSendPicolin.Name = "mnuCtxSendPicolin"
+            Me.mnuCtxSendPicolin.Size = New System.Drawing.Size(315, 22)
+            Me.mnuCtxSendPicolin.Text = "Picolin連携・URL自動取込"
             '
             'mnuCtxComposeMessage
             '
@@ -498,6 +512,7 @@
             Me.pnlTreeButtons.Controls.Add(Me.btnRenameSub)
             Me.pnlTreeButtons.Controls.Add(Me.btnOpenExplorer)
             Me.pnlTreeButtons.Controls.Add(Me.btnComposeMessage)
+            Me.pnlTreeButtons.Controls.Add(Me.btnSendPicolin)
             Me.pnlTreeButtons.Controls.Add(Me.btnSendGiga)
             Me.pnlTreeButtons.Controls.Add(Me.btnPhotoGallery)
             Me.pnlTreeButtons.Controls.Add(Me.btnEditPhotoInfo)
@@ -509,9 +524,9 @@
             '
             'btnEditPhotoInfo
             '
-            Me.btnEditPhotoInfo.Location = New System.Drawing.Point(8, 8)
+            Me.btnEditPhotoInfo.Location = New System.Drawing.Point(6, 8)
             Me.btnEditPhotoInfo.Name = "btnEditPhotoInfo"
-            Me.btnEditPhotoInfo.Size = New System.Drawing.Size(108, 34)
+            Me.btnEditPhotoInfo.Size = New System.Drawing.Size(104, 34)
             Me.btnEditPhotoInfo.TabIndex = 0
             Me.btnEditPhotoInfo.Text = "被写体プロパティ"
             Me.btnEditPhotoInfo.UseVisualStyleBackColor = True
@@ -522,9 +537,9 @@
             Me.btnPhotoGallery.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnPhotoGallery.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnPhotoGallery.ForeColor = System.Drawing.Color.White
-            Me.btnPhotoGallery.Location = New System.Drawing.Point(120, 8)
+            Me.btnPhotoGallery.Location = New System.Drawing.Point(114, 8)
             Me.btnPhotoGallery.Name = "btnPhotoGallery"
-            Me.btnPhotoGallery.Size = New System.Drawing.Size(74, 34)
+            Me.btnPhotoGallery.Size = New System.Drawing.Size(68, 34)
             Me.btnPhotoGallery.TabIndex = 1
             Me.btnPhotoGallery.Text = "写真一覧"
             Me.btnPhotoGallery.UseVisualStyleBackColor = False
@@ -535,12 +550,25 @@
             Me.btnSendGiga.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnSendGiga.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnSendGiga.ForeColor = System.Drawing.Color.White
-            Me.btnSendGiga.Location = New System.Drawing.Point(198, 8)
+            Me.btnSendGiga.Location = New System.Drawing.Point(186, 8)
             Me.btnSendGiga.Name = "btnSendGiga"
-            Me.btnSendGiga.Size = New System.Drawing.Size(132, 34)
+            Me.btnSendGiga.Size = New System.Drawing.Size(100, 34)
             Me.btnSendGiga.TabIndex = 2
-            Me.btnSendGiga.Text = "ギガファイル便で送る"
+            Me.btnSendGiga.Text = "ギガファイル便"
             Me.btnSendGiga.UseVisualStyleBackColor = False
+            '
+            'btnSendPicolin
+            '
+            Me.btnSendPicolin.BackColor = System.Drawing.Color.FromArgb(CType(CType(13, Byte), Integer), CType(CType(148, Byte), Integer), CType(CType(136, Byte), Integer))
+            Me.btnSendPicolin.FlatStyle = System.Windows.Forms.FlatStyle.Flat
+            Me.btnSendPicolin.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
+            Me.btnSendPicolin.ForeColor = System.Drawing.Color.White
+            Me.btnSendPicolin.Location = New System.Drawing.Point(290, 8)
+            Me.btnSendPicolin.Name = "btnSendPicolin"
+            Me.btnSendPicolin.Size = New System.Drawing.Size(92, 34)
+            Me.btnSendPicolin.TabIndex = 3
+            Me.btnSendPicolin.Text = "Picolin連携"
+            Me.btnSendPicolin.UseVisualStyleBackColor = False
             '
             'btnComposeMessage
             '
@@ -548,28 +576,28 @@
             Me.btnComposeMessage.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnComposeMessage.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnComposeMessage.ForeColor = System.Drawing.Color.White
-            Me.btnComposeMessage.Location = New System.Drawing.Point(334, 8)
+            Me.btnComposeMessage.Location = New System.Drawing.Point(386, 8)
             Me.btnComposeMessage.Name = "btnComposeMessage"
-            Me.btnComposeMessage.Size = New System.Drawing.Size(144, 34)
-            Me.btnComposeMessage.TabIndex = 3
-            Me.btnComposeMessage.Text = "メッセージ作成(まとめ可)"
+            Me.btnComposeMessage.Size = New System.Drawing.Size(112, 34)
+            Me.btnComposeMessage.TabIndex = 4
+            Me.btnComposeMessage.Text = "メッセージ作成"
             Me.btnComposeMessage.UseVisualStyleBackColor = False
             '
             'btnOpenExplorer
             '
-            Me.btnOpenExplorer.Location = New System.Drawing.Point(482, 8)
+            Me.btnOpenExplorer.Location = New System.Drawing.Point(502, 8)
             Me.btnOpenExplorer.Name = "btnOpenExplorer"
-            Me.btnOpenExplorer.Size = New System.Drawing.Size(94, 34)
-            Me.btnOpenExplorer.TabIndex = 4
+            Me.btnOpenExplorer.Size = New System.Drawing.Size(96, 34)
+            Me.btnOpenExplorer.TabIndex = 5
             Me.btnOpenExplorer.Text = "フォルダを開く"
             Me.btnOpenExplorer.UseVisualStyleBackColor = True
             '
             'btnRenameSub
             '
-            Me.btnRenameSub.Location = New System.Drawing.Point(580, 8)
+            Me.btnRenameSub.Location = New System.Drawing.Point(602, 8)
             Me.btnRenameSub.Name = "btnRenameSub"
-            Me.btnRenameSub.Size = New System.Drawing.Size(118, 34)
-            Me.btnRenameSub.TabIndex = 5
+            Me.btnRenameSub.Size = New System.Drawing.Size(110, 34)
+            Me.btnRenameSub.TabIndex = 6
             Me.btnRenameSub.Text = "手動フォルダ変更"
             Me.btnRenameSub.UseVisualStyleBackColor = True
             '
@@ -579,20 +607,20 @@
             Me.btnRenameByPerson.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnRenameByPerson.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnRenameByPerson.ForeColor = System.Drawing.Color.White
-            Me.btnRenameByPerson.Location = New System.Drawing.Point(702, 8)
+            Me.btnRenameByPerson.Location = New System.Drawing.Point(716, 8)
             Me.btnRenameByPerson.Name = "btnRenameByPerson"
-            Me.btnRenameByPerson.Size = New System.Drawing.Size(148, 34)
-            Me.btnRenameByPerson.TabIndex = 6
+            Me.btnRenameByPerson.Size = New System.Drawing.Size(144, 34)
+            Me.btnRenameByPerson.TabIndex = 7
             Me.btnRenameByPerson.Text = "名前/キャラ変更(3同期)"
             Me.btnRenameByPerson.UseVisualStyleBackColor = False
             '
             'btnReloadTree
             '
             Me.btnReloadTree.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
-            Me.btnReloadTree.Location = New System.Drawing.Point(856, 8)
+            Me.btnReloadTree.Location = New System.Drawing.Point(864, 8)
             Me.btnReloadTree.Name = "btnReloadTree"
-            Me.btnReloadTree.Size = New System.Drawing.Size(66, 34)
-            Me.btnReloadTree.TabIndex = 7
+            Me.btnReloadTree.Size = New System.Drawing.Size(60, 34)
+            Me.btnReloadTree.TabIndex = 8
             Me.btnReloadTree.Text = "再読込"
             Me.btnReloadTree.UseVisualStyleBackColor = True
             '
@@ -600,14 +628,14 @@
             '
             Me.AutoScaleDimensions = New System.Drawing.SizeF(7.0!, 15.0!)
             Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
-            Me.ClientSize = New System.Drawing.Size(960, 662)
+            Me.ClientSize = New System.Drawing.Size(960, 690)
             Me.Controls.Add(Me.grpTree)
             Me.Controls.Add(Me.grpSteps)
             Me.Controls.Add(Me.grpScene)
             Me.Controls.Add(Me.grpRoots)
             Me.Controls.Add(Me.pnlHeader)
             Me.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point)
-            Me.MinimumSize = New System.Drawing.Size(860, 590)
+            Me.MinimumSize = New System.Drawing.Size(960, 620)
             Me.Name = "DailyWorkflowForm"
             Me.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen
             Me.Text = "日次ワークフロー (PhotoTools VB.NET)"
@@ -627,7 +655,6 @@
         Friend WithEvents lblTitle As System.Windows.Forms.Label
         Friend WithEvents lblDateBadge As System.Windows.Forms.Label
         Friend WithEvents btnOpenMaster As System.Windows.Forms.Button
-        Friend WithEvents btnOpenPsDaily As System.Windows.Forms.Button
         Friend WithEvents grpRoots As System.Windows.Forms.GroupBox
         Friend WithEvents lblImpRoot As System.Windows.Forms.Label
         Friend WithEvents txtImpPath As System.Windows.Forms.TextBox
@@ -648,6 +675,7 @@
         Friend WithEvents btnSaveScene As System.Windows.Forms.Button
         Friend WithEvents grpSteps As System.Windows.Forms.GroupBox
         Friend WithEvents btnStep1 As System.Windows.Forms.Button
+        Friend WithEvents btnImportSort As System.Windows.Forms.Button
         Friend WithEvents btnStep2 As System.Windows.Forms.Button
         Friend WithEvents btnLaunchLuminarNeo As System.Windows.Forms.Button
         Friend WithEvents btnStep3 As System.Windows.Forms.Button
@@ -658,7 +686,9 @@
         Friend WithEvents ctxTreeMenu As System.Windows.Forms.ContextMenuStrip
         Friend WithEvents mnuCtxEditPhotoInfo As System.Windows.Forms.ToolStripMenuItem
         Friend WithEvents mnuCtxPhotoGallery As System.Windows.Forms.ToolStripMenuItem
+        Friend WithEvents mnuCtxImportSort As System.Windows.Forms.ToolStripMenuItem
         Friend WithEvents mnuCtxSendGiga As System.Windows.Forms.ToolStripMenuItem
+        Friend WithEvents mnuCtxSendPicolin As System.Windows.Forms.ToolStripMenuItem
         Friend WithEvents mnuCtxComposeMessage As System.Windows.Forms.ToolStripMenuItem
         Friend WithEvents mnuCtxOpenExplorer As System.Windows.Forms.ToolStripMenuItem
         Friend WithEvents mnuCtxRenameSub As System.Windows.Forms.ToolStripMenuItem
@@ -667,6 +697,7 @@
         Friend WithEvents btnEditPhotoInfo As System.Windows.Forms.Button
         Friend WithEvents btnPhotoGallery As System.Windows.Forms.Button
         Friend WithEvents btnSendGiga As System.Windows.Forms.Button
+        Friend WithEvents btnSendPicolin As System.Windows.Forms.Button
         Friend WithEvents btnComposeMessage As System.Windows.Forms.Button
         Friend WithEvents btnOpenExplorer As System.Windows.Forms.Button
         Friend WithEvents btnRenameSub As System.Windows.Forms.Button

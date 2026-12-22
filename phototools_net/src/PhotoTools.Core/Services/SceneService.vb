@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -28,6 +28,13 @@ Namespace Services
         Public Property Scenes As List(Of String) = New List(Of String)()
         Public Property Costumes As List(Of String) = New List(Of String)()
         Public Property Models As List(Of String) = New List(Of String)()
+    End Class
+
+    Public Class SameDayPersonCandidate
+        Public Property ModelName As String = ""
+        Public Property XAccount As String = ""
+        Public Property CostumeOrChar As String = ""
+        Public Property SourceLabel As String = ""
     End Class
 
     Public NotInheritable Class SceneService
@@ -77,6 +84,23 @@ Namespace Services
             Dim kb As String = NormalizeDateKey(dateB)
             If String.IsNullOrWhiteSpace(ka) OrElse String.IsNullOrWhiteSpace(kb) Then Return False
             Return String.Equals(ka, kb, StringComparison.OrdinalIgnoreCase)
+        End Function
+
+        Private Shared Function IsSameDayDocument(doc As PhotoInfoDocument, dir As String, dateStr As String) As Boolean
+            Dim targetKey As String = NormalizeDateKey(dateStr)
+            If String.IsNullOrWhiteSpace(targetKey) Then Return True
+            If doc IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(doc.ShootDate) Then
+                Return AreSameShootDate(doc.ShootDate, dateStr)
+            End If
+            If Not String.IsNullOrWhiteSpace(dir) Then
+                Dim cleanedDir As String = dir.Trim().Trim(""""c).TrimEnd("\"c, "/"c)
+                Dim dirKey As String = NormalizeDateKey(cleanedDir)
+                If Not String.IsNullOrWhiteSpace(dirKey) AndAlso
+                   Not String.Equals(dirKey, cleanedDir, StringComparison.OrdinalIgnoreCase) Then
+                    Return String.Equals(dirKey, targetKey, StringComparison.OrdinalIgnoreCase)
+                End If
+            End If
+            Return True
         End Function
 
         ''' <summary>
@@ -404,6 +428,7 @@ Namespace Services
 
                     Dim doc As PhotoInfoDocument = PhotoInfoService.Read(dir)
                     If doc Is Nothing OrElse doc.Persons Is Nothing Then Continue For
+                    If Not IsSameDayDocument(doc, dir, dateStr) Then Continue For
                     For Each p In doc.Persons
                         If p Is Nothing Then Continue For
                         Dim pName As String = PhotoInfoService.CleanModelName(p.Name)
@@ -442,12 +467,14 @@ Namespace Services
         End Function
 
         ''' <summary>
-        ''' 同一撮影日の子フォルダ群から登録済みの衣装・キャラ名およびモデル名候補を収集（ドロップダウン先頭表示用）
+        ''' 同一撮影日の子フォルダ群・同日履歴から登録済みの衣装・キャラ名およびモデル名候補を収集
         ''' </summary>
         Public Shared Function CollectSameDayCandidates(
             dateStr As String,
             pair As FolderPair,
-            Optional currentPersons As IEnumerable(Of PersonEntry) = Nothing) As Tuple(Of List(Of String), List(Of String))
+            Optional currentPersons As IEnumerable(Of PersonEntry) = Nothing,
+            Optional xHistory As IEnumerable(Of XHistoryEntry) = Nothing,
+            Optional sceneHistoryPath As String = "") As Tuple(Of List(Of String), List(Of String))
 
             Dim costumes As New List(Of String)()
             Dim models As New List(Of String)()
@@ -501,6 +528,7 @@ Namespace Services
 
                     Dim doc As PhotoInfoDocument = PhotoInfoService.Read(dir)
                     If doc Is Nothing OrElse doc.Persons Is Nothing Then Continue For
+                    If Not IsSameDayDocument(doc, dir, dateStr) Then Continue For
                     For Each p In doc.Persons
                         If p Is Nothing Then Continue For
                         addCostume(p.CostumeOrChar)
@@ -509,7 +537,364 @@ Namespace Services
                 Next
             Next
 
+            ' 同日登録分の scene_history.json からも補完
+            If Not String.IsNullOrWhiteSpace(sceneHistoryPath) AndAlso Not String.IsNullOrWhiteSpace(dateStr) Then
+                For Each ent In LoadHistoryEntries(sceneHistoryPath)
+                    If ent Is Nothing Then Continue For
+                    If AreSameShootDate(ent.LastDate, dateStr) Then
+                        addCostume(ent.CostumeOrChar)
+                        addModel(ent.ModelName)
+                    End If
+                Next
+            End If
+
+            ' 同日登録分の x_history.json からも補完
+            If xHistory IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(dateStr) Then
+                For Each xh In xHistory
+                    If xh Is Nothing Then Continue For
+                    If AreSameShootDate(xh.LastDate, dateStr) Then
+                        addCostume(xh.CostumeOrChar)
+                        addModel(xh.Name)
+                    End If
+                Next
+            End If
+
             Return Tuple.Create(costumes, models)
+        End Function
+
+        ''' <summary>
+        ''' 選択された衣装・キャラ名に該当する同一撮影日のモデル名・Xアカウント候補一覧を取得する。
+        ''' </summary>
+        Public Shared Function FindSameDayPersonsForCostume(
+            costumeOrChar As String,
+            dateStr As String,
+            pair As FolderPair,
+            Optional currentPersons As IList(Of PersonEntry) = Nothing,
+            Optional excludeIndex As Integer = -1,
+            Optional xHistory As IEnumerable(Of XHistoryEntry) = Nothing,
+            Optional sceneHistoryPath As String = "") As List(Of SameDayPersonCandidate)
+
+            Dim targetCostume As String = If(costumeOrChar, "").Trim()
+            If String.IsNullOrWhiteSpace(targetCostume) Then Return New List(Of SameDayPersonCandidate)()
+
+            Dim rawCandidates As New List(Of SameDayPersonCandidate)()
+            Dim sameDayXByModel As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+
+            Dim recordModelX As Action(Of String, String) =
+                Sub(mName As String, xAcc As String)
+                    Dim cm As String = PhotoInfoService.CleanModelName(mName)
+                    Dim cx As String = PhotoInfoService.NormalizeXAccount(xAcc)
+                    If Not String.IsNullOrWhiteSpace(cm) AndAlso Not String.IsNullOrWhiteSpace(cx) AndAlso Not sameDayXByModel.ContainsKey(cm) Then
+                        sameDayXByModel(cm) = cx
+                    End If
+                End Sub
+
+            ' 1. 同一フォルダ内の他人物
+            If currentPersons IsNot Nothing Then
+                For i As Integer = 0 To currentPersons.Count - 1
+                    If i = excludeIndex Then Continue For
+                    Dim p As PersonEntry = currentPersons(i)
+                    If p Is Nothing Then Continue For
+                    recordModelX(p.Name, p.XAccount)
+                    Dim pc As String = If(p.CostumeOrChar, "").Trim()
+                    If String.Equals(pc, targetCostume, StringComparison.OrdinalIgnoreCase) Then
+                        rawCandidates.Add(New SameDayPersonCandidate() With {
+                            .ModelName = PhotoInfoService.CleanModelName(p.Name),
+                            .XAccount = PhotoInfoService.NormalizeXAccount(p.XAccount),
+                            .CostumeOrChar = pc,
+                            .SourceLabel = "同一フォルダ内"
+                        })
+                    End If
+                Next
+            End If
+
+            ' 2. 同一撮影日の各ルート配下（Target / Dev / Import）の 写真情報.txt を横断検索
+            Dim baseFolder As String = If(pair IsNot Nothing, pair.TargetFolder, "")
+            Dim extraRoots As New List(Of String)()
+            If pair IsNot Nothing Then
+                If Not String.IsNullOrWhiteSpace(pair.DevFolder) Then extraRoots.Add(pair.DevFolder)
+                If Not String.IsNullOrWhiteSpace(pair.ImportFolder) Then extraRoots.Add(pair.ImportFolder)
+            End If
+            Dim dateRoots As List(Of String) = ResolveDateRoots(baseFolder, dateStr, extraRoots)
+            Dim seenDirs As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+
+            For Each dateRoot In dateRoots
+                Dim files As String()
+                Try
+                    files = Directory.GetFiles(dateRoot, PhotoInfoService.PhotoInfoFileName, SearchOption.AllDirectories)
+                Catch
+                    files = Array.Empty(Of String)()
+                End Try
+
+                For Each f In files
+                    If String.IsNullOrWhiteSpace(f) Then Continue For
+                    Dim dir As String = If(Path.GetDirectoryName(f), "").TrimEnd("\"c)
+                    If String.IsNullOrWhiteSpace(dir) OrElse seenDirs.Contains(dir) Then Continue For
+                    seenDirs.Add(dir)
+
+                    Dim doc As PhotoInfoDocument = PhotoInfoService.Read(dir)
+                    If doc Is Nothing OrElse doc.Persons Is Nothing Then Continue For
+                    If Not IsSameDayDocument(doc, dir, dateStr) Then Continue For
+
+                    Dim relLabel As String = If(dir.Length > dateRoot.Length, dir.Substring(dateRoot.Length).TrimStart("\"c), Path.GetFileName(dir))
+                    If String.IsNullOrWhiteSpace(relLabel) Then relLabel = Path.GetFileName(dir)
+
+                    For Each p In doc.Persons
+                        If p Is Nothing Then Continue For
+                        recordModelX(p.Name, p.XAccount)
+                        Dim pc As String = If(p.CostumeOrChar, "").Trim()
+                        If String.Equals(pc, targetCostume, StringComparison.OrdinalIgnoreCase) Then
+                            rawCandidates.Add(New SameDayPersonCandidate() With {
+                                .ModelName = PhotoInfoService.CleanModelName(p.Name),
+                                .XAccount = PhotoInfoService.NormalizeXAccount(p.XAccount),
+                                .CostumeOrChar = pc,
+                                .SourceLabel = "同日フォルダ: " & relLabel
+                            })
+                        End If
+                    Next
+                Next
+            Next
+
+            ' 3. x_history.json の同日登録
+            If xHistory IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(dateStr) Then
+                For Each xh In xHistory
+                    If xh Is Nothing Then Continue For
+                    If AreSameShootDate(xh.LastDate, dateStr) Then
+                        recordModelX(xh.Name, xh.XAccount)
+                        Dim xc As String = If(xh.CostumeOrChar, "").Trim()
+                        If String.Equals(xc, targetCostume, StringComparison.OrdinalIgnoreCase) Then
+                            rawCandidates.Add(New SameDayPersonCandidate() With {
+                                .ModelName = PhotoInfoService.CleanModelName(xh.Name),
+                                .XAccount = PhotoInfoService.NormalizeXAccount(xh.XAccount),
+                                .CostumeOrChar = xc,
+                                .SourceLabel = "同日X履歴"
+                            })
+                        End If
+                    End If
+                Next
+            End If
+
+            ' 4. scene_history.json の同日登録
+            If Not String.IsNullOrWhiteSpace(sceneHistoryPath) AndAlso Not String.IsNullOrWhiteSpace(dateStr) Then
+                For Each ent In LoadHistoryEntries(sceneHistoryPath)
+                    If ent Is Nothing Then Continue For
+                    If AreSameShootDate(ent.LastDate, dateStr) Then
+                        Dim ec As String = If(ent.CostumeOrChar, "").Trim()
+                        If String.Equals(ec, targetCostume, StringComparison.OrdinalIgnoreCase) Then
+                            rawCandidates.Add(New SameDayPersonCandidate() With {
+                                .ModelName = PhotoInfoService.CleanModelName(ent.ModelName),
+                                .XAccount = "",
+                                .CostumeOrChar = ec,
+                                .SourceLabel = "同日履歴"
+                            })
+                        End If
+                    End If
+                Next
+            End If
+
+            ' モデル名のみでXアカウントが空の候補を同日データ → 過去X履歴の順で補完
+            For Each c In rawCandidates
+                If String.IsNullOrWhiteSpace(c.XAccount) AndAlso Not String.IsNullOrWhiteSpace(c.ModelName) Then
+                    Dim resolvedX As String = Nothing
+                    If sameDayXByModel.TryGetValue(c.ModelName, resolvedX) AndAlso Not String.IsNullOrWhiteSpace(resolvedX) Then
+                        c.XAccount = resolvedX
+                    ElseIf xHistory IsNot Nothing Then
+                        Dim xHit As XHistoryEntry = xHistory.FirstOrDefault(
+                            Function(x) x IsNot Nothing AndAlso
+                                        String.Equals(PhotoInfoService.CleanModelName(x.Name), c.ModelName, StringComparison.OrdinalIgnoreCase) AndAlso
+                                        Not String.IsNullOrWhiteSpace(x.XAccount))
+                        If xHit IsNot Nothing Then
+                            c.XAccount = PhotoInfoService.NormalizeXAccount(xHit.XAccount)
+                        End If
+                    End If
+                End If
+            Next
+
+            ' (ModelName, XAccount) で重複排除（同一モデルでXあり候補がある場合はX空の重複を除外）
+            Dim modelsWithX As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+            For Each c In rawCandidates
+                If Not String.IsNullOrWhiteSpace(c.ModelName) AndAlso Not String.IsNullOrWhiteSpace(c.XAccount) Then
+                    modelsWithX.Add(c.ModelName)
+                End If
+            Next
+
+            Dim dedup As New List(Of SameDayPersonCandidate)()
+            Dim seenKeys As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+            For Each c In rawCandidates
+                If String.IsNullOrWhiteSpace(c.ModelName) AndAlso String.IsNullOrWhiteSpace(c.XAccount) Then Continue For
+                If String.IsNullOrWhiteSpace(c.XAccount) AndAlso Not String.IsNullOrWhiteSpace(c.ModelName) AndAlso modelsWithX.Contains(c.ModelName) Then
+                    Continue For
+                End If
+                Dim key As String = c.ModelName.ToUpperInvariant() & "|" & c.XAccount.ToUpperInvariant()
+                If seenKeys.Add(key) Then
+                    dedup.Add(c)
+                End If
+            Next
+
+            Return dedup
+        End Function
+
+        ''' <summary>
+        ''' 指定モデル名に該当する同一撮影日の (衣装・キャラ, Xアカウント) 候補一覧を取得する。
+        ''' </summary>
+        Public Shared Function FindSameDayEntriesForModel(
+            modelName As String,
+            dateStr As String,
+            pair As FolderPair,
+            Optional currentPersons As IList(Of PersonEntry) = Nothing,
+            Optional excludeIndex As Integer = -1,
+            Optional xHistory As IEnumerable(Of XHistoryEntry) = Nothing,
+            Optional sceneHistoryPath As String = "") As List(Of SameDayPersonCandidate)
+
+            Dim cleanTarget As String = PhotoInfoService.CleanModelName(modelName)
+            If String.IsNullOrWhiteSpace(cleanTarget) Then Return New List(Of SameDayPersonCandidate)()
+
+            Dim rawList As New List(Of SameDayPersonCandidate)()
+
+            If currentPersons IsNot Nothing Then
+                For i As Integer = 0 To currentPersons.Count - 1
+                    If i = excludeIndex Then Continue For
+                    Dim p As PersonEntry = currentPersons(i)
+                    If p Is Nothing Then Continue For
+                    If String.Equals(PhotoInfoService.CleanModelName(p.Name), cleanTarget, StringComparison.OrdinalIgnoreCase) Then
+                        rawList.Add(New SameDayPersonCandidate() With {
+                            .ModelName = cleanTarget,
+                            .XAccount = PhotoInfoService.NormalizeXAccount(p.XAccount),
+                            .CostumeOrChar = If(p.CostumeOrChar, "").Trim(),
+                            .SourceLabel = "同一フォルダ内"
+                        })
+                    End If
+                Next
+            End If
+
+            Dim baseFolder As String = If(pair IsNot Nothing, pair.TargetFolder, "")
+            Dim extraRoots As New List(Of String)()
+            If pair IsNot Nothing Then
+                If Not String.IsNullOrWhiteSpace(pair.DevFolder) Then extraRoots.Add(pair.DevFolder)
+                If Not String.IsNullOrWhiteSpace(pair.ImportFolder) Then extraRoots.Add(pair.ImportFolder)
+            End If
+            Dim dateRoots As List(Of String) = ResolveDateRoots(baseFolder, dateStr, extraRoots)
+            Dim seenDirs As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+
+            For Each dateRoot In dateRoots
+                Dim files As String()
+                Try
+                    files = Directory.GetFiles(dateRoot, PhotoInfoService.PhotoInfoFileName, SearchOption.AllDirectories)
+                Catch
+                    files = Array.Empty(Of String)()
+                End Try
+
+                For Each f In files
+                    If String.IsNullOrWhiteSpace(f) Then Continue For
+                    Dim dir As String = If(Path.GetDirectoryName(f), "").TrimEnd("\"c)
+                    If String.IsNullOrWhiteSpace(dir) OrElse seenDirs.Contains(dir) Then Continue For
+                    seenDirs.Add(dir)
+
+                    Dim doc As PhotoInfoDocument = PhotoInfoService.Read(dir)
+                    If doc Is Nothing OrElse doc.Persons Is Nothing Then Continue For
+                    If Not IsSameDayDocument(doc, dir, dateStr) Then Continue For
+
+                    Dim relLabel As String = If(dir.Length > dateRoot.Length, dir.Substring(dateRoot.Length).TrimStart("\"c), Path.GetFileName(dir))
+                    If String.IsNullOrWhiteSpace(relLabel) Then relLabel = Path.GetFileName(dir)
+
+                    For Each p In doc.Persons
+                        If p Is Nothing Then Continue For
+                        If String.Equals(PhotoInfoService.CleanModelName(p.Name), cleanTarget, StringComparison.OrdinalIgnoreCase) Then
+                            rawList.Add(New SameDayPersonCandidate() With {
+                                .ModelName = cleanTarget,
+                                .XAccount = PhotoInfoService.NormalizeXAccount(p.XAccount),
+                                .CostumeOrChar = If(p.CostumeOrChar, "").Trim(),
+                                .SourceLabel = "同日フォルダ: " & relLabel
+                            })
+                        End If
+                    Next
+                Next
+            Next
+
+            If xHistory IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(dateStr) Then
+                For Each xh In xHistory
+                    If xh Is Nothing Then Continue For
+                    If String.Equals(PhotoInfoService.CleanModelName(xh.Name), cleanTarget, StringComparison.OrdinalIgnoreCase) AndAlso
+                       AreSameShootDate(xh.LastDate, dateStr) Then
+                        rawList.Add(New SameDayPersonCandidate() With {
+                            .ModelName = cleanTarget,
+                            .XAccount = PhotoInfoService.NormalizeXAccount(xh.XAccount),
+                            .CostumeOrChar = If(xh.CostumeOrChar, "").Trim(),
+                            .SourceLabel = "同日X履歴"
+                        })
+                    End If
+                Next
+            End If
+
+            If Not String.IsNullOrWhiteSpace(sceneHistoryPath) AndAlso Not String.IsNullOrWhiteSpace(dateStr) Then
+                For Each ent In LoadHistoryEntries(sceneHistoryPath)
+                    If ent Is Nothing Then Continue For
+                    If String.Equals(ent.ModelName, cleanTarget, StringComparison.OrdinalIgnoreCase) AndAlso
+                       AreSameShootDate(ent.LastDate, dateStr) Then
+                        rawList.Add(New SameDayPersonCandidate() With {
+                            .ModelName = cleanTarget,
+                            .XAccount = "",
+                            .CostumeOrChar = If(ent.CostumeOrChar, "").Trim(),
+                            .SourceLabel = "同日履歴"
+                        })
+                    End If
+                Next
+            End If
+
+            ' 同日データ内のXアカウントが一意なら空欄候補へ補完、同日にXが無い場合は過去X履歴から補完
+            Dim distinctSameDayX As New List(Of String)()
+            For Each c In rawList
+                If Not String.IsNullOrWhiteSpace(c.XAccount) AndAlso Not distinctSameDayX.Contains(c.XAccount, StringComparer.OrdinalIgnoreCase) Then
+                    distinctSameDayX.Add(c.XAccount)
+                End If
+            Next
+
+            Dim fallbackX As String = ""
+            If distinctSameDayX.Count = 1 Then
+                fallbackX = distinctSameDayX(0)
+            ElseIf distinctSameDayX.Count = 0 AndAlso xHistory IsNot Nothing Then
+                Dim xHit As XHistoryEntry = xHistory.FirstOrDefault(
+                    Function(x) x IsNot Nothing AndAlso
+                                String.Equals(PhotoInfoService.CleanModelName(x.Name), cleanTarget, StringComparison.OrdinalIgnoreCase) AndAlso
+                                Not String.IsNullOrWhiteSpace(x.XAccount))
+                If xHit IsNot Nothing Then
+                    fallbackX = PhotoInfoService.NormalizeXAccount(xHit.XAccount)
+                End If
+            End If
+
+            If Not String.IsNullOrWhiteSpace(fallbackX) Then
+                For Each c In rawList
+                    If String.IsNullOrWhiteSpace(c.XAccount) Then
+                        c.XAccount = fallbackX
+                    End If
+                Next
+            End If
+
+            ' より情報量の多い候補（衣装あり・Xあり）を優先して重複排除
+            Dim xWithCostume As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+            Dim costumeWithX As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+            For Each c In rawList
+                If Not String.IsNullOrWhiteSpace(c.CostumeOrChar) Then
+                    xWithCostume.Add(c.XAccount)
+                End If
+                If Not String.IsNullOrWhiteSpace(c.XAccount) Then
+                    costumeWithX.Add(c.CostumeOrChar)
+                End If
+            Next
+
+            Dim dedup As New List(Of SameDayPersonCandidate)()
+            Dim seenKeys As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+            For Each c In rawList
+                If String.IsNullOrWhiteSpace(c.CostumeOrChar) AndAlso String.IsNullOrWhiteSpace(c.XAccount) Then Continue For
+                If String.IsNullOrWhiteSpace(c.CostumeOrChar) AndAlso xWithCostume.Contains(c.XAccount) Then Continue For
+                If String.IsNullOrWhiteSpace(c.XAccount) AndAlso Not String.IsNullOrWhiteSpace(c.CostumeOrChar) AndAlso costumeWithX.Contains(c.CostumeOrChar) Then Continue For
+                Dim key As String = c.CostumeOrChar.ToUpperInvariant() & "|" & c.XAccount.ToUpperInvariant()
+                If seenKeys.Add(key) Then
+                    dedup.Add(c)
+                End If
+            Next
+
+            Return dedup
         End Function
 
         ''' <summary>

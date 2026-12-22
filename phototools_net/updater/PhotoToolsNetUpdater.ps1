@@ -31,6 +31,7 @@ $Script:SettingsPath = Join-Path $Script:ScriptDir 'updater_settings_net.json'
 $Script:ErrorLogPath = Join-Path $Script:ScriptDir 'updater_error.log'
 $Script:Utf8Bom = New-Object System.Text.UTF8Encoding($true)
 $Script:IsBusy = $false
+$Script:AutoMigratedFromClickOnce = $false
 
 function Write-Utf8BomText {
     param(
@@ -75,14 +76,17 @@ function Load-NetUpdaterSettings {
         KeepBackupCount       = 5
         AutoUnblock           = $true
         ConfirmDeleteObsolete = $true
-        AutoBuildPublish      = $true
-        PublishMode           = 'Installer'
-        PublishApp            = $true
-        PublishGigaFile       = $false
-        AutoRunSetup          = $true
-        RunTestsAfterUpdate   = $false
+        AutoBuildPublish           = $true
+        PublishMode                = 'Installer'
+        PublishApp                 = $true
+        PublishGigaFile            = $false
+        PublishLegacyScanner       = $false
+        AutoRunSetup               = $true
+        RunTestsAfterUpdate        = $false
+        MigratedToSingleFileExeV1  = $false
     }
     if (-not (Test-Path -LiteralPath $Script:SettingsPath)) {
+        $defaults['MigratedToSingleFileExeV1'] = $true
         return [PSCustomObject]$defaults
     }
     try {
@@ -99,6 +103,15 @@ function Load-NetUpdaterSettings {
         $loadedBase = ([string]$defaults['BaseFileName']).Trim()
         if ([string]::IsNullOrWhiteSpace($loadedBase)) {
             $defaults['BaseFileName'] = 'PhotoTools_Net*.zip'
+        }
+        # 旧ClickOnce既定時代に保存された updater_settings_net.json を1回だけ単一EXE (D:\PhotoTools) へ自動移行
+        if (-not [bool]$defaults['MigratedToSingleFileExeV1']) {
+            if (([string]$defaults['PublishMode']) -eq 'ClickOnce') {
+                $defaults['PublishMode'] = 'Installer'
+                $Script:AutoMigratedFromClickOnce = $true
+            }
+            $defaults['MigratedToSingleFileExeV1'] = $true
+            try { Save-NetUpdaterSettings -SettingsObj ([PSCustomObject]$defaults) } catch { }
         }
     } catch { }
     return [PSCustomObject]$defaults
@@ -489,12 +502,22 @@ function Find-VisualStudioMsBuild {
 function Get-CurrentClickOnceVersionLabel {
     param([string]$TargetDir)
     if ([string]::IsNullOrWhiteSpace($TargetDir)) { return '未検出' }
+    $appProj = Join-Path $TargetDir 'src\PhotoTools.App\PhotoTools.App.vbproj'
+    if (Test-Path -LiteralPath $appProj) {
+        try {
+            $projTxt = [System.IO.File]::ReadAllText($appProj, [System.Text.Encoding]::UTF8)
+            if ($projTxt -match '<Version>([^<]+)</Version>') {
+                $pv = $Matches[1].Trim()
+                if (-not [string]::IsNullOrWhiteSpace($pv)) { return $pv }
+            }
+        } catch { }
+    }
     $pubxml = Join-Path $TargetDir 'src\PhotoTools.App\My Project\PublishProfiles\ClickOnceProfile.pubxml'
     if (-not (Test-Path -LiteralPath $pubxml)) { return '未検出' }
     try {
-        [xml]$xml = [System.IO.File]::ReadAllText($pubxml, [System.Text.Encoding]::UTF8)
-        $ver = [string]$xml.Project.PropertyGroup.ApplicationVersion
-        $rev = [string]$xml.Project.PropertyGroup.ApplicationRevision
+        $raw = [System.IO.File]::ReadAllText($pubxml, [System.Text.Encoding]::UTF8)
+        $ver = if ($raw -match '<ApplicationVersion>([^<]+)</ApplicationVersion>') { $Matches[1].Trim() } else { '' }
+        $rev = if ($raw -match '<ApplicationRevision>([^<]+)</ApplicationRevision>') { $Matches[1].Trim() } else { '' }
         if (-not [string]::IsNullOrWhiteSpace($ver)) {
             $cleanVer = $ver -replace '\.\*$', ''
             if (-not [string]::IsNullOrWhiteSpace($rev)) {
@@ -511,7 +534,7 @@ function Check-AndHandleRunningNetApps {
         [Parameter(Mandatory = $true)][System.Windows.Forms.IWin32Window]$Owner,
         [scriptblock]$LogCallback
     )
-    $procNames = @('PhotoTools', 'PhotoTools.App', 'GigaFileUploader', 'PhotoTools.GigaFile')
+    $procNames = @('PhotoTools', 'PhotoTools.App', 'GigaFileUploader', 'PhotoTools.GigaFile', 'LegacyAccountScanner', 'PhotoTools.LegacyScanner')
     $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $procNames -contains $_.ProcessName })
     if ($running.Count -eq 0) { return $true }
 
@@ -525,9 +548,17 @@ function Check-AndHandleRunningNetApps {
     )
     if ($ans -eq [System.Windows.Forms.DialogResult]::Cancel) { return $false }
     if ($ans -eq [System.Windows.Forms.DialogResult]::Yes) {
+        $navDir = Join-Path $env:LOCALAPPDATA 'PhotoTools\window_nav'
         foreach ($p in $running) {
             try {
                 if (-not $p.HasExited) {
+                    try {
+                        if (-not (Test-Path -LiteralPath $navDir)) {
+                            New-Item -ItemType Directory -Path $navDir -Force | Out-Null
+                        }
+                        $cmdPath = Join-Path $navDir ("net_cmd_{0}.json" -f $p.Id)
+                        Write-Utf8BomText -Path $cmdPath -Content '{"Action":"shutdown"}'
+                    } catch { }
                     [void]$p.CloseMainWindow()
                     if (-not $p.WaitForExit(3000)) {
                         $p.Kill()
@@ -557,6 +588,11 @@ function Invoke-ExternalProcessLogged {
     $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
+    if ([System.IO.Path]::GetFileNameWithoutExtension($FileName) -ieq 'dotnet') {
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        $psi.StandardOutputEncoding = $utf8NoBom
+        $psi.StandardErrorEncoding = $utf8NoBom
+    }
 
     $proc = New-Object System.Diagnostics.Process
     $proc.StartInfo = $psi
@@ -625,7 +661,7 @@ function Show-PhotoToolsNetUpdaterGui {
     $anchorAll = [System.Windows.Forms.AnchorStyles]::Top -bor [System.Windows.Forms.AnchorStyles]::Bottom -bor [System.Windows.Forms.AnchorStyles]::Left -bor [System.Windows.Forms.AnchorStyles]::Right
 
     $Form = New-Object System.Windows.Forms.Form
-    $Form.Text = 'PhotoTools VB.NET版 自動更新・ビルド・ClickOnce発行ツール'
+    $Form.Text = 'PhotoTools VB.NET版 自動更新・ビルド・インストーラー発行ツール'
     $Form.Size = New-Object System.Drawing.Size(880, 760)
     $Form.MinimumSize = New-Object System.Drawing.Size(820, 680)
     $Form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
@@ -864,8 +900,8 @@ function Show-PhotoToolsNetUpdaterGui {
     $CmbPublishMode.Location = New-Object System.Drawing.Point(476, 44)
     $CmbPublishMode.Size = New-Object System.Drawing.Size(344, 25)
     $CmbPublishMode.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
-    [void]$CmbPublishMode.Items.Add('単一ファイルインストーラー (.exe) [推奨・既導入は自動更新]')
-    [void]$CmbPublishMode.Items.Add('ClickOnce 方式 (setup.exe + Application Files)')
+    [void]$CmbPublishMode.Items.Add('単一ファイルインストーラー (.exe) [推奨・D:\PhotoTools へ導入]')
+    [void]$CmbPublishMode.Items.Add('ClickOnce 方式 (旧方式・AppData\Local\Apps\2.0 へ導入)')
     [void]$CmbPublishMode.Items.Add('両方生成（単一EXE + ClickOnce）')
     $savedPubMode = [string]$Settings.PublishMode
     if ($savedPubMode -eq 'ClickOnce') {
@@ -878,18 +914,25 @@ function Show-PhotoToolsNetUpdaterGui {
     $GrpBuild.Controls.Add($CmbPublishMode)
 
     $ChkPublishApp = New-Object System.Windows.Forms.CheckBox
-    $ChkPublishApp.Text = 'PhotoTools 本体を発行 (PhotoTools_Setup.exe / ClickOnce)'
+    $ChkPublishApp.Text = 'PhotoTools 本体 (PhotoTools_Setup.exe)'
     $ChkPublishApp.Location = New-Object System.Drawing.Point(34, 76)
     $ChkPublishApp.AutoSize = $true
     $ChkPublishApp.Checked = [bool]$Settings.PublishApp
     $GrpBuild.Controls.Add($ChkPublishApp)
 
     $ChkPublishGiga = New-Object System.Windows.Forms.CheckBox
-    $ChkPublishGiga.Text = 'ギガファイル便単体も発行 (GigaFileUploader_Setup.exe / ClickOnce)'
-    $ChkPublishGiga.Location = New-Object System.Drawing.Point(398, 76)
+    $ChkPublishGiga.Text = 'ギガファイル便単体 (GigaFileUploader)'
+    $ChkPublishGiga.Location = New-Object System.Drawing.Point(286, 76)
     $ChkPublishGiga.AutoSize = $true
     $ChkPublishGiga.Checked = [bool]$Settings.PublishGigaFile
     $GrpBuild.Controls.Add($ChkPublishGiga)
+
+    $ChkPublishLegacy = New-Object System.Windows.Forms.CheckBox
+    $ChkPublishLegacy.Text = '過去アカウント発掘ツール (LegacyAccountScanner)'
+    $ChkPublishLegacy.Location = New-Object System.Drawing.Point(530, 76)
+    $ChkPublishLegacy.AutoSize = $true
+    $ChkPublishLegacy.Checked = [bool]$Settings.PublishLegacyScanner
+    $GrpBuild.Controls.Add($ChkPublishLegacy)
 
     $ChkAutoSetup = New-Object System.Windows.Forms.CheckBox
     $ChkAutoSetup.Text = '発行完了後にインストーラーを自動起動して最新版へ更新'
@@ -910,7 +953,7 @@ function Show-PhotoToolsNetUpdaterGui {
     $LblModeHint.Size = New-Object System.Drawing.Size(786, 18)
     $LblModeHint.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
     $LblModeHint.Font = New-Object System.Drawing.Font('Meiryo UI', [float]8)
-    $LblModeHint.Text = '単一EXEは publish\Installer\ へ出力（MSBuild不要）。既導入PCでは自動でアップデートモードになります。'
+    $LblModeHint.Text = '単一EXEは publish\Installer\ へ出力し D:\PhotoTools へ配置します（既導入は自動更新・旧ClickOnceショートカット整理対応）。'
     $GrpBuild.Controls.Add($LblModeHint)
 
     # アクションバー
@@ -998,8 +1041,10 @@ function Show-PhotoToolsNetUpdaterGui {
             PublishMode           = (& $getSelectedPublishMode)
             PublishApp            = $ChkPublishApp.Checked
             PublishGigaFile       = $ChkPublishGiga.Checked
-            AutoRunSetup          = $ChkAutoSetup.Checked
-            RunTestsAfterUpdate   = $ChkRunTests.Checked
+            PublishLegacyScanner  = $ChkPublishLegacy.Checked
+            AutoRunSetup               = $ChkAutoSetup.Checked
+            RunTestsAfterUpdate        = $ChkRunTests.Checked
+            MigratedToSingleFileExeV1  = $true
         }
         Save-NetUpdaterSettings -SettingsObj $obj
     }
@@ -1009,6 +1054,7 @@ function Show-PhotoToolsNetUpdaterGui {
         $CmbPublishMode.Enabled = $en
         $ChkPublishApp.Enabled = $en
         $ChkPublishGiga.Enabled = $en
+        $ChkPublishLegacy.Enabled = $en
         $ChkAutoSetup.Enabled = $en
     }
 
@@ -1097,8 +1143,8 @@ function Show-PhotoToolsNetUpdaterGui {
             throw "PhotoTools.sln が見つかりません: $slnPath"
         }
 
-        if (-not $ChkPublishApp.Checked -and -not $ChkPublishGiga.Checked) {
-            & $appendLog '発行対象（本体 / ギガファイル便単体）がどちらも未選択のため発行工程をスキップします。'
+        if (-not $ChkPublishApp.Checked -and -not $ChkPublishGiga.Checked -and -not $ChkPublishLegacy.Checked) {
+            & $appendLog '発行対象（本体 / ギガファイル便単体 / 過去アカウント発掘ツール）がいずれも未選択のため発行工程をスキップします。'
             return
         }
 
@@ -1141,24 +1187,23 @@ function Show-PhotoToolsNetUpdaterGui {
                 throw "BuildSingleFileInstaller.ps1 が見つかりません: $instScript"
             }
 
-            $instTarget = if ($ChkPublishApp.Checked -and $ChkPublishGiga.Checked) {
-                'Both'
-            } elseif ($ChkPublishApp.Checked) {
-                'App'
-            } else {
-                'GigaFile'
-            }
+            $instTargets = New-Object System.Collections.ArrayList
+            if ($ChkPublishApp.Checked) { [void]$instTargets.Add('App') }
+            if ($ChkPublishGiga.Checked) { [void]$instTargets.Add('GigaFile') }
+            if ($ChkPublishLegacy.Checked) { [void]$instTargets.Add('LegacyScanner') }
 
-            & $appendLog '------------------------------------------------------------'
-            & $appendLog "[単一インストーラー生成] 対象=$instTarget -> publish\Installer\"
-            $psArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$instScript`" -TargetDir `"$TargetDir`" -Target $instTarget -SkipRestore"
-            $rcInst = Invoke-ExternalProcessLogged `
-                -FileName 'powershell.exe' `
-                -Arguments $psArgs `
-                -WorkingDirectory $TargetDir `
-                -LogCallback $appendLog
-            if ($rcInst -ne 0) {
-                throw "単一ファイルインストーラーの生成に失敗しました (ExitCode=$rcInst)。ログ上部のエラー内容をご確認ください。"
+            foreach ($instTarget in $instTargets) {
+                & $appendLog '------------------------------------------------------------'
+                & $appendLog "[単一インストーラー生成] 対象=$instTarget -> publish\Installer\"
+                $psArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$instScript`" -TargetDir `"$TargetDir`" -Target $instTarget -SkipRestore"
+                $rcInst = Invoke-ExternalProcessLogged `
+                    -FileName 'powershell.exe' `
+                    -Arguments $psArgs `
+                    -WorkingDirectory $TargetDir `
+                    -LogCallback $appendLog
+                if ($rcInst -ne 0) {
+                    throw "単一ファイルインストーラーの生成に失敗しました (Target=$instTarget / ExitCode=$rcInst)。ログ上部のエラー内容をご確認ください。"
+                }
             }
 
             $instOutDir = Join-Path $TargetDir 'publish\Installer'
@@ -1176,6 +1221,13 @@ function Show-PhotoToolsNetUpdaterGui {
                     [void]$singleExeLaunchList.Add($gigaSetupExe)
                 }
             }
+            if ($ChkPublishLegacy.Checked) {
+                $legacySetupExe = Join-Path $instOutDir 'LegacyAccountScanner_Setup.exe'
+                if (Test-Path -LiteralPath $legacySetupExe) {
+                    & $appendLog "単一EXE出力成功: $legacySetupExe"
+                    [void]$singleExeLaunchList.Add($legacySetupExe)
+                }
+            }
         }
 
         if ($needClickOnce) {
@@ -1185,11 +1237,10 @@ function Show-PhotoToolsNetUpdaterGui {
                 $profileRev = 1
                 if (Test-Path -LiteralPath $PubxmlPath) {
                     try {
-                        [xml]$px = Get-Content -LiteralPath $PubxmlPath -Raw -Encoding UTF8
-                        $av = [string]$px.Project.PropertyGroup.ApplicationVersion
-                        if ($av -match '^(\d+\.\d+\.\d+)') { $baseMajorMinorBuild = $Matches[1] }
+                        $pxRaw = [System.IO.File]::ReadAllText($PubxmlPath, [System.Text.Encoding]::UTF8)
+                        if ($pxRaw -match '<ApplicationVersion>\s*(\d+\.\d+\.\d+)') { $baseMajorMinorBuild = $Matches[1] }
                         $rv = 0
-                        if ([int]::TryParse([string]$px.Project.PropertyGroup.ApplicationRevision, [ref]$rv) -and $rv -ge 0) {
+                        if ($pxRaw -match '<ApplicationRevision>\s*(\d+)\s*</ApplicationRevision>' -and [int]::TryParse($Matches[1], [ref]$rv) -and $rv -ge 0) {
                             $profileRev = $rv
                         }
                     } catch {}
@@ -1347,7 +1398,12 @@ function Show-PhotoToolsNetUpdaterGui {
             }
         }
 
-        $launchTargets = if ($singleExeLaunchList.Count -gt 0) { $singleExeLaunchList } else { $clickOnceLaunchList }
+        $launchTargets = @()
+        if ($singleExeLaunchList.Count -gt 0) {
+            $launchTargets = @($singleExeLaunchList.ToArray())
+        } elseif ($clickOnceLaunchList.Count -gt 0) {
+            $launchTargets = @($clickOnceLaunchList.ToArray())
+        }
         if ($ChkAutoSetup.Checked -and $launchTargets.Count -gt 0) {
             & $appendLog '------------------------------------------------------------'
             foreach ($setupExe in $launchTargets) {
@@ -1610,6 +1666,9 @@ function Show-PhotoToolsNetUpdaterGui {
         try { & $refreshEnvironment } catch { & $appendLog "[WARN] $($_.Exception.Message)" }
         try { & $refreshZipCandidates '' } catch { & $appendLog "[WARN] $($_.Exception.Message)" }
         & $appendLog 'PhotoTools VB.NET版 自動更新・発行ツールを起動しました。'
+        if ($Script:AutoMigratedFromClickOnce) {
+            & $appendLog '[自動切替] 旧ClickOnce設定(AppData\Local\Apps\2.0)を検出したため、D:\PhotoTools へ配置する「単一ファイルインストーラー (.exe)」モードへ自動切替しました。'
+        }
     })
 
     [void]$Form.ShowDialog()

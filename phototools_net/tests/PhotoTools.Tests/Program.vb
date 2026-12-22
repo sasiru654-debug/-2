@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -8,6 +8,8 @@ Imports System.Drawing.Imaging
 Imports System.IO
 Imports System.IO.Compression
 Imports System.Text
+Imports System.Threading
+Imports System.Threading.Tasks
 Imports PhotoTools.Core.Infrastructure
 Imports PhotoTools.Core.Models
 Imports PhotoTools.Core.Services
@@ -20,7 +22,7 @@ Public Module Program
     Public Function Main(args As String()) As Integer
         Console.OutputEncoding = Encoding.UTF8
         Console.WriteLine("============================================================")
-        Console.WriteLine(" PhotoTools.Net 自動検証テストランナー（ゼロNuGet / サンドボックス実行）")
+        Console.WriteLine(" PhotoTools.Net 自動検証テストランナー（サンドボックス実行 / 全24項目）")
         Console.WriteLine("============================================================")
 
         Dim sandbox As String = Path.Combine(Path.GetTempPath(), "PhotoToolsNet_Test_" & Guid.NewGuid().ToString("N"))
@@ -34,7 +36,7 @@ Public Module Program
             RunTest("5. ExcelLedgerService: 22列OpenXML・HYPERLINK・読取専用推奨・閲覧用コピー", Sub() TestExcelLedgerWriteRead(sandbox))
             RunTest("6. ExcelLedgerService: 全8ルート横断補完・リンク切れ修復・オフライン保護", Sub() TestExcelBackfillAndHeal(sandbox))
             RunTest("7. MegaService: URL末尾括弧除外＆リモートパス最優先解決", Sub() TestMegaService(sandbox))
-            RunTest("8. MessageTemplateService: 複数フォルダ・個撮/複数ラベル自動整形", Sub() TestMessageTemplates(sandbox))
+            RunTest("8. MessageTemplateService: 複数フォルダ・統一リンク見出し・連番/併用自動整形", Sub() TestMessageTemplates(sandbox))
             RunTest("9. DpapiHelper: CurrentUser 暗号化／復号ラウンドトリップ", Sub() TestDpapiRoundTrip())
             RunTest("10. InstallStateService / XHistoryService / 同一モデル関連フォルダ横断検索", Sub() TestClickOnceXHistoryAndRelatedFolders(sandbox))
             RunTest("11. GigaFileService: 自動ZIP命名（1名・複数人・scene補完・空欄省略）", Sub() TestGigaFileAutoZipNaming(sandbox))
@@ -45,6 +47,12 @@ Public Module Program
             RunTest("16. WorkflowStepsService: Step4 固定現像出力先移動・非画像/サブフォルダ除外・上書き制御・同一パスガード・2段パイプライン", Sub() TestStep4OutputFolderMoveAndPipeline(sandbox))
             RunTest("17. LuminarNeoLauncherService & ConfigService: Step3 RAW優先/取込元フォールバック・EXE解決・クリップボード・設定往復", Sub() TestLuminarNeoLauncherAndConfigRoundTrip(sandbox))
             RunTest("18. FolderInfoTipService: desktop.ini(UTF-16 LE BOM)生成・既存設定保護・保存連動・一括反映・ZIP除外・移動安全削除", Sub() TestFolderInfoTipServiceAndSafety(sandbox))
+            RunTest("19. ResidentMode & ResidentBackgroundHost: [Resident]設定往復・自動起動コマンド・InstallState・バックグラウンド実行/障害隔離", Sub() TestResidentModeAndBackgroundHost(sandbox))
+            RunTest("20. FolderPairService.EnumerateSameDayFolders: Dev/Import統合・自然順・子孫階層・除外ガード・状態ラベル", Sub() TestSameDayFolderNavigation(sandbox))
+            RunTest("21. SqliteDbService & SqliteBackupService: 全7テーブル初期化・WAL・1日1回/7世代整理・整合性検証付き復元", Sub() TestSqliteFoundationBackupAndRestore(sandbox))
+            RunTest("22. DbMigrationService & HybridSyncService & FolderCountCache: 非破壊移行・オフライン保護・保留同期・定型文DB・枚数集計", Sub() TestSqliteMigrationHybridSyncAndTemplates(sandbox))
+            RunTest("23. ModelRepository & DeliveryLogRepository: 名寄せ統合・旧名/旧ID横断検索・過去履歴・送付ログ自動記録・リネーム追従", Sub() TestModelAliasMergeCrossSearchAndDeliveryLogs(sandbox))
+            RunTest("24. MasterStageService: アーカイブ移動の進捗報告（残りファイル数・容量・対象ルート）＆安全中断", Sub() TestArchiveMoveProgressAndSafeCancel(sandbox))
         Finally
             Try
                 If Directory.Exists(sandbox) Then Directory.Delete(sandbox, True)
@@ -76,6 +84,12 @@ Public Module Program
     Private Sub AssertEqual(expected As String, actual As String, label As String)
         If Not String.Equals(expected, actual, StringComparison.Ordinal) Then
             Throw New InvalidOperationException(String.Format("{0}: expected='{1}', actual='{2}'", label, expected, actual))
+        End If
+    End Sub
+
+    Private Sub AssertEqual(expected As Integer, actual As Integer, label As String)
+        If expected <> actual Then
+            Throw New InvalidOperationException(String.Format("{0}: expected={1}, actual={2}", label, expected, actual))
         End If
     End Sub
 
@@ -259,6 +273,13 @@ Public Module Program
         AssertTrue(readBack.Count = 1, "読込行数=1")
         AssertEqual("モデルA", readBack(0).ModelName, "ModelName 読込一致")
         AssertEqual(cfg.DevelopedRoot, readBack(0).DevBaseFolder, "DevBaseFolder 読込一致")
+
+        ' 台帳ツリービューア末端行のフォルダ名解決（子・孫・日付直下・FolderName補完・空フォールバック）
+        AssertEqual("01_model_a", ExcelLedgerService.ResolveTreeFolderLabel(readBack(0), "2026_05_01"), "子フォルダ名が解決されること")
+        AssertEqual("01_model_a\衣装2", ExcelLedgerService.ResolveTreeFolderLabel(New LedgerRow() With {.RelativePath = "2026\2026_05_01\01_model_a\衣装2", .FolderName = "衣装2"}, "2026_05_01"), "孫フォルダは子\孫形式で解決されること")
+        AssertEqual("2026_05_01", ExcelLedgerService.ResolveTreeFolderLabel(New LedgerRow() With {.RelativePath = "2026\2026_05_01", .FolderName = "2026_05_01"}, "2026/05/01"), "日付直下フォルダ時は日付フォルダ名が返ること")
+        AssertEqual("03_fallback", ExcelLedgerService.ResolveTreeFolderLabel(New LedgerRow() With {.RelativePath = "", .FolderName = "03_fallback"}, "2026/05/01"), "RelativePath空時はFolderNameが使われること")
+        AssertEqual("2026/05/01", ExcelLedgerService.ResolveTreeFolderLabel(New LedgerRow() With {.RelativePath = "", .FolderName = ""}, "2026/05/01"), "両方空時はフォールバック日付が返ること")
     End Sub
 
     Private Sub TestExcelBackfillAndHeal(sandbox As String)
@@ -324,9 +345,50 @@ Public Module Program
             }
         }
         Dim msg As String = MessageTemplateService.BuildMessage("", "Aさん", "@a_san", New List(Of ComposerFolderRecord)() From {rec1, rec2}, True, "※MEGA注意文", "", "")
-        AssertTrue(msg.Contains("個撮リンク１"), "個撮リンク１ラベル生成")
-        AssertTrue(msg.Contains("複数リンク１"), "複数リンク１ラベル生成")
+        AssertTrue(msg.Contains("個人" & ControlChars.CrLf & "https://mega.nz/folder/single#1"), "1人フォルダ単数時の『個人』見出し生成")
+        AssertTrue(msg.Contains("衣装1（Aさん）、衣装2（Bさん）" & ControlChars.CrLf & "https://mega.nz/folder/multi#2"), "複数人フォルダのキャラ（名前）見出し生成")
         AssertTrue(msg.Contains("※MEGA注意文"), "MEGAコメント挿入")
+
+        ' 1人フォルダ2件＋同一複数人構成2件の場合は連番付与、MEGA+ギガファイル便併用時はサービスラベル付与
+        Dim rec1b As New ComposerFolderRecord() With {
+            .FolderName = "01b_single",
+            .PhotoInfo = New PhotoInfoDocument() With {
+                .ShootDate = "2026_05_01",
+                .EventName = "イベントX",
+                .MegaLink = "https://mega.nz/folder/single#1b",
+                .GigaFileLink = "https://xgf.nu/test1b",
+                .DlPassword = "1234",
+                .GigaFileExpiry = "2099/12/31",
+                .Persons = New List(Of PersonEntry)() From {New PersonEntry() With {.Name = "Aさん", .XAccount = "@a_san", .CostumeOrChar = "衣装1"}}
+            }
+        }
+        Dim rec2b As New ComposerFolderRecord() With {
+            .FolderName = "02b_multi",
+            .PhotoInfo = New PhotoInfoDocument() With {
+                .ShootDate = "2026_05_01",
+                .EventName = "イベントX",
+                .MegaLink = "https://mega.nz/folder/multi#2b",
+                .Persons = New List(Of PersonEntry)() From {
+                    New PersonEntry() With {.Name = "Aさん", .CostumeOrChar = "衣装1"},
+                    New PersonEntry() With {.Name = "Bさん", .CostumeOrChar = "衣装2"}
+                }
+            }
+        }
+        Dim msgMulti As String = MessageTemplateService.BuildMessage(
+            "{データリンク}",
+            "Aさん",
+            "@a_san",
+            New List(Of ComposerFolderRecord)() From {rec1, rec1b, rec2, rec2b},
+            includeMega:=True,
+            includeGigaFile:=True,
+            megaCommentBody:="※MEGA注意文",
+            dlPassword:="",
+            expiryText:="")
+        AssertTrue(msgMulti.Contains("個人1") AndAlso msgMulti.Contains("個人2"), "1人フォルダ複数時の『個人1』『個人2』連番生成")
+        AssertTrue(msgMulti.Contains("衣装1（Aさん）、衣装2（Bさん） 1") AndAlso msgMulti.Contains("衣装1（Aさん）、衣装2（Bさん） 2"), "同一複数人パターン複数時の末尾連番生成")
+        AssertTrue(msgMulti.Contains("MEGA：https://mega.nz/folder/single#1b"), "MEGA+ギガ併用時のMEGAラベル生成")
+        AssertTrue(msgMulti.Contains("ギガファイル便：https://xgf.nu/test1b"), "MEGA+ギガ併用時のギガファイル便ラベル生成")
+        AssertTrue(msgMulti.Contains("DLパスワード：1234") AndAlso msgMulti.Contains("保持期間：2099/12/31まで"), "DLパスワード・保持期間の自動付与")
 
         Dim msgB As String = MessageTemplateService.BuildMessage("{名前}様 / {Xアカウント} / {X_URL} / {衣装}", "Bさん", "@b_san", New List(Of ComposerFolderRecord)() From {rec2}, True, "", "", "")
         AssertTrue(msgB.Contains("Bさん様"), "送信先Bさんへの名前切替")
@@ -544,7 +606,7 @@ Public Module Program
             .AppId = SingleFileInstallerService.AppIdGigaFile,
             .TargetKind = "GigaFile",
             .DisplayName = "ギガファイル便アップローダー",
-            .Version = "1.2.12",
+            .Version = "1.2.13",
             .MainExeName = "GigaFileUploader.exe",
             .DefaultInstallFolderName = "PhotoTools"
         }
@@ -561,7 +623,7 @@ Public Module Program
         AssertTrue(File.Exists(Path.Combine(installDir, SingleFileInstallerService.GetManifestFileName(SingleFileInstallerService.AppIdGigaFile))), "ギガ便別マニフェスト生成")
 
         ' 3) v1.2.0 ペイロードZIPで本体を自動アップデート（既導入検出 -> 上書き -> 旧DLL整理 -> 共存EXE・settings.ini・data・旧PS保持）
-        Dim existingAfterV1 As ExistingInstallInfo = SingleFileInstallerService.DetectExistingInstall(metaV1, overrideDefaultDir:=installDir)
+        Dim existingAfterV1 As ExistingInstallInfo = SingleFileInstallerService.DetectExistingInstall(metaV1, overrideDefaultDir:=installDir, skipSystemLookup:=True)
         AssertTrue(existingAfterV1.IsInstalled, "マニフェスト経由で既導入検出")
         AssertEqual("1.1.0", existingAfterV1.InstalledVersion, "導入済みバージョン 1.1.0 検出")
 
@@ -593,7 +655,68 @@ Public Module Program
         Dim updatedMf As InstalledAppManifest = SingleFileInstallerService.LoadManifest(installDir, SingleFileInstallerService.AppIdPhotoTools)
         Dim gigaMf As InstalledAppManifest = SingleFileInstallerService.LoadManifest(installDir, SingleFileInstallerService.AppIdGigaFile)
         AssertEqual("1.2.0", updatedMf.Version, "本体マニフェストが v1.2.0 に更新されること")
-        AssertEqual("1.2.12", gigaMf.Version, "ギガ便マニフェストが独立維持されること")
+        AssertEqual("1.2.13", gigaMf.Version, "ギガ便マニフェストが独立維持されること")
+
+        ' 4) ClickOnce キャッシュ領域 (\Apps\2.0\) の判定・拒否と旧 .appref-ms ショートカット整理
+        Dim clickOnceExe As String = "C:\Users\sasuke\AppData\Local\Apps\2.0\J8JHPEGD.M9Q\QL2YR6OZ.5WM\phot..tion_0000\PhotoTools.exe"
+        AssertTrue(SingleFileInstallerService.IsClickOncePath(clickOnceExe), "ClickOnce Apps\2.0 パスが正しく検出されること")
+        AssertTrue(Not SingleFileInstallerService.IsClickOncePath("D:\PhotoTools\PhotoTools.exe"), "D:\PhotoTools は ClickOnce 扱いにならないこと")
+        AssertTrue(Not String.IsNullOrEmpty(SingleFileInstallerService.ValidateInstallDir("C:\Users\sasuke\AppData\Local\Apps\2.0\abc")), "Apps\2.0 配下はインストール先として拒否されること")
+
+        Dim fakeDesktop As String = Path.Combine(sandbox, "clickonce_sc_desktop")
+        Dim fakePrograms As String = Path.Combine(sandbox, "clickonce_sc_programs")
+        Dim fakeProgramsPt As String = Path.Combine(fakePrograms, "PhotoTools")
+        Directory.CreateDirectory(fakeDesktop)
+        Directory.CreateDirectory(fakeProgramsPt)
+        Dim oldAppRefDesk As String = Path.Combine(fakeDesktop, "PhotoTools (VB.NET).appref-ms")
+        Dim oldAppRefMenu As String = Path.Combine(fakeProgramsPt, "PhotoTools.appref-ms")
+        Dim otherAppRef As String = Path.Combine(fakeDesktop, "OtherApp.appref-ms")
+        Dim newLnk As String = Path.Combine(fakeDesktop, "PhotoTools (VB.NET).lnk")
+        File.WriteAllText(oldAppRefDesk, "dummy")
+        File.WriteAllText(oldAppRefMenu, "dummy")
+        File.WriteAllText(otherAppRef, "dummy")
+        File.WriteAllText(newLnk, "dummy")
+
+        Dim cleanedSc As List(Of String) = SingleFileInstallerService.CleanupLegacyClickOnceShortcuts("App", fakeDesktop, fakePrograms)
+        AssertTrue(cleanedSc.Count = 2, "旧PhotoToolsの .appref-ms ショートカット2件が整理されること")
+        AssertTrue(Not File.Exists(oldAppRefDesk) AndAlso Not File.Exists(oldAppRefMenu), "旧ClickOnce .appref-ms が削除されること")
+        AssertTrue(File.Exists(otherAppRef), "無関係なアプリの .appref-ms は保護されること")
+        AssertTrue(File.Exists(newLnk), "新しい .lnk ショートカットは保護されること")
+
+        ' 5) D:\PhotoTools 内旧PS版不要ファイル整理（settings.ini・data・logs・VB.NET本体・ユーザー独自ファイルは完全保護）
+        Directory.CreateDirectory(Path.Combine(installDir, "common"))
+        Directory.CreateDirectory(Path.Combine(installDir, "editor"))
+        Directory.CreateDirectory(Path.Combine(installDir, "workflow"))
+        Directory.CreateDirectory(Path.Combine(installDir, "gigafile"))
+        Directory.CreateDirectory(Path.Combine(installDir, "icons"))
+        Directory.CreateDirectory(Path.Combine(installDir, "tests"))
+        Directory.CreateDirectory(Path.Combine(installDir, "updater"))
+        Directory.CreateDirectory(Path.Combine(installDir, "logs"))
+        File.WriteAllText(Path.Combine(installDir, "common", "Config.ps1"), "# old")
+        File.WriteAllText(Path.Combine(installDir, "StartPhotoToolsMaster.bat"), "@echo off")
+        File.WriteAllText(Path.Combine(installDir, "updater", "PhotoToolsUpdater.ps1"), "# old updater")
+        File.WriteAllText(Path.Combine(installDir, "logs", "app.log"), "keep log")
+        File.WriteAllText(Path.Combine(installDir, "user_note.txt"), "keep custom note")
+
+        Dim legacyFound As List(Of String) = SingleFileInstallerService.FindLegacyPowerShellArtifacts(installDir)
+        AssertTrue(legacyFound.Count >= 9, "旧PS版の不要ファイル・フォルダが検出されること")
+        Dim legacyRemoved As List(Of String) = SingleFileInstallerService.CleanupLegacyPowerShellArtifacts(installDir)
+        AssertEqual(legacyFound.Count, legacyRemoved.Count, "検出した旧PS版不要ファイルが全件削除されること")
+        AssertTrue(Not File.Exists(legacyPs) AndAlso Not File.Exists(Path.Combine(installDir, "StartPhotoToolsMaster.bat")), "旧PSルートファイルが削除されること")
+        AssertTrue(Not Directory.Exists(Path.Combine(installDir, "common")) AndAlso Not Directory.Exists(Path.Combine(installDir, "updater")), "旧PSサブフォルダが削除されること")
+        AssertTrue(File.Exists(userIni), "整理後も settings.ini が保護されること")
+        AssertTrue(File.Exists(dataHistory), "整理後も data\\ が保護されること")
+        AssertTrue(File.Exists(Path.Combine(installDir, "logs", "app.log")), "整理後も logs\\ が保護されること")
+        AssertTrue(File.Exists(Path.Combine(installDir, "user_note.txt")), "整理後もユーザー独自ファイルが保護されること")
+        AssertTrue(File.Exists(Path.Combine(installDir, "PhotoTools.exe")) AndAlso File.Exists(Path.Combine(installDir, "GigaFileUploader.exe")), "整理後もVB.NET実行ファイルが保護されること")
+
+        ' .NET ソースリポジトリ誤削除防止ガード検証
+        Dim fakeRepo As String = Path.Combine(sandbox, "fake_net_repo")
+        Directory.CreateDirectory(Path.Combine(fakeRepo, "updater"))
+        File.WriteAllText(Path.Combine(fakeRepo, "PhotoTools.sln"), "sln")
+        File.WriteAllText(Path.Combine(fakeRepo, "StartUpdater.bat"), "@echo off")
+        File.WriteAllText(Path.Combine(fakeRepo, "updater", "PhotoToolsNetUpdater.ps1"), "# net updater")
+        AssertTrue(SingleFileInstallerService.FindLegacyPowerShellArtifacts(fakeRepo).Count = 0, "PhotoTools.sln を含むフォルダは整理対象外として完全保護されること")
     End Sub
 
     Private Sub TestSampleImageDualSourcesAndThumbnails(sandbox As String)
@@ -721,18 +844,18 @@ Public Module Program
         Directory.CreateDirectory(Path.Combine(devDate, "衝突モデル"))
 
         ' 写真情報.txt を現像後フォルダへ保存（子・孫・02）
-        PhotoInfoService.Save(Path.Combine(devDate, "01"), New PhotoInfoDocument() With {
+        PhotoInfoService.Write(New PhotoInfoDocument() With {
             .ShootDate = dateKey,
             .Persons = New List(Of PersonEntry)() From {New PersonEntry() With {.Name = "山田花子", .CostumeOrChar = "フリーレン"}}
-        }, cfg)
-        PhotoInfoService.Save(Path.Combine(devDate, "01", "subA"), New PhotoInfoDocument() With {
+        }, Path.Combine(devDate, "01", PhotoInfoService.PhotoInfoFileName))
+        PhotoInfoService.Write(New PhotoInfoDocument() With {
             .ShootDate = dateKey,
             .Persons = New List(Of PersonEntry)() From {New PersonEntry() With {.Name = "佐藤太郎", .CostumeOrChar = "フェルン"}}
-        }, cfg)
-        PhotoInfoService.Save(Path.Combine(devDate, "02"), New PhotoInfoDocument() With {
+        }, Path.Combine(devDate, "01", "subA", PhotoInfoService.PhotoInfoFileName))
+        PhotoInfoService.Write(New PhotoInfoDocument() With {
             .ShootDate = dateKey,
             .Persons = New List(Of PersonEntry)() From {New PersonEntry() With {.Name = "衝突モデル", .CostumeOrChar = ""}}
-        }, cfg)
+        }, Path.Combine(devDate, "02", PhotoInfoService.PhotoInfoFileName))
 
         ' フルパス230文字超過ガード検証
         Dim deepPlan As New List(Of FolderRenamePlanItem)() From {
@@ -756,10 +879,10 @@ Public Module Program
             New LedgerRow() With {.ShootDate = dateKey, .ModelName = "佐藤太郎", .RelativePath = dateKey & "\01\subA", .FolderName = "subA", .ImportBaseFolder = cfg.ImportRoot1, .DevBaseFolder = cfg.DevelopedRoot, .RawBaseFolder = cfg.RawSaveRoot, .PersonIndex = "1"}
         })
 
-        ' 一括計画生成（日付ルートは含まれないこと）
+        ' 一括計画生成（日付ルートは含まれないこと：01, 01\subA, 02, 既存衝突モデルの計4件）
         Dim opts As New FolderRenameOptions() With {.Pattern = FolderRenamePattern.NameAndCharacter, .MultiPersonMode = FolderRenameMultiPersonMode.FirstPerson}
-        Dim plans As List(Of FolderRenamePlanItem) = FolderRenameService.BuildPlansForDateFolder(impDate, rawDate, devDate, cfg, opts)
-        AssertTrue(plans.Count = 3, "子・孫の3件が計画されること（日付ルート除外）")
+        Dim plans As List(Of FolderRenamePlanItem) = FolderRenameService.BuildPlansForDateFolder(impDate, rawDate, devDate, opts)
+        AssertTrue(plans.Count = 4 AndAlso Not plans.Exists(Function(p) String.IsNullOrEmpty(p.RelativeSubPath)), "子・孫の4件（01, 01\subA, 02, 衝突モデル）が計画され、日付ルートが除外されること")
 
         Dim planConflict As FolderRenamePlanItem = Nothing
         For Each pl In plans
@@ -953,6 +1076,10 @@ Public Module Program
         AssertEqual(fakeExe, launchRes.ExePath, "解決済みEXEパスが一致すること")
         AssertTrue(launchRes.CopiedToClipboard AndAlso String.Equals(copiedPath, rawDate, StringComparison.Ordinal), "対象フォルダパスがクリップボードへコピーされること")
 
+        Dim launchPsi As System.Diagnostics.ProcessStartInfo = LuminarNeoLauncherService.BuildLaunchProcessStartInfo(fakeExe)
+        AssertEqual(fakeExe, launchPsi.FileName, "Luminar Neo 起動 ProcessStartInfo の FileName が一致すること")
+        AssertEqual("", launchPsi.Arguments, "フォルダ引数渡しエラー防止のため Arguments が空であること")
+
         ' 4) ConfigService ラウンドトリップ（DevelopOutputFolder / AutoMoveFromOutputFolder / LuminarNeoExePath）
         ConfigService.Save(cfg)
         Dim reloaded As AppConfig = ConfigService.Load(cfg.IniPath)
@@ -1038,6 +1165,521 @@ Public Module Program
         ConfigService.Save(cfg)
         Dim reloaded As AppConfig = ConfigService.Load(cfg.IniPath)
         AssertTrue(Not reloaded.EnableFolderInfoTip, "[Explorer] EnableFolderInfoTip=False が保存・復元されること")
+    End Sub
+
+    Private NotInheritable Class TestDummyResidentTask
+        Implements IResidentBackgroundTask
+
+        Private ReadOnly _id As String
+        Private ReadOnly _enabled As Boolean
+        Private ReadOnly _shouldThrow As Boolean
+        Public Property RunCount As Integer = 0
+
+        Public Sub New(id As String, enabled As Boolean, Optional shouldThrow As Boolean = False)
+            _id = id
+            _enabled = enabled
+            _shouldThrow = shouldThrow
+        End Sub
+
+        Public ReadOnly Property TaskId As String Implements IResidentBackgroundTask.TaskId
+            Get
+                Return _id
+            End Get
+        End Property
+
+        Public ReadOnly Property DisplayName As String Implements IResidentBackgroundTask.DisplayName
+            Get
+                Return _id
+            End Get
+        End Property
+
+        Public ReadOnly Property IntervalSeconds As Integer Implements IResidentBackgroundTask.IntervalSeconds
+            Get
+                Return 60
+            End Get
+        End Property
+
+        Public Function IsEnabled(cfg As AppConfig) As Boolean Implements IResidentBackgroundTask.IsEnabled
+            Return _enabled AndAlso cfg IsNot Nothing AndAlso cfg.EnableResidentMode
+        End Function
+
+        Public Function ExecuteTickAsync(cfg As AppConfig, ct As CancellationToken) As Task Implements IResidentBackgroundTask.ExecuteTickAsync
+            If _shouldThrow Then
+                Throw New InvalidOperationException("simulated background task failure")
+            End If
+            RunCount += 1
+            Return Task.CompletedTask
+        End Function
+    End Class
+
+    Private Sub TestResidentModeAndBackgroundHost(sandbox As String)
+        Dim cfg As AppConfig = CreateSandboxConfig(sandbox, "resident_test")
+
+        ' 1) [Resident] 既定値と ConfigService ラウンドトリップ（常駐OFF切替含む）
+        AssertTrue(cfg.EnableResidentMode, "既定で EnableResidentMode=True であること")
+        AssertTrue(cfg.StartWithWindows, "既定で StartWithWindows=True であること")
+        AssertTrue(cfg.ShowTrayBalloon, "既定で ShowTrayBalloon=True であること")
+
+        cfg.EnableResidentMode = False
+        cfg.StartWithWindows = False
+        cfg.ShowTrayBalloon = False
+        ConfigService.Save(cfg)
+
+        Dim reloadedOff As AppConfig = ConfigService.Load(cfg.IniPath)
+        AssertTrue(Not reloadedOff.EnableResidentMode, "[Resident] EnableResidentMode=False が保存・復元されること")
+        AssertTrue(Not reloadedOff.StartWithWindows, "[Resident] StartWithWindows=False が保存・復元されること")
+        AssertTrue(Not reloadedOff.ShowTrayBalloon, "[Resident] ShowTrayBalloon=False が保存・復元されること")
+
+        ' 2) Windows スタートアップ起動コマンド生成（--tray 付き・引用符保護）
+        Dim startupCmd As String = OsRegistrationService.BuildWindowsStartupCommand("D:\PhotoTools\PhotoTools.exe")
+        AssertEqual("""D:\PhotoTools\PhotoTools.exe"" --tray", startupCmd, "HKCU Run 用コマンドが --tray 付きで生成されること")
+        AssertEqual("", OsRegistrationService.BuildWindowsStartupCommand("   "), "空パスでは空文字を返すこと")
+
+        ' 3) InstallStateService の EnableWindowsStartup 永続化
+        Dim statePath As String = Path.Combine(sandbox, "resident_install_state.json")
+        Dim st As New InstallState() With {
+            .SetupCompleted = True,
+            .LastRegisteredExePath = "D:\PhotoTools\PhotoTools.exe",
+            .EnableWindowsStartup = False
+        }
+        InstallStateService.SaveState(st, statePath)
+        Dim loadedSt As InstallState = InstallStateService.LoadState(statePath)
+        AssertTrue(loadedSt.SetupCompleted AndAlso Not loadedSt.EnableWindowsStartup, "InstallState.EnableWindowsStartup=False が保存・復元されること")
+        InstallStateService.RecordManualToggle("D:\PhotoTools\PhotoTools.exe", stateFilePath:=statePath, enableWindowsStartup:=True)
+        AssertTrue(InstallStateService.LoadState(statePath).EnableWindowsStartup, "RecordManualToggle で EnableWindowsStartup=True へ更新できること")
+
+        ' 4) ResidentBackgroundHost: タスク登録・重複防止・障害隔離・設定リロード・起動/停止
+        cfg.EnableResidentMode = True
+        Dim okTask As New TestDummyResidentTask("task-ok", enabled:=True)
+        Dim disabledTask As New TestDummyResidentTask("task-disabled", enabled:=False)
+        Dim failTask As New TestDummyResidentTask("task-fail", enabled:=True, shouldThrow:=True)
+
+        Using host As New ResidentBackgroundHost(cfg)
+            host.RegisterDefaultTasks()
+            host.RegisterTask(okTask)
+            host.RegisterTask(okTask) ' 重複IDは無視されること
+            host.RegisterTask(disabledTask)
+            host.RegisterTask(failTask)
+            AssertTrue(host.RegisteredTasks.Count = 4, "既定1件 + 独自3件（重複除外）= 4件が登録されていること")
+
+            Dim executedCount As Integer = host.TriggerAllEnabledNowAsync().GetAwaiter().GetResult()
+            AssertTrue(okTask.RunCount = 1, "有効なバックグラウンドタスクが実行されること")
+            AssertTrue(disabledTask.RunCount = 0, "無効なタスクはスキップされること")
+            AssertTrue(executedCount = 2, "例外発生タスクを隔離し、正常な2タスク(既定+okTask)が完走すること")
+
+            ' 常駐OFF設定へ動的リロード後は実行されないこと
+            cfg.EnableResidentMode = False
+            host.ReloadConfig(cfg)
+            host.TriggerAllEnabledNowAsync().GetAwaiter().GetResult()
+            AssertTrue(okTask.RunCount = 1, "ReloadConfig 後に IsEnabled=False となったタスクが停止すること")
+
+            ' Start / StopHost の正常ライフサイクル
+            cfg.EnableResidentMode = True
+            host.Start(cfg)
+            AssertTrue(host.IsRunning, "Start 後に IsRunning=True であること")
+            host.StopHost()
+            AssertTrue(Not host.IsRunning, "StopHost 後に IsRunning=False であること")
+        End Using
+    End Sub
+
+    Private Sub TestSameDayFolderNavigation(sandbox As String)
+        Dim cfg As AppConfig = CreateSandboxConfig(sandbox, "sameday_nav_test")
+        Dim dateKey As String = "2026_10_15"
+
+        Dim devDateDir As String = Path.Combine(cfg.DevelopedRoot, dateKey)
+        Dim impDateDir As String = Path.Combine(cfg.ImportRoot2, dateKey)
+        Directory.CreateDirectory(devDateDir)
+        Directory.CreateDirectory(impDateDir)
+
+        ' Dev と Import に跨がる子・孫フォルダ＋自然順テスト (01, 2, 10)＋除外フォルダ (.hidden, backup)
+        Dim dev01 As String = Path.Combine(devDateDir, "01_モデルA")
+        Dim dev01Sub1 As String = Path.Combine(dev01, "01_衣装1")
+        Dim dev01Sub2 As String = Path.Combine(dev01, "02_衣装2")
+        Dim imp01 As String = Path.Combine(impDateDir, "01_モデルA")
+        Dim imp02Only As String = Path.Combine(impDateDir, "2_モデルB")
+        Dim dev10 As String = Path.Combine(devDateDir, "10_モデルC")
+        Dim dotDir As String = Path.Combine(devDateDir, ".cache")
+        Dim backupDir As String = Path.Combine(devDateDir, "backup")
+
+        Directory.CreateDirectory(dev01Sub1)
+        Directory.CreateDirectory(dev01Sub2)
+        Directory.CreateDirectory(imp01)
+        Directory.CreateDirectory(imp02Only)
+        Directory.CreateDirectory(dev10)
+        Directory.CreateDirectory(dotDir)
+        Directory.CreateDirectory(backupDir)
+
+        ' photo_info.txt の状態パターンを設定（送付済 / 入力済 / 未入力）
+        Dim docSent As New PhotoInfoDocument() With {
+            .ShootDate = "2026-10-15",
+            .Category = "イベント",
+            .IsSent = True,
+            .HasExplicitSentStatus = True
+        }
+        docSent.Persons.Add(New PersonEntry() With {.Name = "モデルA"})
+        PhotoInfoService.Write(docSent, Path.Combine(dev01, PhotoInfoService.PhotoInfoFileName))
+
+        Dim docEntered As New PhotoInfoDocument() With {
+            .ShootDate = "2026-10-15",
+            .Category = "イベント",
+            .IsSent = False,
+            .HasExplicitSentStatus = True
+        }
+        docEntered.Persons.Add(New PersonEntry() With {.Name = "モデルB"})
+        PhotoInfoService.Write(docEntered, Path.Combine(imp02Only, PhotoInfoService.PhotoInfoFileName))
+
+        ' 1) 子フォルダ起点での列挙（Dev優先統合・自然順・子→孫階層・隠し/backup除外）
+        Dim pair01 As FolderPair = FolderPairService.ResolvePairedFolders(dev01, cfg)
+        Dim list As List(Of SameDayFolderItem) = FolderPairService.EnumerateSameDayFolders(pair01, cfg)
+
+        AssertEqual(5, list.Count, "子3件 + 孫2件 = 計5件が列挙されること（.cache と backup は除外）")
+        AssertEqual("01_モデルA", list(0).RelativeSubPath, "1番目が 01_モデルA であること")
+        AssertEqual("01_モデルA\01_衣装1", list(1).RelativeSubPath, "2番目が 01_モデルA の孫 01_衣装1 であること")
+        AssertEqual("01_モデルA\02_衣装2", list(2).RelativeSubPath, "3番目が 01_モデルA の孫 02_衣装2 であること")
+        AssertEqual("2_モデルB", list(3).RelativeSubPath, "4番目が自然順で 2_モデルB (Importのみ存在) であること")
+        AssertEqual("10_モデルC", list(4).RelativeSubPath, "5番目が自然順で 10_モデルC であること")
+
+        ' Dev優先解決＆階層深さ＆ステータス検証
+        AssertEqual(ConfigService.NormalizeDirPath(dev01), list(0).FullPath, "Dev/Import両存在フォルダはDevパス優先であること")
+        AssertEqual(ConfigService.NormalizeDirPath(imp02Only), list(3).FullPath, "Importのみ存在フォルダも列挙されること")
+        AssertEqual(1, list(0).Depth, "子フォルダの深さが1であること")
+        AssertEqual(2, list(1).Depth, "孫フォルダの深さが2であること")
+        AssertTrue(list(0).IsSent AndAlso list(0).HasModelName, "送付済フォルダの状態が取得されること")
+        AssertTrue(Not list(3).IsSent AndAlso list(3).HasModelName, "入力済・未送付フォルダの状態が取得されること")
+        AssertTrue(Not list(4).HasPhotoInfo AndAlso Not list(4).HasModelName, "未入力フォルダの状態が取得されること")
+
+        ' 2) 現在インデックス解決とラベル整形検証
+        AssertEqual(0, FolderPairService.FindSameDayFolderIndex(list, pair01, dev01), "01_モデルA の現在インデックスが 0 であること")
+        Dim pairSub2 As FolderPair = FolderPairService.ResolvePairedFolders(dev01Sub2, cfg)
+        AssertEqual(2, FolderPairService.FindSameDayFolderIndex(list, pairSub2, dev01Sub2), "孫フォルダの現在インデックスが 2 であること")
+
+        Dim lbl0 As String = FolderPairService.FormatSameDayFolderLabel(list(0), 0, list.Count)
+        Dim lbl1 As String = FolderPairService.FormatSameDayFolderLabel(list(1), 1, list.Count)
+        Dim lbl3 As String = FolderPairService.FormatSameDayFolderLabel(list(3), 3, list.Count)
+        Dim lbl4 As String = FolderPairService.FormatSameDayFolderLabel(list(4), 4, list.Count)
+        AssertTrue(lbl0.StartsWith("[1/5]") AndAlso lbl0.Contains("[送付済]"), "送付済ラベル形式が正しいこと: " & lbl0)
+        AssertTrue(lbl1.Contains("└ 01_モデルA\01_衣装1") AndAlso lbl1.Contains("[未入力]"), "孫フォルダのインデント・未入力ラベルが正しいこと: " & lbl1)
+        AssertTrue(lbl3.Contains("[入力済]"), "入力済ラベル形式が正しいこと: " & lbl3)
+        AssertTrue(lbl4.Contains("[未入力]"), "未入力ラベル形式が正しいこと: " & lbl4)
+
+        ' 3) 日付フォルダ直下モードでは先頭に日付ルート項目が含まれること
+        Dim pairDateRoot As FolderPair = FolderPairService.ResolvePairedFolders(devDateDir, cfg)
+        Dim listWithRoot As List(Of SameDayFolderItem) = FolderPairService.EnumerateSameDayFolders(pairDateRoot, cfg)
+        AssertEqual(6, listWithRoot.Count, "日付ルートモード時は先頭に日付フォルダを含め6件であること")
+        AssertTrue(listWithRoot(0).IsDateRoot AndAlso listWithRoot(0).Depth = 0, "先頭項目が日付ルートであること")
+        AssertEqual(0, FolderPairService.FindSameDayFolderIndex(listWithRoot, pairDateRoot, devDateDir), "日付ルートの現在インデックスが 0 であること")
+    End Sub
+
+    Private Sub TestSqliteFoundationBackupAndRestore(sandbox As String)
+        Dim cfg As AppConfig = CreateSandboxConfig(sandbox, "sqlite_foundation_test")
+        SqliteDbService.EnsureDatabaseReady(cfg)
+
+        Dim st As DbStatusSummary = SqliteDbService.GetStatusSummary(cfg)
+        AssertTrue(st.Exists AndAlso File.Exists(cfg.DatabasePath), "data\\phototools.db が初期化・生成されること")
+        AssertTrue(st.SchemaVersion >= 1, "スキーマバージョンが設定されていること")
+
+        ' メタデータ書き込み＆日次バックアップ作成
+        SqliteDbService.SetMetaValue(cfg, "unit_test_marker", "before_change")
+        Dim daily1 As DbBackupResult = SqliteBackupService.EnsureDailyBackup(cfg)
+        AssertTrue(daily1.Success AndAlso Not daily1.SkippedAlreadyExists AndAlso File.Exists(daily1.BackupFilePath), "初回の1日1回バックアップが作成されること")
+
+        Dim daily2 As DbBackupResult = SqliteBackupService.EnsureDailyBackup(cfg)
+        AssertTrue(daily2.Success AndAlso daily2.SkippedAlreadyExists, "同日2回目の起動時は重複バックアップをスキップすること")
+
+        ' 7世代保持の整理検証（9ファイル作成 → 最新7ファイルのみ残る）
+        Directory.CreateDirectory(cfg.DbBackupDir)
+        For idx As Integer = 1 To 9
+            Dim dummyBk As String = Path.Combine(cfg.DbBackupDir, String.Format("phototools_2025010{0}.db", idx))
+            File.Copy(daily1.BackupFilePath, dummyBk, overwrite:=True)
+            File.SetLastWriteTimeUtc(dummyBk, DateTime.UtcNow.AddDays(-20 + idx))
+        Next
+        Dim pruned As Integer = SqliteBackupService.PruneOldBackups(cfg.DbBackupDir, 7)
+        AssertTrue(pruned >= 2, "7世代超過の旧バックアップが自動整理されること")
+        AssertTrue(SqliteBackupService.ListBackupFiles(cfg).Count <= 7, "整理後のバックアップが7世代以内であること")
+
+        ' 不正ファイルでの復元拒否検証（ヘッダー破損ファイル）
+        Dim badFile As String = Path.Combine(sandbox, "corrupt_backup.db")
+        File.WriteAllText(badFile, "not-a-valid-sqlite-database", Encoding.UTF8)
+        Dim badRestore As DbBackupResult = SqliteBackupService.RestoreFromBackup(cfg, badFile)
+        AssertTrue(Not badRestore.Success AndAlso Not String.IsNullOrWhiteSpace(badRestore.ErrorMessage), "破損ファイルからの復元が整合性チェックで拒否されること")
+
+        ' DB変更後に正常バックアップから復元できることを検証
+        SqliteDbService.SetMetaValue(cfg, "unit_test_marker", "after_change")
+        AssertEqual("after_change", SqliteDbService.GetMetaValue(cfg, "unit_test_marker"), "DB変更後のメタ値が反映されていること")
+
+        Dim okRestore As DbBackupResult = SqliteBackupService.RestoreFromBackup(cfg, daily1.BackupFilePath)
+        AssertTrue(okRestore.Success, "正常なバックアップからの復元が成功すること: " & okRestore.ErrorMessage)
+        AssertEqual("before_change", SqliteDbService.GetMetaValue(cfg, "unit_test_marker"), "復元後にバックアップ時点のデータへ戻っていること")
+    End Sub
+
+    Private Sub TestSqliteMigrationHybridSyncAndTemplates(sandbox As String)
+        Dim cfg As AppConfig = CreateSandboxConfig(sandbox, "sqlite_migration_test")
+        Dim dateKey As String = "2026_11_20"
+        Dim devDate As String = Path.Combine(cfg.DevelopedRoot, dateKey)
+        Dim devChild As String = Path.Combine(devDate, "01")
+        Dim impChild As String = Path.Combine(cfg.ImportRoot1, dateKey, "01")
+        Dim rawChild As String = Path.Combine(cfg.RawSaveRoot, dateKey, "01")
+        Directory.CreateDirectory(devChild)
+        Directory.CreateDirectory(impChild)
+        Directory.CreateDirectory(rawChild)
+
+        ' 取込 4枚 + RAW 3枚 + 現像後 2枚 + scene.txt + 写真情報.txt を用意
+        File.WriteAllText(Path.Combine(impChild, "IMG_0001.JPG"), "i1")
+        File.WriteAllText(Path.Combine(impChild, "IMG_0002.JPG"), "i2")
+        File.WriteAllText(Path.Combine(impChild, "IMG_0003.JPG"), "i3")
+        File.WriteAllText(Path.Combine(impChild, "IMG_0004.JPG"), "i4")
+        File.WriteAllText(Path.Combine(rawChild, "IMG_0001.CR3"), "r1")
+        File.WriteAllText(Path.Combine(rawChild, "IMG_0002.CR3"), "r2")
+        File.WriteAllText(Path.Combine(rawChild, "IMG_0003.CR3"), "r3")
+        File.WriteAllText(Path.Combine(devChild, "IMG_0001.JPG"), "d1")
+        File.WriteAllText(Path.Combine(devChild, "IMG_0002.JPG"), "d2")
+
+        SceneService.WriteFile(devDate, New SceneDocument() With {.Category = "イベント", .EventName = "秋コスプレフェス"})
+        Dim infoDoc As New PhotoInfoDocument() With {
+            .ShootDate = "2026-11-20",
+            .Category = "イベント",
+            .EventName = "秋コスプレフェス",
+            .IsSent = False,
+            .HasExplicitSentStatus = True,
+            .Persons = New List(Of PersonEntry)() From {
+                New PersonEntry() With {.Name = "鈴原みゆ", .XAccount = "@miyu_cos", .CostumeOrChar = "フリーレン（葬送のフリーレン）"}
+            }
+        }
+        PhotoInfoService.Write(infoDoc, Path.Combine(devChild, PhotoInfoService.PhotoInfoFileName))
+
+        ' 既存 Excel に「未接続外付けドライブ想定」の過去行を1件用意（オフライン保護検証用）
+        ExcelLedgerService.WriteRows(cfg.ExcelPath, New List(Of LedgerRow)() From {
+            New LedgerRow() With {
+                .ShootDate = "2024_08_12",
+                .Category = "個撮",
+                .EventName = "夏スタジオ",
+                .ModelName = "過去モデル",
+                .XAccount = "@past_model",
+                .CostumeOrChar = "制服",
+                .SentStatus = "送付済み",
+                .RelativePath = "2024_08_12\01",
+                .FolderName = "01",
+                .DevBaseFolder = "Z:\OfflineArchiveDrive\Dev",
+                .PersonIndex = "1"
+            }
+        })
+
+        ' 既存 message_templates.json と x_history.json を用意
+        Dim legacyStore As New MessageTemplateStore() With {
+            .Templates = New List(Of MessageTemplateItem)() From {
+                New MessageTemplateItem() With {.Id = "tpl_custom", .Name = "カスタム移行テンプレ", .Category = "個撮", .IsDefault = True, .Body = "{名前}様 テスト本文"}
+            },
+            .MegaCommentPresets = MessageTemplateService.GetDefaultMegaCommentPresets(),
+            .DefaultMegaCommentId = "mega_normal"
+        }
+        MessageTemplateService.SaveStore(cfg.MessageTemplatesPath, legacyStore)
+        XHistoryService.UpsertHistory(cfg.XHistoryPath, "履歴モデル", "@hist_user", "2026_11_20", "メイド")
+
+        ' 1) 初回非破壊自動移行
+        Dim migRes As DbMigrationResult = DbMigrationService.EnsureInitializedAndMigrated(cfg)
+        AssertTrue(migRes.Executed, "初回自動移行が実行されること")
+        AssertTrue(File.Exists(cfg.MessageTemplatesPath), "元ファイル message_templates.json が削除されず保持されること")
+        AssertTrue(File.Exists(cfg.ExcelPath), "元ファイル 写真管理一覧.xlsx が削除されず保持されること")
+
+        ' 2) 写真枚数キャッシュ検証（取込=4, RAW=3, Dev=2）および開いた時/再スキャン時のディスク再集計検証
+        Dim cacheList As List(Of StageDateRecord) = SqliteDbService.QueryStageDateRecordsFromCache(PhotoStage.Completed, cfg)
+        AssertTrue(cacheList.Count >= 1, "SQLite キャッシュから完了後ステージ一覧を取得できること")
+        Dim foundRec As StageDateRecord = cacheList.Find(Function(x) x.DateKey = dateKey)
+        AssertTrue(foundRec IsNot Nothing, "2026_11_20 がキャッシュ一覧に含まれること")
+        AssertEqual(4, foundRec.ImportPhotoCount, "取込写真枚数キャッシュが4枚であること")
+        AssertEqual(3, foundRec.RawPhotoCount, "RAW写真枚数キャッシュが3枚であること")
+        AssertEqual(2, foundRec.DevPhotoCount, "現像後写真枚数キャッシュが2枚であること")
+        AssertEqual(1, foundRec.UnsentFolderCount, "未送付フォルダ件数が1件であること")
+
+        ' ディスクに取込画像を1枚追加して RefreshStageRecordCountsFromDisk で最新化されること＆オフライン行は維持されること
+        File.WriteAllText(Path.Combine(impChild, "IMG_0005.JPG"), "i5")
+        Dim offlineDummy As New StageDateRecord() With {
+            .DateKey = "2024_08_12",
+            .ImportPath = "Z:\OfflineArchiveDrive\Imp\2024_08_12",
+            .ImportPhotoCount = 77
+        }
+        FolderCountCacheService.RefreshStageRecordCountsFromDisk(New List(Of StageDateRecord)() From {foundRec, offlineDummy}, cfg)
+        AssertEqual(5, foundRec.ImportPhotoCount, "実フォルダ再集計で取込写真枚数が5枚へ更新されること")
+        AssertEqual(77, offlineDummy.ImportPhotoCount, "未接続ドライブの取込枚数キャッシュが0で上書きされず維持されること")
+
+        ' 3) オフライン保護検証（未接続ドライブ上の2024_08_12レコードが削除されず保全されること）
+        Dim offlineRows As List(Of LedgerRow) = SqliteDbService.QueryLedgerRows(cfg, New DbLedgerSearchFilter() With {.Keyword = "過去モデル"})
+        AssertTrue(offlineRows.Count = 1, "未接続外付けドライブの過去レコードが再スキャン後も削除されず検索できること")
+
+        ' 4) 定型文テンプレートの SQLite 読み書き往復
+        Dim loadedTpl As MessageTemplateStore = MessageTemplateService.LoadStore(cfg)
+        AssertTrue(loadedTpl.Templates.Exists(Function(t) t.Name = "カスタム移行テンプレ"), "message_templates.json が SQLite へ自動移行されていること")
+        loadedTpl.Templates.Add(New MessageTemplateItem() With {.Id = "tpl_db_only", .Name = "DB新規テンプレ", .Category = "イベント", .IsDefault = False, .Body = "DB保存確認"})
+        MessageTemplateService.SaveStore(cfg, loadedTpl)
+        Dim reloadedTpl As MessageTemplateStore = MessageTemplateService.LoadStore(cfg)
+        AssertTrue(reloadedTpl.Templates.Exists(Function(t) t.Name = "DB新規テンプレ"), "SQLite へ保存した定型文が再読込できること")
+
+        ' 5) ハイブリッド保存＆Excelロック時の保留フラグ制御と再同期
+        HybridSyncService.MarkExcelSyncPending(cfg, True)
+        AssertTrue(HybridSyncService.HasPendingExcelSync(cfg), "保留フラグONが検知されること")
+        AssertTrue(HybridSyncService.TryFlushPendingExcelSync(cfg), "Excel非ロック時に保留同期が自動消化されること")
+        AssertTrue(Not HybridSyncService.HasPendingExcelSync(cfg), "消化後に保留フラグがクリアされること")
+    End Sub
+
+    Private Sub TestModelAliasMergeCrossSearchAndDeliveryLogs(sandbox As String)
+        Dim cfg As AppConfig = CreateSandboxConfig(sandbox, "sqlite_model_delivery_test")
+        SqliteDbService.EnsureDatabaseReady(cfg)
+
+        Dim d1 As String = "2026_05_01"
+        Dim d2 As String = "2026_10_01"
+        Dim f1 As String = Path.Combine(cfg.DevelopedRoot, d1, "01")
+        Dim f2 As String = Path.Combine(cfg.DevelopedRoot, d2, "01")
+        Directory.CreateDirectory(f1)
+        Directory.CreateDirectory(f2)
+
+        ' 旧名義で1件目保存
+        Dim doc1 As New PhotoInfoDocument() With {
+            .ShootDate = "2026-05-01",
+            .Category = "イベント",
+            .EventName = "春イベント",
+            .IsSent = False,
+            .Persons = New List(Of PersonEntry)() From {
+                New PersonEntry() With {.Name = "旧名さくら", .XAccount = "@old_sakura", .CostumeOrChar = "アスカ"}
+            }
+        }
+        FolderPairService.SavePhotoInfoAndSyncLedger(doc1, FolderPairService.ResolvePairedFolders(f1, cfg), cfg)
+
+        ' 新名義で2件目保存（別モデルとして登録される）
+        Dim doc2 As New PhotoInfoDocument() With {
+            .ShootDate = "2026-10-01",
+            .Category = "個撮",
+            .EventName = "秋スタジオ",
+            .IsSent = True,
+            .GigaFileLink = "https://10.gigafile.nu/sample123",
+            .DlPassword = "1234",
+            .GigaFileExpiry = "2026/10/15まで",
+            .Persons = New List(Of PersonEntry)() From {
+                New PersonEntry() With {.Name = "新名サクラ", .XAccount = "@new_sakura", .CostumeOrChar = "マキマ"}
+            }
+        }
+        FolderPairService.SavePhotoInfoAndSyncLedger(doc2, FolderPairService.ResolvePairedFolders(f2, cfg), cfg)
+
+        ' 送付履歴ログ自動記録（ギガファイル便＋メッセージ作成）
+        Dim logged1 As Integer = DeliveryLogRepository.RecordDelivery(cfg, f2, "ギガファイル便", "https://10.gigafile.nu/sample123", "1234", "2026/10/15まで", "テスト送信")
+        AssertTrue(logged1 >= 1, "delivery_logs へ送付履歴が記録されること")
+
+        ' モデル一覧から旧名義・新名義を取得し名寄せ統合
+        Dim modelsBefore As List(Of DbModelRecord) = ModelRepository.GetAllModels(cfg)
+        Dim oldM As DbModelRecord = modelsBefore.Find(Function(m) m.DisplayName = "旧名さくら")
+        Dim newM As DbModelRecord = modelsBefore.Find(Function(m) m.DisplayName = "新名サクラ")
+        AssertTrue(oldM IsNot Nothing AndAlso newM IsNot Nothing AndAlso oldM.Id <> newM.Id, "統合前は2名のモデルレコードが存在すること")
+
+        AssertTrue(ModelRepository.MergeModels(cfg, newM.Id, oldM.Id), "名寄せ統合が成功すること")
+
+        ' 1) 旧名義・旧Xアカウントで横断検索しても統合後のモデル＆両撮影履歴がヒットすること
+        Dim aliasHitModels As List(Of DbModelRecord) = ModelRepository.GetAllModels(cfg, "@old_sakura")
+        AssertEqual(1, aliasHitModels.Count, "旧Xアカウントでモデルマスタ検索がヒットすること")
+        AssertEqual("新名サクラ", aliasHitModels(0).DisplayName, "ヒットしたモデルが統合先であること")
+        AssertEqual(2, aliasHitModels(0).ShootCount, "統合後の撮影回数が2回に合算されること")
+
+        Dim ledgerAliasRows As List(Of LedgerRow) = SqliteDbService.QueryLedgerRows(cfg, New DbLedgerSearchFilter() With {.Keyword = "旧名さくら"})
+        AssertEqual(2, ledgerAliasRows.Count, "台帳横断検索で旧名義を指定すると統合前後の全2件がヒットすること")
+
+        ' 期間フィルタ検証
+        Dim rangeRows As List(Of LedgerRow) = SqliteDbService.QueryLedgerRows(cfg, New DbLedgerSearchFilter() With {.DateFrom = "2026_09_01", .DateTo = "2026_12_31"})
+        AssertEqual(1, rangeRows.Count, "期間フィルタで2026_10_01の1件のみ絞り込まれること")
+
+        ' 2) モデル別過去履歴・送付ログ確認
+        Dim history As List(Of DbModelHistoryItem) = ModelRepository.GetModelHistory(cfg, newM.Id)
+        AssertEqual(2, history.Count, "統合後のモデル別過去撮影履歴が2件取得できること")
+
+        Dim logs As List(Of DbDeliveryLogRecord) = DeliveryLogRepository.GetDeliveryLogs(cfg, modelId:=newM.Id)
+        AssertTrue(logs.Count >= 1 AndAlso logs(0).Url = "https://10.gigafile.nu/sample123" AndAlso logs(0).Password = "1234", "モデル別の送付履歴ログ（URL・パスワード）が取得できること")
+
+        ' 3) フォルダリネーム時の DB folder_key 追従検証
+        SqliteDbService.UpdateFolderKeyAfterRename(d2 & "\01", d2 & "\新名サクラ_マキマ", Path.Combine(cfg.DevelopedRoot, d2, "新名サクラ_マキマ"), "", "", cfg)
+        Dim renamedRows As List(Of LedgerRow) = SqliteDbService.QueryLedgerRows(cfg, New DbLedgerSearchFilter() With {.Keyword = "新名サクラ_マキマ"})
+        AssertEqual(1, renamedRows.Count, "フォルダリネーム後に DB の folder_key / FolderName が追従更新されていること")
+    End Sub
+
+    Private Sub TestArchiveMoveProgressAndSafeCancel(sandbox As String)
+        Dim root As String = Path.Combine(sandbox, "archive_progress_test")
+        Dim cfg As New AppConfig() With {
+            .ImportRoot2 = Path.Combine(root, "work_imp"),
+            .RawSaveRoot2 = Path.Combine(root, "work_raw"),
+            .ImportRoot1 = Path.Combine(root, "comp_imp"),
+            .RawSaveRoot = Path.Combine(root, "comp_raw"),
+            .DevelopedRoot = Path.Combine(root, "comp_dev"),
+            .ImportArchiveRoot = Path.Combine(root, "arc_imp"),
+            .RawArchiveRoot = Path.Combine(root, "arc_raw"),
+            .DevelopedArchiveRoot = Path.Combine(root, "arc_dev"),
+            .DataDir = Path.Combine(root, "data"),
+            .ExcelPath = Path.Combine(root, "data", "ledger.xlsx")
+        }
+
+        Dim d1 As String = "2026_12_10"
+        Dim impSrc As String = Path.Combine(cfg.ImportRoot1, d1)
+        Dim subA As String = Path.Combine(impSrc, "01_modelA")
+        Directory.CreateDirectory(subA)
+        File.WriteAllBytes(Path.Combine(subA, "IMG_0001.JPG"), New Byte(4095) {})
+        File.WriteAllBytes(Path.Combine(subA, "IMG_0002.JPG"), New Byte(8191) {})
+        File.WriteAllBytes(Path.Combine(impSrc, "scene.txt"), Encoding.UTF8.GetBytes("【撮影区分】イベント"))
+
+        ' 宛先を事前作成してファイル単位コピー＆残りファイル進捗パスを確実に通す
+        Dim periodSub As String = ConfigService.GetArchiveSubPathForDate(New DateTime(2026, 12, 10), cfg)
+        Dim impArcDst As String = Path.Combine(cfg.ImportArchiveRoot, periodSub, d1)
+        Directory.CreateDirectory(impArcDst)
+
+        Dim rec1 As New StageDateRecord() With {
+            .DateKey = d1,
+            .Stage = PhotoStage.Completed,
+            .ImportPath = impSrc
+        }
+
+        Dim snapshots As New List(Of ArchiveMoveProgressInfo)()
+        Dim logs As New List(Of String)()
+        Dim moved As Integer = MasterStageService.MoveDateRecordsWithProgress(
+            New List(Of StageDateRecord)() From {rec1},
+            PhotoStage.Archive,
+            cfg,
+            Sub(msg) logs.Add(msg),
+            Sub(info) snapshots.Add(info),
+            Function() False)
+
+        AssertEqual(1, moved, "1ルートが長期アーカイブへ移動されること")
+        AssertTrue(Not Directory.Exists(impSrc), "移動完了後に移動元フォルダが整理されていること")
+        AssertTrue(File.Exists(Path.Combine(impArcDst, "01_modelA", "IMG_0001.JPG")), "移動先にファイル1が配置されること")
+        AssertTrue(File.Exists(Path.Combine(impArcDst, "01_modelA", "IMG_0002.JPG")), "移動先にファイル2が配置されること")
+        AssertTrue(snapshots.Count >= 3, "進捗スナップショットが複数回通知されること")
+
+        Dim finalSnap As ArchiveMoveProgressInfo = snapshots(snapshots.Count - 1)
+        AssertEqual("完了", finalSnap.Phase, "最終フェーズが完了になること")
+        AssertEqual(3, finalSnap.TotalFiles, "事前スキャンで総ファイル数3件を把握できること")
+        AssertEqual(3, finalSnap.CompletedFiles, "完了ファイル数が3件になること")
+        AssertEqual(0, finalSnap.RemainingFiles, "完了時の残りファイル数が0件になること")
+        AssertTrue(finalSnap.Percent >= 99.9, "完了時の進捗率が100%になること")
+        AssertTrue(logs.Count >= 2, "開始ログと移動完了ログが出力されること")
+
+        ' 安全中断（キャンセル時に移動元フォルダが削除されず保護されること）
+        Dim d2 As String = "2026_12_11"
+        Dim impSrc2 As String = Path.Combine(cfg.ImportRoot1, d2)
+        Directory.CreateDirectory(impSrc2)
+        File.WriteAllBytes(Path.Combine(impSrc2, "RAW_0001.CR3"), New Byte(2047) {})
+        Dim rec2 As New StageDateRecord() With {
+            .DateKey = d2,
+            .Stage = PhotoStage.Completed,
+            .ImportPath = impSrc2
+        }
+
+        Dim cancelledThrown As Boolean = False
+        Try
+            MasterStageService.MoveDateRecordsWithProgress(
+                New List(Of StageDateRecord)() From {rec2},
+                PhotoStage.Archive,
+                cfg,
+                Nothing,
+                Nothing,
+                Function() True)
+        Catch ex As OperationCanceledException
+            cancelledThrown = True
+        End Try
+        AssertTrue(cancelledThrown, "キャンセル要求時に OperationCanceledException が発生すること")
+        AssertTrue(File.Exists(Path.Combine(impSrc2, "RAW_0001.CR3")), "キャンセル後も移動元ファイルが削除されず安全に保持されること")
     End Sub
 
 End Module

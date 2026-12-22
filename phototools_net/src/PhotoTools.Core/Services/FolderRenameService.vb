@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -39,13 +39,15 @@ Namespace Services
         Public Property MultiPersonMode As FolderRenameMultiPersonMode = FolderRenameMultiPersonMode.FirstPerson
         Public Property SpecificPersonIndex As Integer = 0
         Public Property KeepNumberPrefix As Boolean = False
+        Public Property UseEventNameForChildFolder As Boolean = True
 
         Public Function Clone() As FolderRenameOptions
             Return New FolderRenameOptions() With {
                 .Pattern = Me.Pattern,
                 .MultiPersonMode = Me.MultiPersonMode,
                 .SpecificPersonIndex = Me.SpecificPersonIndex,
-                .KeepNumberPrefix = Me.KeepNumberPrefix
+                .KeepNumberPrefix = Me.KeepNumberPrefix,
+                .UseEventNameForChildFolder = Me.UseEventNameForChildFolder
             }
         End Function
     End Class
@@ -60,6 +62,11 @@ Namespace Services
         Public Property IsManuallyEdited As Boolean = False
         Public Property Persons As List(Of PersonEntry) = New List(Of PersonEntry)()
         Public Property PersonsSummary As String = ""
+        Public Property EventName As String = ""
+        Public Property SceneCategory As String = ""
+        Public Property HasDirectSceneTxt As Boolean = False
+        Public Property HasChildSubFolders As Boolean = False
+        Public Property IsUsingEventName As Boolean = False
         Public Property ExistsInImport As Boolean = False
         Public Property ExistsInDev As Boolean = False
         Public Property ExistsInRaw As Boolean = False
@@ -173,7 +180,8 @@ Namespace Services
                 .Pattern = ParsePattern(cfg.RenamePattern),
                 .MultiPersonMode = ParseMultiPersonMode(cfg.RenameMultiPersonMode),
                 .SpecificPersonIndex = 0,
-                .KeepNumberPrefix = cfg.RenameKeepNumberPrefix
+                .KeepNumberPrefix = cfg.RenameKeepNumberPrefix,
+                .UseEventNameForChildFolder = cfg.RenameUseEventNameForChild
             }
         End Function
 
@@ -182,6 +190,7 @@ Namespace Services
             cfg.RenamePattern = PatternToConfigString(opts.Pattern)
             cfg.RenameMultiPersonMode = MultiPersonModeToConfigString(opts.MultiPersonMode)
             cfg.RenameKeepNumberPrefix = opts.KeepNumberPrefix
+            cfg.RenameUseEventNameForChild = opts.UseEventNameForChildFolder
         End Sub
 
         ''' <summary>
@@ -347,18 +356,69 @@ Namespace Services
 
             If String.IsNullOrEmpty(coreName) Then Return ""
 
-            If activeOpts.KeepNumberPrefix Then
+            Return ApplyOptionalNumberPrefix(coreName, currentLeafName, activeOpts.KeepNumberPrefix)
+        End Function
+
+        Private Shared Function ApplyOptionalNumberPrefix(coreName As String, currentLeafName As String, keepNumberPrefix As Boolean) As String
+            If String.IsNullOrEmpty(coreName) Then Return ""
+            Dim result As String = coreName
+            If keepNumberPrefix Then
                 Dim numPrefix As String = ExtractLeadingNumberPrefix(currentLeafName)
                 If Not String.IsNullOrEmpty(numPrefix) Then
                     Dim prefixCheck As String = numPrefix & "_"
-                    If Not coreName.StartsWith(prefixCheck, StringComparison.OrdinalIgnoreCase) AndAlso
-                       Not String.Equals(coreName, numPrefix, StringComparison.OrdinalIgnoreCase) Then
-                        coreName = SanitizeFolderNameSegment(numPrefix & "_" & coreName)
+                    If Not result.StartsWith(prefixCheck, StringComparison.OrdinalIgnoreCase) AndAlso
+                       Not String.Equals(result, numPrefix, StringComparison.OrdinalIgnoreCase) Then
+                        result = SanitizeFolderNameSegment(numPrefix & "_" & result)
                     End If
                 End If
             End If
+            Return result
+        End Function
 
-            Return coreName
+        Private Shared Function HasAnyValidPerson(persons As List(Of PersonEntry)) As Boolean
+            If persons Is Nothing OrElse persons.Count = 0 Then Return False
+            For Each p In persons
+                If p IsNot Nothing AndAlso (Not String.IsNullOrWhiteSpace(p.Name) OrElse Not String.IsNullOrWhiteSpace(p.CostumeOrChar)) Then
+                    Return True
+                End If
+            Next
+            Return False
+        End Function
+
+        Public Shared Function BuildCandidateFolderNameForItem(item As FolderRenamePlanItem, opts As FolderRenameOptions) As String
+            If item Is Nothing Then Return ""
+            Dim activeOpts As FolderRenameOptions = If(opts, New FolderRenameOptions())
+            Dim hasPersons As Boolean = HasAnyValidPerson(item.Persons)
+
+            ' 子フォルダ (Depth = 1) がイベントフォルダ (直下 scene.txt あり、または孫フォルダ配下イベント名ありで自身に被写体未登録) の場合はイベント名を優先採用
+            If activeOpts.UseEventNameForChildFolder AndAlso item.Depth = 1 AndAlso Not String.IsNullOrWhiteSpace(item.EventName) AndAlso
+               (item.HasDirectSceneTxt OrElse item.HasChildSubFolders OrElse Not hasPersons) Then
+                Dim sanitizedEvent As String = SanitizeFolderNameSegment(item.EventName)
+                If Not String.IsNullOrEmpty(sanitizedEvent) Then
+                    item.IsUsingEventName = True
+                    item.PersonsSummary = FormatPlanSummary(item)
+                    Return ApplyOptionalNumberPrefix(sanitizedEvent, item.CurrentLeafName, activeOpts.KeepNumberPrefix)
+                End If
+            End If
+
+            item.IsUsingEventName = False
+            item.PersonsSummary = FormatPlanSummary(item)
+            Return BuildCandidateFolderName(item.Persons, item.CurrentLeafName, activeOpts)
+        End Function
+
+        Public Shared Function FormatPlanSummary(item As FolderRenamePlanItem) As String
+            If item Is Nothing Then Return "(被写体情報なし)"
+            Dim personText As String = FormatPersonsSummary(item.Persons)
+            Dim hasPersons As Boolean = HasAnyValidPerson(item.Persons)
+            If Not String.IsNullOrWhiteSpace(item.EventName) AndAlso (item.IsUsingEventName OrElse Not hasPersons) Then
+                Dim catLabel As String = If(String.IsNullOrWhiteSpace(item.SceneCategory), "イベント", item.SceneCategory.Trim())
+                Dim evSummary As String = String.Format("[{0}] {1}", catLabel, item.EventName.Trim())
+                If hasPersons Then
+                    Return evSummary & "  (" & personText & ")"
+                End If
+                Return evSummary
+            End If
+            Return personText
         End Function
 
         Public Shared Function FormatPersonsSummary(persons As List(Of PersonEntry)) As String
@@ -429,9 +489,15 @@ Namespace Services
                 Next
             End If
             item.Persons = persons
-            item.PersonsSummary = FormatPersonsSummary(persons)
 
-            Dim cand As String = BuildCandidateFolderName(persons, item.CurrentLeafName, opts)
+            Dim directScene As SceneDocument = ReadDirectSceneAcrossRoots(relSub, importDateDir, rawDateDir, devDateDir)
+            If directScene IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(directScene.EventName) Then
+                item.HasDirectSceneTxt = True
+                item.EventName = directScene.EventName.Trim()
+                item.SceneCategory = If(directScene.Category, "").Trim()
+            End If
+
+            Dim cand As String = BuildCandidateFolderNameForItem(item, opts)
             item.ProposedLeafName = If(Not String.IsNullOrEmpty(cand), cand, item.CurrentLeafName)
             item.IsManuallyEdited = False
 
@@ -461,6 +527,7 @@ Namespace Services
 
             canonicalRel.Sort(StringComparer.OrdinalIgnoreCase)
             Dim targetPreselect As String = NormalizeRelativeSubPath(preselectRelSubPath)
+            Dim docByRel As New Dictionary(Of String, PhotoInfoDocument)(StringComparer.OrdinalIgnoreCase)
 
             For Each relSub In canonicalRel
                 Dim normSub As String = NormalizeRelativeSubPath(relSub)
@@ -478,17 +545,59 @@ Namespace Services
                 }
 
                 Dim doc As PhotoInfoDocument = ReadPhotoInfoAcrossRoots(normSub, importDateDir, rawDateDir, devDateDir)
-                If doc IsNot Nothing AndAlso doc.Persons IsNot Nothing Then
-                    For Each p In doc.Persons
-                        If p IsNot Nothing Then item.Persons.Add(p.Clone())
-                    Next
+                If doc IsNot Nothing Then
+                    docByRel(normSub) = doc
+                    If doc.Persons IsNot Nothing Then
+                        For Each p In doc.Persons
+                            If p IsNot Nothing Then item.Persons.Add(p.Clone())
+                        Next
+                    End If
                 End If
-                item.PersonsSummary = FormatPersonsSummary(item.Persons)
 
-                Dim cand As String = BuildCandidateFolderName(item.Persons, item.CurrentLeafName, opts)
+                Dim directScene As SceneDocument = ReadDirectSceneAcrossRoots(normSub, importDateDir, rawDateDir, devDateDir)
+                If directScene IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(directScene.EventName) Then
+                    item.HasDirectSceneTxt = True
+                    item.EventName = directScene.EventName.Trim()
+                    item.SceneCategory = If(directScene.Category, "").Trim()
+                End If
+
+                plans.Add(item)
+            Next
+
+            ' 子フォルダ (Depth = 1) が孫フォルダを持つか判定し、直下に scene.txt が無い場合も配下の共通イベント名から補完
+            Dim parentRelSet As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+            For Each p In plans
+                If Not String.IsNullOrWhiteSpace(p.ParentRelativePath) Then
+                    parentRelSet.Add(p.ParentRelativePath)
+                End If
+            Next
+
+            For Each item In plans
+                item.HasChildSubFolders = parentRelSet.Contains(item.RelativeSubPath)
+                If item.Depth = 1 AndAlso String.IsNullOrWhiteSpace(item.EventName) AndAlso item.HasChildSubFolders AndAlso Not HasAnyValidPerson(item.Persons) Then
+                    Dim childPrefix As String = item.RelativeSubPath & "\"
+                    Dim childEvents As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+                    Dim firstCat As String = ""
+                    For Each kv In docByRel
+                        If kv.Key.StartsWith(childPrefix, StringComparison.OrdinalIgnoreCase) Then
+                            Dim ev As String = If(kv.Value.EventName, "").Trim()
+                            If Not String.IsNullOrWhiteSpace(ev) Then
+                                childEvents.Add(ev)
+                                If String.IsNullOrWhiteSpace(firstCat) AndAlso Not String.IsNullOrWhiteSpace(kv.Value.Category) Then
+                                    firstCat = kv.Value.Category.Trim()
+                                End If
+                            End If
+                        End If
+                    Next
+                    If childEvents.Count = 1 Then
+                        item.EventName = childEvents.First()
+                        item.SceneCategory = firstCat
+                    End If
+                End If
+
+                Dim cand As String = BuildCandidateFolderNameForItem(item, opts)
                 item.ProposedLeafName = If(Not String.IsNullOrEmpty(cand), cand, item.CurrentLeafName)
                 item.IsManuallyEdited = False
-                plans.Add(item)
             Next
 
             ValidatePlanList(plans, importDateDir, rawDateDir, devDateDir)
@@ -515,7 +624,7 @@ Namespace Services
             For Each item In plans
                 If item Is Nothing Then Continue For
                 If Not overwriteManuallyEdited AndAlso item.IsManuallyEdited Then Continue For
-                Dim cand As String = BuildCandidateFolderName(item.Persons, item.CurrentLeafName, opts)
+                Dim cand As String = BuildCandidateFolderNameForItem(item, opts)
                 item.ProposedLeafName = If(Not String.IsNullOrEmpty(cand), cand, item.CurrentLeafName)
                 If overwriteManuallyEdited Then item.IsManuallyEdited = False
             Next
@@ -569,17 +678,9 @@ Namespace Services
                 Dim proposed As String = If(item.ProposedLeafName, "").Trim()
                 item.ProposedLeafName = proposed
 
-                Dim hasAnyPersonInfo As Boolean = False
-                If item.Persons IsNot Nothing Then
-                    For Each p In item.Persons
-                        If p IsNot Nothing AndAlso (Not String.IsNullOrWhiteSpace(p.Name) OrElse Not String.IsNullOrWhiteSpace(p.CostumeOrChar)) Then
-                            hasAnyPersonInfo = True
-                            Exit For
-                        End If
-                    Next
-                End If
+                Dim hasAnyInfo As Boolean = HasAnyValidPerson(item.Persons) OrElse item.IsUsingEventName
 
-                If Not item.IsManuallyEdited AndAlso Not hasAnyPersonInfo AndAlso String.Equals(proposed, item.CurrentLeafName, StringComparison.Ordinal) Then
+                If Not item.IsManuallyEdited AndAlso Not hasAnyInfo AndAlso String.Equals(proposed, item.CurrentLeafName, StringComparison.Ordinal) Then
                     item.Status = FolderRenameStatus.NoInfo
                     item.StatusMessage = "名前/キャラ未登録"
                     Continue For
@@ -594,7 +695,7 @@ Namespace Services
 
                 If String.Equals(proposed, item.CurrentLeafName, StringComparison.Ordinal) Then
                     item.Status = FolderRenameStatus.Unchanged
-                    item.StatusMessage = "変更なし"
+                    item.StatusMessage = If(item.IsUsingEventName, "変更なし (イベント名)", "変更なし")
                     Continue For
                 End If
 
@@ -638,7 +739,13 @@ Namespace Services
                 End If
 
                 item.Status = FolderRenameStatus.Ready
-                item.StatusMessage = If(isCaseOnly, "変更可 (大文字/小文字)", "変更可")
+                If isCaseOnly Then
+                    item.StatusMessage = "変更可 (大文字/小文字)"
+                ElseIf item.IsUsingEventName Then
+                    item.StatusMessage = "変更可 (イベント名)"
+                Else
+                    item.StatusMessage = "変更可"
+                End If
             Next
         End Sub
 
@@ -770,6 +877,23 @@ Namespace Services
                 result.Logs.Add(String.Format("[OK] {0} → {1} ({2})", oldRel, newRel, String.Join("/", movedRootLabels)))
             Next
 
+            ' SQLite DB の folder_key および各パスを必ず追従更新
+            If result.RenamedItems.Count > 0 AndAlso cfg IsNot Nothing Then
+                Try
+                    For Each execItem In result.RenamedItems
+                        Dim oldFullRel As String = Path.Combine(dateKey, execItem.OldRelativeSubPath).Trim("\"c)
+                        Dim newFullRel As String = Path.Combine(dateKey, execItem.NewRelativeSubPath).Trim("\"c)
+                        Dim newDevPath As String = If(Not String.IsNullOrWhiteSpace(devDateDir), Path.Combine(devDateDir, execItem.NewRelativeSubPath), "")
+                        Dim newImpPath As String = If(Not String.IsNullOrWhiteSpace(importDateDir), Path.Combine(importDateDir, execItem.NewRelativeSubPath), "")
+                        Dim newRawPath As String = If(Not String.IsNullOrWhiteSpace(rawDateDir), Path.Combine(rawDateDir, execItem.NewRelativeSubPath), "")
+                        SqliteDbService.UpdateFolderKeyAfterRename(oldFullRel, newFullRel, newDevPath, newImpPath, newRawPath, cfg)
+                    Next
+                    result.Logs.Add(String.Format("[DB] SQLite フォルダキー更新: {0} 件", result.RenamedItems.Count))
+                Catch dbEx As Exception
+                    AppLogger.WriteError("FolderRenameService", dbEx, "UpdateFolderKeyAfterRename")
+                End Try
+            End If
+
             ' Excel台帳を1回のロック・読み書きで一括同期（実行した深い順と同じ順で適用すれば孫→子も整合）
             If result.RenamedItems.Count > 0 AndAlso cfg IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(cfg.ExcelPath) AndAlso File.Exists(cfg.ExcelPath) Then
                 Try
@@ -777,8 +901,9 @@ Namespace Services
                     result.Logs.Add(String.Format("[LEDGER] Excel台帳更新: {0} 行", result.LedgerUpdatedRows))
                 Catch ex As Exception
                     AppLogger.WriteError("FolderRenameService", ex, "UpdateLedgerAfterBatchRename")
-                    result.Errors.Add("Excel台帳の更新に失敗しました: " & ex.Message)
-                    result.Logs.Add("[ERR] Excel台帳更新失敗: " & ex.Message)
+                    HybridSyncService.MarkExcelSyncPending(cfg, True)
+                    result.Errors.Add("Excel台帳の更新に失敗しました（SQLite保存済・次回自動再同期対象）: " & ex.Message)
+                    result.Logs.Add("[ERR] Excel台帳更新失敗（次回自動再同期フラグ設定）: " & ex.Message)
                 End Try
             End If
 
@@ -885,6 +1010,31 @@ Namespace Services
                 If File.Exists(infoTxt) Then
                     Try
                         Return PhotoInfoService.Read(dirPath, infoTxt)
+                    Catch
+                    End Try
+                End If
+            Next
+            Return Nothing
+        End Function
+
+        Private Shared Function ReadDirectSceneAcrossRoots(relSub As String,
+                                                           importDateDir As String,
+                                                           rawDateDir As String,
+                                                           devDateDir As String) As SceneDocument
+            Dim candidates As New List(Of String)()
+            If Not String.IsNullOrWhiteSpace(devDateDir) Then candidates.Add(Path.Combine(devDateDir, relSub))
+            If Not String.IsNullOrWhiteSpace(importDateDir) Then candidates.Add(Path.Combine(importDateDir, relSub))
+            If Not String.IsNullOrWhiteSpace(rawDateDir) Then candidates.Add(Path.Combine(rawDateDir, relSub))
+
+            For Each dirPath In candidates
+                If Not Directory.Exists(dirPath) Then Continue For
+                Dim scFile As String = Path.Combine(dirPath, SceneService.SceneFileName)
+                If File.Exists(scFile) Then
+                    Try
+                        Dim parsed As SceneDocument = SceneService.ReadFile(scFile)
+                        If parsed IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(parsed.EventName) Then
+                            Return parsed
+                        End If
                     Catch
                     End Try
                 End If

@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -31,7 +31,7 @@ Namespace Forms
         Private ReadOnly _cfg As AppConfig
         Private ReadOnly _isSingleMode As Boolean
         Private ReadOnly _plans As List(Of FolderRenamePlanItem)
-        Private _isBinding As Boolean = False
+        Private _isBinding As Boolean = True
         Private _executionResult As FolderRenameBatchResult = Nothing
 
         Public ReadOnly Property ExecutionResult As FolderRenameBatchResult
@@ -48,7 +48,11 @@ Namespace Forms
                        cfg As AppConfig,
                        Optional isSingleMode As Boolean = False)
             InitializeComponent()
-            AppIconHelper.Apply(Me)
+            Try
+                Dim appIcon As System.Drawing.Icon = OsRegistrationService.TryLoadEmbeddedIcon(OsRegistrationService.PhotoToolsIconFileName)
+                If appIcon IsNot Nothing Then Me.Icon = appIcon
+            Catch
+            End Try
 
             _dateKey = If(dateKey, "").Trim()
             _importDateDir = If(importDateDir, "").Trim()
@@ -119,6 +123,7 @@ Namespace Forms
 
                 cmbMultiPerson.SelectedIndex = If(savedOpts.MultiPersonMode = FolderRenameMultiPersonMode.AllJoined, 1, 0)
                 chkKeepNumberPrefix.Checked = savedOpts.KeepNumberPrefix
+                chkUseEventNameForChild.Checked = savedOpts.UseEventNameForChildFolder
             Finally
                 _isBinding = False
             End Try
@@ -126,7 +131,8 @@ Namespace Forms
 
         Private Function GetCurrentOptions() As FolderRenameOptions
             Dim opts As New FolderRenameOptions() With {
-                .KeepNumberPrefix = chkKeepNumberPrefix.Checked
+                .KeepNumberPrefix = chkKeepNumberPrefix.Checked,
+                .UseEventNameForChildFolder = chkUseEventNameForChild.Checked
             }
 
             Dim patItem As ComboOptionItem = TryCast(cmbPattern.SelectedItem, ComboOptionItem)
@@ -172,6 +178,7 @@ Namespace Forms
         End Sub
 
         Private Sub RefreshGridRowsInPlace()
+            If _plans Is Nothing OrElse dgvPlans Is Nothing Then Return
             _isBinding = True
             Try
                 FolderRenameService.ValidatePlanList(_plans, _importDateDir, _rawDateDir, _devDateDir)
@@ -180,6 +187,7 @@ Namespace Forms
                     Dim row As DataGridViewRow = dgvPlans.Rows(i)
                     row.Cells(colSelect.Index).Value = item.IsSelected
                     row.Cells(colProposedLeaf.Index).Value = item.ProposedLeafName
+                    row.Cells(colPersons.Index).Value = item.PersonsSummary
                     row.Cells(colStatus.Index).Value = item.StatusMessage
                     ApplyRowStyle(row, item)
                 Next
@@ -238,12 +246,18 @@ Namespace Forms
             btnExecute.Enabled = (readyChecked > 0)
         End Sub
 
-        Private Sub OnOptionChanged(sender As Object, e As EventArgs) Handles cmbPattern.SelectedIndexChanged, cmbMultiPerson.SelectedIndexChanged, chkKeepNumberPrefix.CheckedChanged
-            If _isBinding Then Return
+        Private Sub OnOptionChanged(sender As Object, e As EventArgs) Handles cmbPattern.SelectedIndexChanged, cmbMultiPerson.SelectedIndexChanged, chkKeepNumberPrefix.CheckedChanged, chkUseEventNameForChild.CheckedChanged
+            If _isBinding OrElse _plans Is Nothing OrElse dgvPlans Is Nothing Then Return
             Dim opts As FolderRenameOptions = GetCurrentOptions()
             FolderRenameService.RegenerateProposedNames(_plans, opts, _importDateDir, _rawDateDir, _devDateDir, overwriteManuallyEdited:=False)
             If _isSingleMode AndAlso _plans.Count = 1 Then
                 _plans(0).IsSelected = (_plans(0).Status = FolderRenameStatus.Ready)
+            ElseIf Object.ReferenceEquals(sender, chkUseEventNameForChild) Then
+                For Each item In _plans
+                    If item IsNot Nothing AndAlso item.Depth = 1 AndAlso Not String.IsNullOrWhiteSpace(item.EventName) AndAlso Not item.IsManuallyEdited Then
+                        item.IsSelected = (item.Status = FolderRenameStatus.Ready)
+                    End If
+                Next
             End If
             RefreshGridRowsInPlace()
         End Sub

@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -694,6 +694,14 @@ Namespace Services
             If cfg IsNot Nothing Then
                 Dim pair As FolderPair = FolderPairService.ResolvePairedFolders(targetFolder, cfg)
                 FolderPairService.SavePhotoInfoAndSyncLedger(doc, pair, cfg)
+                DeliveryLogRepository.RecordDelivery(
+                    cfg,
+                    targetFolder,
+                    "ギガファイル便",
+                    result.DownloadUrl,
+                    result.Password,
+                    result.ExpiryText,
+                    If(Not String.IsNullOrWhiteSpace(result.DeleteKey), "削除キー: " & result.DeleteKey, ""))
             Else
                 PhotoInfoService.Write(doc, Path.Combine(targetFolder, PhotoInfoService.PhotoInfoFileName))
                 FolderInfoTipService.ApplyFromPhotoInfo(targetFolder, doc)

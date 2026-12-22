@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -166,7 +166,14 @@ Namespace Infrastructure
                 If entry IsNot Nothing Then
                     Dim nm As AssemblyName = entry.GetName()
                     If nm IsNot Nothing Then
-                        Dim v As String = If(nm.Version IsNot Nothing, nm.Version.ToString(3), "")
+                        Dim v As String = ""
+                        If nm.Version IsNot Nothing Then
+                            v = String.Format("{0}.{1}.{2}.{3}",
+                                              Math.Max(0, nm.Version.Major),
+                                              Math.Max(0, nm.Version.Minor),
+                                              Math.Max(0, nm.Version.Build),
+                                              Math.Max(0, nm.Version.Revision))
+                        End If
                         Return nm.Name & If(String.IsNullOrEmpty(v), "", " v" & v)
                     End If
                 End If

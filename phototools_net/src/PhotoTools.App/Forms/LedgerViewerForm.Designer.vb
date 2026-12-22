@@ -1,4 +1,4 @@
-﻿Namespace Forms
+Namespace Forms
 
     <Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
     Partial Class LedgerViewerForm
@@ -27,6 +27,8 @@
             Me.pnlHeader = New System.Windows.Forms.Panel()
             Me.lblTitle = New System.Windows.Forms.Label()
             Me.lblExcelPath = New System.Windows.Forms.Label()
+            Me.btnOpenModelManager = New System.Windows.Forms.Button()
+            Me.btnUseDbMode = New System.Windows.Forms.Button()
             Me.btnSelectExcel = New System.Windows.Forms.Button()
             Me.btnReload = New System.Windows.Forms.Button()
             Me.btnOpenExcelExternal = New System.Windows.Forms.Button()
@@ -42,6 +44,11 @@
             Me.lblLinkFilter = New System.Windows.Forms.Label()
             Me.cmbLinkFilter = New System.Windows.Forms.ComboBox()
             Me.btnClearFilter = New System.Windows.Forms.Button()
+            Me.lblDateRange = New System.Windows.Forms.Label()
+            Me.dtpDateFrom = New System.Windows.Forms.DateTimePicker()
+            Me.lblDateTilde = New System.Windows.Forms.Label()
+            Me.dtpDateTo = New System.Windows.Forms.DateTimePicker()
+            Me.lblSearchModeHint = New System.Windows.Forms.Label()
             Me.btnExpandAll = New System.Windows.Forms.Button()
             Me.btnCollapseAll = New System.Windows.Forms.Button()
             Me.splitMain = New System.Windows.Forms.SplitContainer()
@@ -114,6 +121,8 @@
             Me.pnlHeader.Controls.Add(Me.btnOpenExcelExternal)
             Me.pnlHeader.Controls.Add(Me.btnReload)
             Me.pnlHeader.Controls.Add(Me.btnSelectExcel)
+            Me.pnlHeader.Controls.Add(Me.btnUseDbMode)
+            Me.pnlHeader.Controls.Add(Me.btnOpenModelManager)
             Me.pnlHeader.Controls.Add(Me.lblExcelPath)
             Me.pnlHeader.Controls.Add(Me.lblTitle)
             Me.pnlHeader.Dock = System.Windows.Forms.DockStyle.Top
@@ -129,9 +138,9 @@
             Me.lblTitle.ForeColor = System.Drawing.Color.White
             Me.lblTitle.Location = New System.Drawing.Point(14, 7)
             Me.lblTitle.Name = "lblTitle"
-            Me.lblTitle.Size = New System.Drawing.Size(340, 21)
+            Me.lblTitle.Size = New System.Drawing.Size(390, 21)
             Me.lblTitle.TabIndex = 0
-            Me.lblTitle.Text = "Excel管理台帳 ツリービューア（全22項目・読み取り専用）"
+            Me.lblTitle.Text = "SQLite / Excel 管理台帳 ツリービューア（横断検索・名寄せ対応）"
             '
             'lblExcelPath
             '
@@ -141,9 +150,37 @@
             Me.lblExcelPath.ForeColor = System.Drawing.Color.FromArgb(203, 213, 225)
             Me.lblExcelPath.Location = New System.Drawing.Point(15, 32)
             Me.lblExcelPath.Name = "lblExcelPath"
-            Me.lblExcelPath.Size = New System.Drawing.Size(870, 18)
+            Me.lblExcelPath.Size = New System.Drawing.Size(660, 18)
             Me.lblExcelPath.TabIndex = 1
             Me.lblExcelPath.Text = "参照対象: （読込中...）"
+            '
+            'btnOpenModelManager
+            '
+            Me.btnOpenModelManager.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
+            Me.btnOpenModelManager.BackColor = System.Drawing.Color.FromArgb(79, 70, 229)
+            Me.btnOpenModelManager.FlatStyle = System.Windows.Forms.FlatStyle.Flat
+            Me.btnOpenModelManager.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold)
+            Me.btnOpenModelManager.ForeColor = System.Drawing.Color.White
+            Me.btnOpenModelManager.Location = New System.Drawing.Point(688, 12)
+            Me.btnOpenModelManager.Name = "btnOpenModelManager"
+            Me.btnOpenModelManager.Size = New System.Drawing.Size(114, 32)
+            Me.btnOpenModelManager.TabIndex = 2
+            Me.btnOpenModelManager.Text = "モデル管理..."
+            Me.btnOpenModelManager.UseVisualStyleBackColor = False
+            '
+            'btnUseDbMode
+            '
+            Me.btnUseDbMode.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
+            Me.btnUseDbMode.BackColor = System.Drawing.Color.FromArgb(51, 65, 85)
+            Me.btnUseDbMode.Enabled = False
+            Me.btnUseDbMode.FlatStyle = System.Windows.Forms.FlatStyle.Flat
+            Me.btnUseDbMode.ForeColor = System.Drawing.Color.White
+            Me.btnUseDbMode.Location = New System.Drawing.Point(808, 12)
+            Me.btnUseDbMode.Name = "btnUseDbMode"
+            Me.btnUseDbMode.Size = New System.Drawing.Size(108, 32)
+            Me.btnUseDbMode.TabIndex = 3
+            Me.btnUseDbMode.Text = "DBモード表示中"
+            Me.btnUseDbMode.UseVisualStyleBackColor = False
             '
             'btnSelectExcel
             '
@@ -151,10 +188,10 @@
             Me.btnSelectExcel.BackColor = System.Drawing.Color.FromArgb(51, 65, 85)
             Me.btnSelectExcel.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnSelectExcel.ForeColor = System.Drawing.Color.White
-            Me.btnSelectExcel.Location = New System.Drawing.Point(906, 12)
+            Me.btnSelectExcel.Location = New System.Drawing.Point(922, 12)
             Me.btnSelectExcel.Name = "btnSelectExcel"
-            Me.btnSelectExcel.Size = New System.Drawing.Size(128, 32)
-            Me.btnSelectExcel.TabIndex = 2
+            Me.btnSelectExcel.Size = New System.Drawing.Size(126, 32)
+            Me.btnSelectExcel.TabIndex = 4
             Me.btnSelectExcel.Text = "別Excelを参照..."
             Me.btnSelectExcel.UseVisualStyleBackColor = False
             '
@@ -165,10 +202,10 @@
             Me.btnReload.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnReload.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold)
             Me.btnReload.ForeColor = System.Drawing.Color.White
-            Me.btnReload.Location = New System.Drawing.Point(1042, 12)
+            Me.btnReload.Location = New System.Drawing.Point(1054, 12)
             Me.btnReload.Name = "btnReload"
-            Me.btnReload.Size = New System.Drawing.Size(102, 32)
-            Me.btnReload.TabIndex = 3
+            Me.btnReload.Size = New System.Drawing.Size(100, 32)
+            Me.btnReload.TabIndex = 5
             Me.btnReload.Text = "再読込 (F5)"
             Me.btnReload.UseVisualStyleBackColor = False
             '
@@ -178,10 +215,10 @@
             Me.btnOpenExcelExternal.BackColor = System.Drawing.Color.FromArgb(37, 99, 235)
             Me.btnOpenExcelExternal.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnOpenExcelExternal.ForeColor = System.Drawing.Color.White
-            Me.btnOpenExcelExternal.Location = New System.Drawing.Point(1152, 12)
+            Me.btnOpenExcelExternal.Location = New System.Drawing.Point(1160, 12)
             Me.btnOpenExcelExternal.Name = "btnOpenExcelExternal"
-            Me.btnOpenExcelExternal.Size = New System.Drawing.Size(154, 32)
-            Me.btnOpenExcelExternal.TabIndex = 4
+            Me.btnOpenExcelExternal.Size = New System.Drawing.Size(146, 32)
+            Me.btnOpenExcelExternal.TabIndex = 6
             Me.btnOpenExcelExternal.Text = "閲覧用Excelを開く"
             Me.btnOpenExcelExternal.UseVisualStyleBackColor = False
             '
@@ -190,6 +227,11 @@
             Me.pnlFilter.BackColor = System.Drawing.Color.FromArgb(241, 245, 249)
             Me.pnlFilter.Controls.Add(Me.btnCollapseAll)
             Me.pnlFilter.Controls.Add(Me.btnExpandAll)
+            Me.pnlFilter.Controls.Add(Me.lblSearchModeHint)
+            Me.pnlFilter.Controls.Add(Me.dtpDateTo)
+            Me.pnlFilter.Controls.Add(Me.lblDateTilde)
+            Me.pnlFilter.Controls.Add(Me.dtpDateFrom)
+            Me.pnlFilter.Controls.Add(Me.lblDateRange)
             Me.pnlFilter.Controls.Add(Me.btnClearFilter)
             Me.pnlFilter.Controls.Add(Me.cmbLinkFilter)
             Me.pnlFilter.Controls.Add(Me.lblLinkFilter)
@@ -204,7 +246,7 @@
             Me.pnlFilter.Dock = System.Windows.Forms.DockStyle.Top
             Me.pnlFilter.Location = New System.Drawing.Point(0, 56)
             Me.pnlFilter.Name = "pnlFilter"
-            Me.pnlFilter.Size = New System.Drawing.Size(1320, 44)
+            Me.pnlFilter.Size = New System.Drawing.Size(1320, 74)
             Me.pnlFilter.TabIndex = 1
             '
             'lblSearch
@@ -218,16 +260,16 @@
             '
             'txtSearch
             '
-            Me.txtSearch.Location = New System.Drawing.Point(52, 10)
+            Me.txtSearch.Location = New System.Drawing.Point(52, 8)
             Me.txtSearch.Name = "txtSearch"
-            Me.txtSearch.PlaceholderText = "全22項目を横断検索（スペース区切りAND）..."
-            Me.txtSearch.Size = New System.Drawing.Size(260, 23)
+            Me.txtSearch.PlaceholderText = "全項目・旧名義・旧@Xアカウントを横断検索（スペースAND）..."
+            Me.txtSearch.Size = New System.Drawing.Size(262, 23)
             Me.txtSearch.TabIndex = 1
             '
             'lblYear
             '
             Me.lblYear.AutoSize = True
-            Me.lblYear.Location = New System.Drawing.Point(322, 14)
+            Me.lblYear.Location = New System.Drawing.Point(322, 12)
             Me.lblYear.Name = "lblYear"
             Me.lblYear.Size = New System.Drawing.Size(28, 15)
             Me.lblYear.TabIndex = 2
@@ -236,7 +278,7 @@
             'cmbYear
             '
             Me.cmbYear.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList
-            Me.cmbYear.Location = New System.Drawing.Point(350, 10)
+            Me.cmbYear.Location = New System.Drawing.Point(350, 8)
             Me.cmbYear.Name = "cmbYear"
             Me.cmbYear.Size = New System.Drawing.Size(88, 23)
             Me.cmbYear.TabIndex = 3
@@ -244,7 +286,7 @@
             'lblCategory
             '
             Me.lblCategory.AutoSize = True
-            Me.lblCategory.Location = New System.Drawing.Point(448, 14)
+            Me.lblCategory.Location = New System.Drawing.Point(448, 12)
             Me.lblCategory.Name = "lblCategory"
             Me.lblCategory.Size = New System.Drawing.Size(38, 15)
             Me.lblCategory.TabIndex = 4
@@ -253,7 +295,7 @@
             'cmbCategory
             '
             Me.cmbCategory.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList
-            Me.cmbCategory.Location = New System.Drawing.Point(488, 10)
+            Me.cmbCategory.Location = New System.Drawing.Point(488, 8)
             Me.cmbCategory.Name = "cmbCategory"
             Me.cmbCategory.Size = New System.Drawing.Size(112, 23)
             Me.cmbCategory.TabIndex = 5
@@ -261,7 +303,7 @@
             'lblSent
             '
             Me.lblSent.AutoSize = True
-            Me.lblSent.Location = New System.Drawing.Point(610, 14)
+            Me.lblSent.Location = New System.Drawing.Point(610, 12)
             Me.lblSent.Name = "lblSent"
             Me.lblSent.Size = New System.Drawing.Size(38, 15)
             Me.lblSent.TabIndex = 6
@@ -270,7 +312,7 @@
             'cmbSent
             '
             Me.cmbSent.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList
-            Me.cmbSent.Location = New System.Drawing.Point(650, 10)
+            Me.cmbSent.Location = New System.Drawing.Point(650, 8)
             Me.cmbSent.Name = "cmbSent"
             Me.cmbSent.Size = New System.Drawing.Size(96, 23)
             Me.cmbSent.TabIndex = 7
@@ -278,7 +320,7 @@
             'lblLinkFilter
             '
             Me.lblLinkFilter.AutoSize = True
-            Me.lblLinkFilter.Location = New System.Drawing.Point(756, 14)
+            Me.lblLinkFilter.Location = New System.Drawing.Point(756, 12)
             Me.lblLinkFilter.Name = "lblLinkFilter"
             Me.lblLinkFilter.Size = New System.Drawing.Size(44, 15)
             Me.lblLinkFilter.TabIndex = 8
@@ -287,44 +329,96 @@
             'cmbLinkFilter
             '
             Me.cmbLinkFilter.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList
-            Me.cmbLinkFilter.Location = New System.Drawing.Point(804, 10)
+            Me.cmbLinkFilter.Location = New System.Drawing.Point(804, 8)
             Me.cmbLinkFilter.Name = "cmbLinkFilter"
             Me.cmbLinkFilter.Size = New System.Drawing.Size(128, 23)
             Me.cmbLinkFilter.TabIndex = 9
             '
             'btnClearFilter
             '
-            Me.btnClearFilter.Location = New System.Drawing.Point(940, 9)
+            Me.btnClearFilter.Location = New System.Drawing.Point(940, 7)
             Me.btnClearFilter.Name = "btnClearFilter"
             Me.btnClearFilter.Size = New System.Drawing.Size(80, 26)
             Me.btnClearFilter.TabIndex = 10
             Me.btnClearFilter.Text = "条件クリア"
             Me.btnClearFilter.UseVisualStyleBackColor = True
             '
+            'lblDateRange
+            '
+            Me.lblDateRange.AutoSize = True
+            Me.lblDateRange.Location = New System.Drawing.Point(12, 44)
+            Me.lblDateRange.Name = "lblDateRange"
+            Me.lblDateRange.Size = New System.Drawing.Size(70, 15)
+            Me.lblDateRange.TabIndex = 11
+            Me.lblDateRange.Text = "撮影日期間:"
+            '
+            'dtpDateFrom
+            '
+            Me.dtpDateFrom.Checked = False
+            Me.dtpDateFrom.CustomFormat = "yyyy/MM/dd"
+            Me.dtpDateFrom.Format = System.Windows.Forms.DateTimePickerFormat.Custom
+            Me.dtpDateFrom.Location = New System.Drawing.Point(86, 40)
+            Me.dtpDateFrom.Name = "dtpDateFrom"
+            Me.dtpDateFrom.ShowCheckBox = True
+            Me.dtpDateFrom.Size = New System.Drawing.Size(122, 23)
+            Me.dtpDateFrom.TabIndex = 12
+            '
+            'lblDateTilde
+            '
+            Me.lblDateTilde.AutoSize = True
+            Me.lblDateTilde.Location = New System.Drawing.Point(213, 44)
+            Me.lblDateTilde.Name = "lblDateTilde"
+            Me.lblDateTilde.Size = New System.Drawing.Size(17, 15)
+            Me.lblDateTilde.TabIndex = 13
+            Me.lblDateTilde.Text = "〜"
+            '
+            'dtpDateTo
+            '
+            Me.dtpDateTo.Checked = False
+            Me.dtpDateTo.CustomFormat = "yyyy/MM/dd"
+            Me.dtpDateTo.Format = System.Windows.Forms.DateTimePickerFormat.Custom
+            Me.dtpDateTo.Location = New System.Drawing.Point(234, 40)
+            Me.dtpDateTo.Name = "dtpDateTo"
+            Me.dtpDateTo.ShowCheckBox = True
+            Me.dtpDateTo.Size = New System.Drawing.Size(122, 23)
+            Me.dtpDateTo.TabIndex = 14
+            '
+            'lblSearchModeHint
+            '
+            Me.lblSearchModeHint.Anchor = CType(((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Left) Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
+            Me.lblSearchModeHint.AutoEllipsis = True
+            Me.lblSearchModeHint.Font = New System.Drawing.Font("Yu Gothic UI", 8.25!)
+            Me.lblSearchModeHint.ForeColor = System.Drawing.Color.FromArgb(71, 85, 105)
+            Me.lblSearchModeHint.Location = New System.Drawing.Point(368, 44)
+            Me.lblSearchModeHint.Name = "lblSearchModeHint"
+            Me.lblSearchModeHint.Size = New System.Drawing.Size(708, 16)
+            Me.lblSearchModeHint.TabIndex = 15
+            Me.lblSearchModeHint.Text = "※SQLiteモードでは名寄せ済みの旧名義・旧Xアカウントでも検索ヒットします"
+            '
             'btnExpandAll
             '
             Me.btnExpandAll.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
-            Me.btnExpandAll.Location = New System.Drawing.Point(1086, 9)
+            Me.btnExpandAll.Location = New System.Drawing.Point(1086, 39)
             Me.btnExpandAll.Name = "btnExpandAll"
             Me.btnExpandAll.Size = New System.Drawing.Size(102, 26)
-            Me.btnExpandAll.TabIndex = 11
+            Me.btnExpandAll.TabIndex = 16
             Me.btnExpandAll.Text = "すべて展開"
             Me.btnExpandAll.UseVisualStyleBackColor = True
             '
             'btnCollapseAll
             '
             Me.btnCollapseAll.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
-            Me.btnCollapseAll.Location = New System.Drawing.Point(1194, 9)
+            Me.btnCollapseAll.Location = New System.Drawing.Point(1194, 39)
             Me.btnCollapseAll.Name = "btnCollapseAll"
             Me.btnCollapseAll.Size = New System.Drawing.Size(114, 26)
-            Me.btnCollapseAll.TabIndex = 12
+            Me.btnCollapseAll.TabIndex = 17
             Me.btnCollapseAll.Text = "すべて折りたたむ"
             Me.btnCollapseAll.UseVisualStyleBackColor = True
             '
             'splitMain
             '
             Me.splitMain.Dock = System.Windows.Forms.DockStyle.Fill
-            Me.splitMain.Location = New System.Drawing.Point(0, 100)
+            Me.splitMain.Location = New System.Drawing.Point(0, 130)
             Me.splitMain.Name = "splitMain"
             Me.splitMain.Orientation = System.Windows.Forms.Orientation.Horizontal
             Me.splitMain.Panel1.Controls.Add(Me.dgvLedger)
@@ -728,6 +822,8 @@
         Friend WithEvents pnlHeader As System.Windows.Forms.Panel
         Friend WithEvents lblTitle As System.Windows.Forms.Label
         Friend WithEvents lblExcelPath As System.Windows.Forms.Label
+        Friend WithEvents btnOpenModelManager As System.Windows.Forms.Button
+        Friend WithEvents btnUseDbMode As System.Windows.Forms.Button
         Friend WithEvents btnSelectExcel As System.Windows.Forms.Button
         Friend WithEvents btnReload As System.Windows.Forms.Button
         Friend WithEvents btnOpenExcelExternal As System.Windows.Forms.Button
@@ -743,6 +839,11 @@
         Friend WithEvents lblLinkFilter As System.Windows.Forms.Label
         Friend WithEvents cmbLinkFilter As System.Windows.Forms.ComboBox
         Friend WithEvents btnClearFilter As System.Windows.Forms.Button
+        Friend WithEvents lblDateRange As System.Windows.Forms.Label
+        Friend WithEvents dtpDateFrom As System.Windows.Forms.DateTimePicker
+        Friend WithEvents lblDateTilde As System.Windows.Forms.Label
+        Friend WithEvents dtpDateTo As System.Windows.Forms.DateTimePicker
+        Friend WithEvents lblSearchModeHint As System.Windows.Forms.Label
         Friend WithEvents btnExpandAll As System.Windows.Forms.Button
         Friend WithEvents btnCollapseAll As System.Windows.Forms.Button
         Friend WithEvents splitMain As System.Windows.Forms.SplitContainer

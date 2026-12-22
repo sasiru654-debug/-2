@@ -13,6 +13,7 @@ import {
 import ToolFlowchartDiagram from './ToolFlowchartDiagram';
 import VbNetMigrationPlanSection from './VbNetMigrationPlanSection';
 import PhotoLedgerSchemaSection from './PhotoLedgerSchemaSection';
+import SqliteDbPlanSection from './SqliteDbPlanSection';
 import { REPAIR_HISTORY } from '../data/repairData';
 
 interface SystemSpecTabProps {
@@ -129,7 +130,7 @@ const MODULE_SPECS: ModuleSpecRow[] = [
 ];
 
 export default function SystemSpecTab({ onSelectFile }: SystemSpecTabProps) {
-  const [specView, setSpecView] = useState<'current' | 'ledger' | 'vbnet'>('current');
+  const [specView, setSpecView] = useState<'current' | 'ledger' | 'vbnet' | 'dbplan'>('current');
 
   return (
     <div className="space-y-6 pb-12">
@@ -150,7 +151,7 @@ export default function SystemSpecTab({ onSelectFile }: SystemSpecTabProps) {
             </p>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-800 border border-slate-700 rounded-md self-start lg:self-center shrink-0">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-800 border border-slate-700 rounded-md self-start lg:self-center shrink-0">
             <button
               type="button"
               onClick={() => setSpecView('current')}
@@ -184,6 +185,17 @@ export default function SystemSpecTab({ onSelectFile }: SystemSpecTabProps) {
             >
               .NET 10 (VB.NET) 移行設計案
             </button>
+            <button
+              type="button"
+              onClick={() => setSpecView('dbplan')}
+              className={`px-3.5 py-2 text-xs font-semibold rounded-sm whitespace-nowrap shrink-0 transition-colors ${
+                specView === 'dbplan'
+                  ? 'bg-amber-300 text-slate-950'
+                  : 'text-amber-200 hover:text-white'
+              }`}
+            >
+              SQLite DB化設計 (保留)
+            </button>
           </div>
         </div>
       </section>
@@ -192,6 +204,8 @@ export default function SystemSpecTab({ onSelectFile }: SystemSpecTabProps) {
         <VbNetMigrationPlanSection onSelectFile={onSelectFile} />
       ) : specView === 'ledger' ? (
         <PhotoLedgerSchemaSection onSelectFile={onSelectFile} />
+      ) : specView === 'dbplan' ? (
+        <SqliteDbPlanSection />
       ) : (
         <div className="space-y-8">
       {/* 1.5 ツール関係性フローチャート */}

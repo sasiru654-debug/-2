@@ -150,6 +150,16 @@ function encodeUtf8BomCrlf(text: string): Buffer {
   return Buffer.concat([bom, Buffer.from(normalized, 'utf8')]);
 }
 
+function getVbNetVersion(): string {
+  const appProjPath = path.join(VBNET_DIR, 'src', 'PhotoTools.App', 'PhotoTools.App.vbproj');
+  if (fs.existsSync(appProjPath)) {
+    const projText = fs.readFileSync(appProjPath, 'utf8');
+    const vm = projText.match(/<Version>([^<]+)<\/Version>/i);
+    if (vm && vm[1]) return vm[1].trim();
+  }
+  return '1.5.0.0';
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
@@ -182,6 +192,7 @@ async function startServer(): Promise<void> {
       const settingsEntry = edition === 'ps' ? files.find((f) => f.path === 'settings.ini') : undefined;
       res.json({
         edition,
+        appVersion: edition === 'vbnet' ? getVbNetVersion() : undefined,
         files,
         defaultSettingsIni: settingsEntry ? settingsEntry.content : '',
       });
@@ -258,9 +269,10 @@ async function startServer(): Promise<void> {
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, '0');
       const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const vbnetVer = getVbNetVersion();
       const zipPrefix =
         edition === 'vbnet'
-          ? 'PhotoTools_Net'
+          ? `PhotoTools_Net_v${vbnetVer}`
           : edition === 'gigafile'
             ? 'GigaFileUploader_CrossOS'
             : edition === 'legacy'
@@ -271,6 +283,8 @@ async function startServer(): Promise<void> {
       res.status(200);
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename="${zipFilename}"`);
+      res.setHeader('X-PhotoTools-Version', vbnetVer);
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-PhotoTools-Version');
       res.setHeader('Content-Length', String(zipBuffer.length));
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       res.setHeader('Pragma', 'no-cache');
@@ -284,6 +298,115 @@ async function startServer(): Promise<void> {
 
   app.post('/api/download-zip', handleDownloadZip);
   app.get('/api/download-zip', handleDownloadZip);
+
+  app.get('/api/manual', (_req: Request, res: Response) => {
+    try {
+      const helpVbPath = path.join(VBNET_DIR, 'src', 'PhotoTools.Core', 'Services', 'HelpContentService.vb');
+      if (!fs.existsSync(helpVbPath)) {
+        res.status(404).json({ error: 'HelpContentService.vb が見つかりません。' });
+        return;
+      }
+
+      const rawHelp = fs.readFileSync(helpVbPath, 'utf8').replace(/^\uFEFF/, '');
+      const version = getVbNetVersion();
+
+      const unescapeVb = (s: string) => s.replace(/""/g, '"');
+      const extractVbStringExpr = (expr: string): string => {
+        const parts: string[] = [];
+        const rx = /"((?:""|[^"])*)"|Environment\.NewLine/g;
+        let m: RegExpExecArray | null;
+        while ((m = rx.exec(expr)) !== null) {
+          if (m[0] === 'Environment.NewLine') {
+            parts.push('\n');
+          } else {
+            parts.push(unescapeVb(m[1] ?? ''));
+          }
+        }
+        return parts.join('');
+      };
+
+      const constMap = new Map<string, string>();
+      const constRx = /Public\s+Const\s+(Topic\w+)\s+As\s+String\s*=\s*"((?:""|[^"])*)"/g;
+      let cm: RegExpExecArray | null;
+      while ((cm = constRx.exec(rawHelp)) !== null) {
+        constMap.set(cm[1], unescapeVb(cm[2]));
+      }
+
+      const buildIdx = rawHelp.indexOf('Private Shared Function BuildTopics()');
+      const buildBody = buildIdx >= 0 ? rawHelp.slice(buildIdx) : rawHelp;
+      const blocks = buildBody.split(/Dim\s+t\d+\s+As\s+New\s+HelpTopic\(\)\s+With\s*\{/).slice(1);
+
+      const topics = blocks.map((block) => {
+        const headerEnd = block.indexOf('}');
+        const headerText = headerEnd >= 0 ? block.slice(0, headerEnd) : block;
+        const restText = headerEnd >= 0 ? block.slice(headerEnd + 1) : '';
+
+        const idConstMatch = headerText.match(/\.Id\s*=\s*(Topic\w+)/);
+        const idStrMatch = headerText.match(/\.Id\s*=\s*"((?:""|[^"])*)"/);
+        const id = idConstMatch ? (constMap.get(idConstMatch[1]) ?? idConstMatch[1]) : (idStrMatch ? unescapeVb(idStrMatch[1]) : '');
+
+        const readProp = (name: string): string => {
+          const rx = new RegExp(`\\.${name}\\s*=\\s*"((?:""|[^"])*)"`);
+          const m = headerText.match(rx);
+          return m ? unescapeVb(m[1]) : '';
+        };
+
+        const readArray = (propName: string): string[] => {
+          const rx = new RegExp(`\\.${propName}\\.AddRange\\(\\{([\\s\\S]*?)\\}\\)`);
+          const m = restText.match(rx);
+          if (!m) return [];
+          const items: string[] = [];
+          const strRx = /"((?:""|[^"])*)"/g;
+          let sm: RegExpExecArray | null;
+          while ((sm = strRx.exec(m[1])) !== null) {
+            items.push(unescapeVb(sm[1]));
+          }
+          return items;
+        };
+
+        const detailedSections: Array<{ heading: string; body: string }> = [];
+        const detailRx = /\.DetailedSections\.Add\(New\s+HelpDetailSection\(\)\s+With\s*\{([\s\S]*?)\}\)/g;
+        let dm: RegExpExecArray | null;
+        while ((dm = detailRx.exec(restText)) !== null) {
+          const secContent = dm[1];
+          const hMatch = secContent.match(/\.Heading\s*=\s*"((?:""|[^"])*)"/);
+          const bIdx = secContent.indexOf('.Body');
+          const bodyRaw = bIdx >= 0 ? secContent.slice(bIdx) : '';
+          detailedSections.push({
+            heading: hMatch ? unescapeVb(hMatch[1]) : '',
+            body: extractVbStringExpr(bodyRaw),
+          });
+        }
+
+        return {
+          id,
+          numberLabel: readProp('NumberLabel'),
+          title: readProp('Title'),
+          shortTitle: readProp('ShortTitle'),
+          keywords: readProp('Keywords'),
+          quickSummary: readProp('QuickSummary'),
+          quickSteps: readArray('QuickSteps'),
+          quickTips: readArray('QuickTips'),
+          detailedSections,
+        };
+      });
+
+      res.json({
+        version,
+        credits: {
+          creator: 'さーしる',
+          developer: 'Google AI Studio',
+          contactHandle: '@sa__siru',
+          contactUrl: 'https://x.com/sa__siru',
+          updateRepo: 'sasiru654-debug/-2',
+        },
+        topics,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '説明書の読み込みに失敗しました。';
+      res.status(500).json({ error: message });
+    }
+  });
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

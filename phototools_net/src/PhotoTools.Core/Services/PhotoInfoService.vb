@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -144,6 +144,12 @@ Namespace Services
                             doc.DlPassword = val
                         Case "【保持期限】", "【保持期間】"
                             doc.GigaFileExpiry = val
+                        Case "【Picolinリンク】", "【PicolinURL】", "【ピコリンリンク】", "【ピコリンURL】"
+                            doc.PicolinLink = val
+                        Case "【Picolinパスワード】", "【PicolinDLパスワード】", "【ピコリンパスワード】"
+                            doc.PicolinPassword = val
+                        Case "【Picolin保持期限】", "【Picolin保持期間】", "【Picolin有効期限】", "【ピコリン保持期限】"
+                            doc.PicolinExpiry = val
                         Case "【データ送付状況】", "【送付状況】"
                             doc.HasExplicitSentStatus = True
                             If val.Contains("済") Then
@@ -257,6 +263,15 @@ Namespace Services
             End If
             If Not String.IsNullOrWhiteSpace(doc.GigaFileExpiry) Then
                 sb.AppendLine("【保持期限】" & doc.GigaFileExpiry.Trim())
+            End If
+            If Not String.IsNullOrWhiteSpace(doc.PicolinLink) Then
+                sb.AppendLine("【Picolinリンク】" & doc.PicolinLink.Trim())
+            End If
+            If Not String.IsNullOrWhiteSpace(doc.PicolinPassword) Then
+                sb.AppendLine("【Picolinパスワード】" & doc.PicolinPassword.Trim())
+            End If
+            If Not String.IsNullOrWhiteSpace(doc.PicolinExpiry) Then
+                sb.AppendLine("【Picolin保持期限】" & doc.PicolinExpiry.Trim())
             End If
             If Not String.IsNullOrWhiteSpace(doc.Notes) Then
                 sb.AppendLine("【メモ】" & doc.Notes.Trim())

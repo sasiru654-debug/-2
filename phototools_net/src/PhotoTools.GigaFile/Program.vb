@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -37,7 +37,22 @@ Public Module Program
                                                              If(args IsNot Nothing AndAlso args.Length > 0, String.Join(" ", args), "(なし)")), "INFO")
 
         ' ClickOnce 更新で実行パスが変化した場合、有効なOS連携（送る / 右クリック）を自動再同期
-        InstallStateService.SyncGigaFileRegistrationsIfUpdated(Application.ExecutablePath)
+        ' ただし既に通常インストール版（D:\PhotoTools 等）が存在する場合は、旧ClickOnce誤起動による連携先の上書きを防止
+        Dim skipGigaSyncBecauseStandardInstalled As Boolean = False
+        If ConfigService.IsClickOnceExecution() Then
+            Dim stdGiga As ExistingInstallInfo = SingleFileInstallerService.DetectExistingInstall(
+                New InstallerPackageMetadata() With {
+                    .AppId = SingleFileInstallerService.AppIdGigaFile,
+                    .TargetKind = "GigaFile",
+                    .MainExeName = "GigaFileUploader.exe"
+                })
+            If stdGiga.IsInstalled AndAlso Not SingleFileInstallerService.IsClickOncePath(stdGiga.InstallDir) Then
+                skipGigaSyncBecauseStandardInstalled = True
+            End If
+        End If
+        If Not skipGigaSyncBecauseStandardInstalled Then
+            InstallStateService.SyncGigaFileRegistrationsIfUpdated(Application.ExecutablePath)
+        End If
 
         Dim showSetupOnly As Boolean = False
         Dim runUninstall As Boolean = False
@@ -68,7 +83,7 @@ Public Module Program
 
         If runUninstall Then
             Dim verObj As Version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version
-            Dim verStr As String = If(verObj IsNot Nothing, verObj.ToString(3), "1.1.0")
+            Dim verStr As String = If(verObj IsNot Nothing, PhotoTools.Core.Services.GitHubUpdateService.FormatVersionShort(verObj), "1.5.0.0")
             UninstallConfirmDialog.RunInteractiveOrQuiet(
                 SingleFileInstallerService.AppIdGigaFile,
                 "ギガファイル便アップローダー (PhotoTools)",

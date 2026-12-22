@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -37,6 +37,8 @@ Namespace Forms
         Private _sampleIndex As Integer = 0
         Private _sampleLoadGen As Integer = 0
         Private _lastAutoFilledCostume As String = ""
+        Private _sameDayFolders As List(Of SameDayFolderItem) = New List(Of SameDayFolderItem)()
+        Private _currentFolderNavIndex As Integer = -1
 
         Public Sub New()
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
@@ -52,6 +54,17 @@ Namespace Forms
         End Sub
 
         Private Sub PhotoInfoEditorForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+            HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicPhotoInfo)
+            If Me.Controls("btnContextHelp") Is Nothing AndAlso btnOpenWorkflow IsNot Nothing AndAlso cmbFolderNav IsNot Nothing AndAlso btnNextFolder IsNot Nothing Then
+                Const helpShift As Integer = 82
+                cmbFolderNav.Width = Math.Max(220, cmbFolderNav.Width - helpShift)
+                btnNextFolder.Left -= helpShift
+                btnOpenWorkflow.Left -= helpShift
+                Dim btnHelp As Button = HelpCenterForm.CreateContextHelpButton(Me, HelpContentService.TopicPhotoInfo, "? ヘルプ", 76, 28, darkTheme:=False)
+                btnHelp.Name = "btnContextHelp"
+                btnHelp.Location = New System.Drawing.Point(btnOpenWorkflow.Right + 6, btnOpenWorkflow.Top)
+                Me.Controls.Add(btnHelp)
+            End If
             LoadFolderIntoEditor(_targetFolder, _initialPersonIdx)
         End Sub
 
@@ -146,6 +159,9 @@ Namespace Forms
             Try
                 _pair = FolderPairService.ResolvePairedFolders(_targetFolder, _cfg)
                 lblPath.Text = "対象フォルダ: " & _pair.TargetFolder
+                toolTip1.SetToolTip(lblPath, _pair.TargetFolder)
+                Dim leafTitle As String = Path.GetFileName(If(_pair.TargetFolder, "").TrimEnd("\"c))
+                Me.Text = If(String.IsNullOrWhiteSpace(leafTitle), "被写体プロパティ (PhotoInfoEditor VB.NET)", "被写体プロパティ - " & leafTitle)
 
                 Dim readFolder As String = ""
                 If Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso File.Exists(Path.Combine(_pair.DevFolder, PhotoInfoService.PhotoInfoFileName)) Then
@@ -170,6 +186,7 @@ Namespace Forms
                 txtEvent.Text = _doc.EventName
                 txtMega.Text = _doc.MegaLink
                 txtGiga.Text = _doc.GigaFileLink
+                txtPicolin.Text = _doc.PicolinLink
                 txtMemo.Text = _doc.Notes
                 chkSent.Checked = _doc.IsSent
 
@@ -184,8 +201,150 @@ Namespace Forms
             End Try
             UpdateFolderRenameControlsState()
             UpdateMultiFolderButton()
+            RefreshSameDayFolderNavigator()
+            AppWindowManager.UpdateEditorRegistrationKey(Me)
             ReloadSampleImagesAsync(preserveCurrentPath:=False)
         End Sub
+
+        Private Sub RefreshSameDayFolderNavigator()
+            If cmbFolderNav Is Nothing Then Return
+            Dim prevLoading As Boolean = _isLoadingUi
+            _isLoadingUi = True
+            Try
+                _sameDayFolders = FolderPairService.EnumerateSameDayFolders(_pair, _cfg)
+                _currentFolderNavIndex = FolderPairService.FindSameDayFolderIndex(_sameDayFolders, _pair, ResolvePreferredDir())
+
+                cmbFolderNav.BeginUpdate()
+                Try
+                    cmbFolderNav.Items.Clear()
+                    For i As Integer = 0 To _sameDayFolders.Count - 1
+                        cmbFolderNav.Items.Add(FolderPairService.FormatSameDayFolderLabel(_sameDayFolders(i), i, _sameDayFolders.Count))
+                    Next
+                    If _currentFolderNavIndex >= 0 AndAlso _currentFolderNavIndex < cmbFolderNav.Items.Count Then
+                        cmbFolderNav.SelectedIndex = _currentFolderNavIndex
+                    ElseIf cmbFolderNav.Items.Count > 0 Then
+                        cmbFolderNav.SelectedIndex = 0
+                    End If
+                Finally
+                    cmbFolderNav.EndUpdate()
+                End Try
+
+                Dim hasPrev As Boolean = (_sameDayFolders.Count > 1 AndAlso _currentFolderNavIndex > 0)
+                Dim hasNext As Boolean = (_sameDayFolders.Count > 1 AndAlso _currentFolderNavIndex >= 0 AndAlso _currentFolderNavIndex < _sameDayFolders.Count - 1)
+                btnPrevFolder.Enabled = hasPrev
+                btnNextFolder.Enabled = hasNext
+                cmbFolderNav.Enabled = (_sameDayFolders.Count > 1)
+
+                If hasPrev Then
+                    Dim prevItem As SameDayFolderItem = _sameDayFolders(_currentFolderNavIndex - 1)
+                    toolTip1.SetToolTip(btnPrevFolder, "前のフォルダへ移動 (Alt+←): " & If(prevItem.IsDateRoot, "[日付フォルダ] " & prevItem.LeafName, prevItem.RelativeSubPath))
+                Else
+                    toolTip1.SetToolTip(btnPrevFolder, "同じ撮影日の先頭フォルダです (Alt+←)")
+                End If
+
+                If hasNext Then
+                    Dim nextItem As SameDayFolderItem = _sameDayFolders(_currentFolderNavIndex + 1)
+                    toolTip1.SetToolTip(btnNextFolder, "次のフォルダへ移動 (Alt+→): " & If(nextItem.IsDateRoot, "[日付フォルダ] " & nextItem.LeafName, nextItem.RelativeSubPath))
+                Else
+                    toolTip1.SetToolTip(btnNextFolder, "同じ撮影日の末尾フォルダです (Alt+→)")
+                End If
+            Finally
+                _isLoadingUi = prevLoading
+            End Try
+        End Sub
+
+        Private Function ConfirmUnsavedBeforeNavigate(actionDescription As String) As Boolean
+            If Not _isDirty Then Return True
+            Dim ans As DialogResult = MessageBox.Show(
+                Me,
+                "未保存の変更があります。保存してから" & actionDescription & "か？" & Environment.NewLine &
+                "（はい: 保存して実行 / いいえ: 保存せず実行 / キャンセル: 中止）",
+                "未保存の確認",
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Question)
+            If ans = DialogResult.Cancel Then Return False
+            If ans = DialogResult.Yes Then
+                Try
+                    SaveAll(showSuccessMsg:=False, triggerAutoRename:=False)
+                Catch ex As Exception
+                    AppLogger.WriteError("PhotoInfoEditorForm", ex, "ConfirmUnsavedBeforeNavigate.SaveAll")
+                    MessageBox.Show(Me, "保存中にエラーが発生しました: " & ex.Message, "保存エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                    Return False
+                End Try
+            End If
+            Return True
+        End Function
+
+        Private Sub RestoreFolderNavSelection()
+            If cmbFolderNav Is Nothing Then Return
+            Dim prevLoading As Boolean = _isLoadingUi
+            _isLoadingUi = True
+            Try
+                If _currentFolderNavIndex >= 0 AndAlso _currentFolderNavIndex < cmbFolderNav.Items.Count Then
+                    cmbFolderNav.SelectedIndex = _currentFolderNavIndex
+                End If
+            Finally
+                _isLoadingUi = prevLoading
+            End Try
+        End Sub
+
+        Private Sub SwitchToSameDayFolderIndex(targetIndex As Integer)
+            If _sameDayFolders Is Nothing OrElse targetIndex < 0 OrElse targetIndex >= _sameDayFolders.Count Then
+                RestoreFolderNavSelection()
+                Return
+            End If
+            If targetIndex = _currentFolderNavIndex Then Return
+
+            Dim targetItem As SameDayFolderItem = _sameDayFolders(targetIndex)
+            If targetItem Is Nothing OrElse String.IsNullOrWhiteSpace(targetItem.FullPath) OrElse Not Directory.Exists(targetItem.FullPath) Then
+                MessageBox.Show(Me, "選択されたフォルダが見つかりませんでした。一覧を再読込します。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                RefreshSameDayFolderNavigator()
+                Return
+            End If
+
+            If AppWindowManager.TryFocusOtherEditorForFolder(Me, targetItem.FullPath) Then
+                RestoreFolderNavSelection()
+                Return
+            End If
+
+            If Not ConfirmUnsavedBeforeNavigate("フォルダを移動します") Then
+                RestoreFolderNavSelection()
+                Return
+            End If
+
+            LoadFolderIntoEditor(targetItem.FullPath, 0)
+        End Sub
+
+        Private Sub btnPrevFolder_Click(sender As Object, e As EventArgs) Handles btnPrevFolder.Click
+            SwitchToSameDayFolderIndex(_currentFolderNavIndex - 1)
+        End Sub
+
+        Private Sub btnNextFolder_Click(sender As Object, e As EventArgs) Handles btnNextFolder.Click
+            SwitchToSameDayFolderIndex(_currentFolderNavIndex + 1)
+        End Sub
+
+        Private Sub cmbFolderNav_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbFolderNav.SelectedIndexChanged
+            If _isLoadingUi Then Return
+            SwitchToSameDayFolderIndex(cmbFolderNav.SelectedIndex)
+        End Sub
+
+        Protected Overrides Function ProcessCmdKey(ByRef msg As Message, keyData As Keys) As Boolean
+            If keyData = (Keys.Alt Or Keys.Left) Then
+                If btnPrevFolder IsNot Nothing AndAlso btnPrevFolder.Enabled Then
+                    SwitchToSameDayFolderIndex(_currentFolderNavIndex - 1)
+                    Return True
+                End If
+            ElseIf keyData = (Keys.Alt Or Keys.Right) Then
+                If btnNextFolder IsNot Nothing AndAlso btnNextFolder.Enabled Then
+                    SwitchToSameDayFolderIndex(_currentFolderNavIndex + 1)
+                    Return True
+                End If
+            ElseIf keyData = (Keys.Control Or Keys.S) Then
+                btnSave_Click(btnSave, EventArgs.Empty)
+                Return True
+            End If
+            Return MyBase.ProcessCmdKey(msg, keyData)
+        End Function
 
         Private Sub UpdateFolderRenameControlsState()
             Dim canRename As Boolean = FolderRenameService.IsRenameableSubFolder(_pair)
@@ -275,7 +434,7 @@ Namespace Forms
             p.Comment = txtComment.Text.Trim()
         End Sub
 
-        Private Sub MarkDirty(sender As Object, e As EventArgs) Handles cmbCategory.SelectedIndexChanged, txtDate.TextChanged, txtMega.TextChanged, txtGiga.TextChanged, txtMemo.TextChanged, cmbName.TextChanged, cmbCostume.TextChanged, cmbCostume.SelectedIndexChanged, txtX.TextChanged, txtComment.TextChanged, chkSent.CheckedChanged
+        Private Sub MarkDirty(sender As Object, e As EventArgs) Handles cmbCategory.SelectedIndexChanged, txtDate.TextChanged, txtMega.TextChanged, txtGiga.TextChanged, txtPicolin.TextChanged, txtMemo.TextChanged, cmbName.TextChanged, cmbCostume.TextChanged, cmbCostume.SelectedIndexChanged, txtX.TextChanged, txtComment.TextChanged, chkSent.CheckedChanged
             If Not _isLoadingUi Then _isDirty = True
         End Sub
 
@@ -286,6 +445,130 @@ Namespace Forms
             LoadPersonIntoUi(_currentPersonIdx)
             UpdateMultiFolderButton()
         End Sub
+
+        Private Sub ApplySameDayPersonCandidate(cand As SameDayPersonCandidate, applyModel As Boolean, applyCostume As Boolean, applyX As Boolean)
+            If cand Is Nothing Then Return
+            Dim prevModel As String = PhotoInfoService.CleanModelName(cmbName.Text)
+            Dim modelChanged As Boolean = False
+            Dim prevLoading As Boolean = _isLoadingUi
+            _isLoadingUi = True
+            Try
+                If applyModel AndAlso Not String.IsNullOrWhiteSpace(cand.ModelName) Then
+                    modelChanged = Not String.Equals(prevModel, cand.ModelName, StringComparison.OrdinalIgnoreCase)
+                    cmbName.Text = cand.ModelName
+                End If
+                If applyCostume AndAlso Not String.IsNullOrWhiteSpace(cand.CostumeOrChar) Then
+                    cmbCostume.Text = cand.CostumeOrChar
+                    _lastAutoFilledCostume = cand.CostumeOrChar
+                End If
+                If applyX Then
+                    If Not String.IsNullOrWhiteSpace(cand.XAccount) Then
+                        txtX.Text = cand.XAccount
+                    ElseIf modelChanged Then
+                        txtX.Text = ""
+                    End If
+                End If
+            Finally
+                _isLoadingUi = prevLoading
+            End Try
+            CommitCurrentPersonFromUi()
+            RefreshPersonCombo()
+            _isDirty = True
+            UpdateMultiFolderButton()
+        End Sub
+
+        Private Function ShowSameDayCandidatePickerDialog(title As String, headerText As String, candidates As List(Of SameDayPersonCandidate)) As SameDayPersonCandidate
+            If candidates Is Nothing OrElse candidates.Count = 0 Then Return Nothing
+
+            Using dlg As New Form()
+                dlg.Text = title
+                dlg.StartPosition = FormStartPosition.CenterParent
+                dlg.FormBorderStyle = FormBorderStyle.Sizable
+                dlg.MinimizeBox = False
+                dlg.MaximizeBox = False
+                dlg.Size = New Size(700, 380)
+                dlg.MinimumSize = New Size(560, 280)
+                dlg.Font = New Font("Yu Gothic UI", 9.5F, FontStyle.Regular, GraphicsUnit.Point)
+
+                Dim lblHeader As New Label() With {
+                    .Text = headerText,
+                    .Dock = DockStyle.Top,
+                    .Height = 44,
+                    .Padding = New Padding(12, 10, 12, 4),
+                    .TextAlign = ContentAlignment.MiddleLeft
+                }
+
+                Dim lv As New ListView() With {
+                    .Dock = DockStyle.Fill,
+                    .View = View.Details,
+                    .FullRowSelect = True,
+                    .MultiSelect = False,
+                    .HideSelection = False,
+                    .GridLines = True
+                }
+                lv.Columns.Add("モデル名", 165)
+                lv.Columns.Add("Xアカウント", 150)
+                lv.Columns.Add("衣装・キャラ", 165)
+                lv.Columns.Add("参照元", 180)
+
+                For Each c In candidates
+                    Dim item As New ListViewItem(If(String.IsNullOrWhiteSpace(c.ModelName), "（未設定）", c.ModelName))
+                    item.SubItems.Add(If(String.IsNullOrWhiteSpace(c.XAccount), "（未設定）", c.XAccount))
+                    item.SubItems.Add(If(String.IsNullOrWhiteSpace(c.CostumeOrChar), "（未設定）", c.CostumeOrChar))
+                    item.SubItems.Add(If(c.SourceLabel, ""))
+                    item.Tag = c
+                    lv.Items.Add(item)
+                Next
+                If lv.Items.Count > 0 Then
+                    lv.Items(0).Selected = True
+                    lv.Items(0).Focused = True
+                End If
+
+                Dim pnlBottom As New FlowLayoutPanel() With {
+                    .Dock = DockStyle.Bottom,
+                    .Height = 48,
+                    .FlowDirection = FlowDirection.RightToLeft,
+                    .WrapContents = False,
+                    .Padding = New Padding(12, 8, 12, 8)
+                }
+                Dim btnCancel As New Button() With {
+                    .Text = "キャンセル",
+                    .DialogResult = DialogResult.Cancel,
+                    .Width = 100,
+                    .Height = 30,
+                    .Margin = New Padding(6, 0, 0, 0)
+                }
+                Dim btnOk As New Button() With {
+                    .Text = "反映",
+                    .DialogResult = DialogResult.OK,
+                    .Width = 100,
+                    .Height = 30,
+                    .Margin = New Padding(6, 0, 0, 0)
+                }
+                pnlBottom.Controls.Add(btnCancel)
+                pnlBottom.Controls.Add(btnOk)
+
+                AddHandler lv.DoubleClick,
+                    Sub(s As Object, ev As EventArgs)
+                        If lv.SelectedItems.Count > 0 Then
+                            dlg.DialogResult = DialogResult.OK
+                            dlg.Close()
+                        End If
+                    End Sub
+
+                dlg.Controls.Add(lv)
+                dlg.Controls.Add(pnlBottom)
+                dlg.Controls.Add(lblHeader)
+                dlg.AcceptButton = btnOk
+                dlg.CancelButton = btnCancel
+
+                If dlg.ShowDialog(Me) = DialogResult.OK AndAlso lv.SelectedItems.Count > 0 Then
+                    Return TryCast(lv.SelectedItems(0).Tag, SameDayPersonCandidate)
+                End If
+            End Using
+
+            Return Nothing
+        End Function
 
         Private Sub TryAutoFillSameDayCostume(Optional overrideModelName As String = Nothing)
             Dim curCostume As String = cmbCostume.Text.Trim()
@@ -313,33 +596,135 @@ Namespace Forms
             End If
         End Sub
 
-        Private Sub TryAutoFillForSelectedModel(Optional overrideModelName As String = Nothing)
+        Private Sub TryAutoFillForSelectedModel(Optional overrideModelName As String = Nothing, Optional isExplicitSelection As Boolean = False)
             Dim rawModel As String = If(overrideModelName IsNot Nothing, overrideModelName, cmbName.Text)
             Dim selectedName As String = PhotoInfoService.CleanModelName(rawModel)
             If String.IsNullOrWhiteSpace(selectedName) Then Return
 
-            If String.IsNullOrWhiteSpace(txtX.Text) Then
-                Dim hit As XHistoryEntry = _xHistory.FirstOrDefault(Function(x) String.Equals(x.Name, selectedName, StringComparison.OrdinalIgnoreCase))
-                If hit IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(hit.XAccount) Then
-                    txtX.Text = hit.XAccount
-                    _isDirty = True
+            Dim personsList As IList(Of PersonEntry) = If(_doc IsNot Nothing, _doc.Persons, Nothing)
+            Dim candidates As List(Of SameDayPersonCandidate) = SceneService.FindSameDayEntriesForModel(
+                selectedName,
+                txtDate.Text.Trim(),
+                _pair,
+                personsList,
+                _currentPersonIdx,
+                _xHistory,
+                _cfg.SceneHistoryPath)
+
+            If isExplicitSelection Then
+                If candidates.Count = 1 Then
+                    ApplySameDayPersonCandidate(candidates(0), applyModel:=False, applyCostume:=True, applyX:=True)
+                    Return
+                ElseIf candidates.Count > 1 Then
+                    Dim picked As SameDayPersonCandidate = ShowSameDayCandidatePickerDialog(
+                        "モデル名に対応する候補を選択",
+                        String.Format("モデル名「{0}」に該当する同日の候補が {1}件 あります。反映する候補を選択してください。", selectedName, candidates.Count),
+                        candidates)
+                    If picked IsNot Nothing Then
+                        ApplySameDayPersonCandidate(picked, applyModel:=False, applyCostume:=True, applyX:=True)
+                    End If
+                    Return
                 End If
+
+                If String.IsNullOrWhiteSpace(txtX.Text) Then
+                    Dim hit As XHistoryEntry = _xHistory.FirstOrDefault(Function(x) String.Equals(PhotoInfoService.CleanModelName(x.Name), selectedName, StringComparison.OrdinalIgnoreCase))
+                    If hit IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(hit.XAccount) Then
+                        txtX.Text = PhotoInfoService.NormalizeXAccount(hit.XAccount)
+                        _isDirty = True
+                    End If
+                End If
+                Return
             End If
 
-            TryAutoFillSameDayCostume(selectedName)
+            ' フォーカス移動時（手入力後）はダイアログを出さず、一意な同日情報のみ静かに補完
+            If candidates.Count = 1 Then
+                If String.IsNullOrWhiteSpace(txtX.Text) AndAlso Not String.IsNullOrWhiteSpace(candidates(0).XAccount) Then
+                    txtX.Text = candidates(0).XAccount
+                    _isDirty = True
+                End If
+                Dim curCostume As String = cmbCostume.Text.Trim()
+                Dim canOverwrite As Boolean = String.IsNullOrWhiteSpace(curCostume) OrElse
+                    (Not String.IsNullOrWhiteSpace(_lastAutoFilledCostume) AndAlso String.Equals(curCostume, _lastAutoFilledCostume, StringComparison.OrdinalIgnoreCase))
+                If canOverwrite AndAlso Not String.IsNullOrWhiteSpace(candidates(0).CostumeOrChar) Then
+                    cmbCostume.Text = candidates(0).CostumeOrChar
+                    _lastAutoFilledCostume = candidates(0).CostumeOrChar
+                    _isDirty = True
+                End If
+            ElseIf candidates.Count > 1 Then
+                If String.IsNullOrWhiteSpace(txtX.Text) Then
+                    Dim distinctX As List(Of String) = candidates.Where(Function(c) Not String.IsNullOrWhiteSpace(c.XAccount)).Select(Function(c) c.XAccount).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                    If distinctX.Count = 1 Then
+                        txtX.Text = distinctX(0)
+                        _isDirty = True
+                    End If
+                End If
+                Dim curCostume As String = cmbCostume.Text.Trim()
+                Dim canOverwrite As Boolean = String.IsNullOrWhiteSpace(curCostume) OrElse
+                    (Not String.IsNullOrWhiteSpace(_lastAutoFilledCostume) AndAlso String.Equals(curCostume, _lastAutoFilledCostume, StringComparison.OrdinalIgnoreCase))
+                If canOverwrite Then
+                    Dim distinctCostumes As List(Of String) = candidates.Where(Function(c) Not String.IsNullOrWhiteSpace(c.CostumeOrChar)).Select(Function(c) c.CostumeOrChar).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                    If distinctCostumes.Count = 1 Then
+                        cmbCostume.Text = distinctCostumes(0)
+                        _lastAutoFilledCostume = distinctCostumes(0)
+                        _isDirty = True
+                    End If
+                End If
+            Else
+                If String.IsNullOrWhiteSpace(txtX.Text) Then
+                    Dim hit As XHistoryEntry = _xHistory.FirstOrDefault(Function(x) String.Equals(PhotoInfoService.CleanModelName(x.Name), selectedName, StringComparison.OrdinalIgnoreCase))
+                    If hit IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(hit.XAccount) Then
+                        txtX.Text = PhotoInfoService.NormalizeXAccount(hit.XAccount)
+                        _isDirty = True
+                    End If
+                End If
+            End If
+        End Sub
+
+        Private Sub cmbCostume_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbCostume.SelectedIndexChanged
+            If _isLoadingUi OrElse cmbCostume.SelectedIndex < 0 Then Return
+            Dim chosen As String = If(cmbCostume.SelectedItem IsNot Nothing, cmbCostume.SelectedItem.ToString(), cmbCostume.Text).Trim()
+            _lastAutoFilledCostume = ""
+            If String.IsNullOrWhiteSpace(chosen) Then Return
+
+            Dim personsList As IList(Of PersonEntry) = If(_doc IsNot Nothing, _doc.Persons, Nothing)
+            Dim candidates As List(Of SameDayPersonCandidate) = SceneService.FindSameDayPersonsForCostume(
+                chosen,
+                txtDate.Text.Trim(),
+                _pair,
+                personsList,
+                _currentPersonIdx,
+                _xHistory,
+                _cfg.SceneHistoryPath)
+
+            If candidates.Count = 1 Then
+                ApplySameDayPersonCandidate(candidates(0), applyModel:=True, applyCostume:=False, applyX:=True)
+            ElseIf candidates.Count > 1 Then
+                Dim picked As SameDayPersonCandidate = ShowSameDayCandidatePickerDialog(
+                    "衣装・キャラに対応する候補を選択",
+                    String.Format("衣装・キャラ「{0}」に該当する同日の候補が {1}件 あります。反映する候補を選択してください。", chosen, candidates.Count),
+                    candidates)
+                If picked IsNot Nothing Then
+                    ApplySameDayPersonCandidate(picked, applyModel:=True, applyCostume:=False, applyX:=True)
+                End If
+            End If
         End Sub
 
         Private Sub cmbName_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbName.SelectedIndexChanged
-            If _isLoadingUi Then Return
-            Dim chosen As String = If(cmbName.SelectedIndex >= 0 AndAlso cmbName.SelectedItem IsNot Nothing, cmbName.SelectedItem.ToString(), cmbName.Text)
-            TryAutoFillForSelectedModel(chosen)
+            If _isLoadingUi OrElse cmbName.SelectedIndex < 0 Then Return
+            Dim chosen As String = If(cmbName.SelectedItem IsNot Nothing, cmbName.SelectedItem.ToString(), cmbName.Text)
+            TryAutoFillForSelectedModel(chosen, isExplicitSelection:=True)
             UpdateMultiFolderButton()
         End Sub
 
         Private Sub cmbName_Leave(sender As Object, e As EventArgs) Handles cmbName.Leave
             If _isLoadingUi Then Return
-            TryAutoFillForSelectedModel()
+            TryAutoFillForSelectedModel(isExplicitSelection:=False)
             UpdateMultiFolderButton()
+        End Sub
+
+        Private Sub txtDate_Leave(sender As Object, e As EventArgs) Handles txtDate.Leave
+            If _isLoadingUi Then Return
+            ReloadDropdownCandidates(preserveText:=True)
         End Sub
 
         Private Sub btnMultiFolder_Click(sender As Object, e As EventArgs) Handles btnMultiFolder.Click
@@ -352,11 +737,8 @@ Namespace Forms
                         MessageBox.Show(Me, "選択されたフォルダが見つかりません:" & ControlChars.CrLf & nextPath, "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                         Return
                     End If
-                    If _isDirty Then
-                        Dim ans As DialogResult = MessageBox.Show(Me, "未保存の変更があります。保存してからフォルダを切り替えますか？", "確認", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question)
-                        If ans = DialogResult.Cancel Then Return
-                        If ans = DialogResult.Yes Then SaveAll(False)
-                    End If
+                    If AppWindowManager.TryFocusOtherEditorForFolder(Me, nextPath) Then Return
+                    If Not ConfirmUnsavedBeforeNavigate("フォルダを切り替えます") Then Return
                     LoadFolderIntoEditor(nextPath)
                 End If
             End Using
@@ -537,6 +919,76 @@ Namespace Forms
             End If
         End Sub
 
+        Private Sub btnSendPicolin_Click(sender As Object, e As EventArgs) Handles btnSendPicolin.Click
+            If _isDirty Then
+                Try
+                    SaveAll(False)
+                Catch ex As Exception
+                    AppLogger.WriteError("PhotoInfoEditorForm", ex, "btnSendPicolin_Click.SaveAll")
+                End Try
+            End If
+            Dim targetDir As String = ResolvePreferredDir()
+            If String.IsNullOrWhiteSpace(targetDir) OrElse Not Directory.Exists(targetDir) Then
+                MessageBox.Show(Me, "対象フォルダが見つかりません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+
+            Using dlg As New PicolinAssistDialog(_cfg, New String() {targetDir})
+                dlg.OnOpenMessageComposer =
+                    Sub(folders As List(Of String), linkType As String, pw As String, exp As String)
+                        Using compDlg As New MessageComposerForm(folders, _cfg, linkType, pw, exp, _currentPersonIdx)
+                            compDlg.ShowDialog(dlg)
+                        End Using
+                    End Sub
+                dlg.ShowDialog(Me)
+            End Using
+
+            Dim reloaded As PhotoInfoDocument = PhotoInfoService.Read(targetDir)
+            _isLoadingUi = True
+            Try
+                txtPicolin.Text = reloaded.PicolinLink
+                chkSent.Checked = reloaded.IsSent
+                If _doc IsNot Nothing Then
+                    _doc.PicolinLink = reloaded.PicolinLink
+                    _doc.PicolinPassword = reloaded.PicolinPassword
+                    _doc.PicolinExpiry = reloaded.PicolinExpiry
+                    _doc.IsSent = reloaded.IsSent
+                    _doc.SentStatus = reloaded.SentStatus
+                End If
+            Finally
+                _isLoadingUi = False
+            End Try
+            RefreshSameDayFolderNavigator()
+        End Sub
+
+        Private Sub btnCopyPicolin_Click(sender As Object, e As EventArgs) Handles btnCopyPicolin.Click
+            Dim u As String = txtPicolin.Text.Trim()
+            If Not String.IsNullOrWhiteSpace(u) Then
+                If TryCopyToClipboard(u) Then
+                    MessageBox.Show(Me, "Picolin リンクをコピーしました。", "コピー完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                End If
+            End If
+        End Sub
+
+        Private Sub btnOpenPicolin_Click(sender As Object, e As EventArgs) Handles btnOpenPicolin.Click
+            Dim u As String = txtPicolin.Text.Trim()
+            If String.IsNullOrWhiteSpace(u) Then
+                Try
+                    PicolinService.OpenPicolinInBrowser()
+                Catch ex As Exception
+                    MessageBox.Show(Me, "Picolin をブラウザで開けませんでした: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                End Try
+                Return
+            End If
+            Dim firstLine As String = u.Split(New String() {ControlChars.CrLf, ControlChars.Lf}, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()
+            If String.IsNullOrWhiteSpace(firstLine) Then Return
+            Try
+                PicolinService.OpenPicolinInBrowser(firstLine.Trim())
+            Catch ex As Exception
+                MessageBox.Show(Me, "Picolin リンクをブラウザで開けませんでした: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            End Try
+        End Sub
+
         Private Sub btnLookupChar_Click(sender As Object, e As EventArgs) Handles btnLookupChar.Click
             Dim imgFolder As String = ResolvePreferredDir()
             If String.IsNullOrWhiteSpace(imgFolder) Then
@@ -603,21 +1055,19 @@ Namespace Forms
             _isLoadingUi = True
             Try
                 _xHistory = XHistoryService.LoadHistory(_cfg.XHistoryPath)
-                Dim sceneCands As SceneHistoryCandidates = SceneService.LoadHistoryCandidates(_cfg.SceneHistoryPath)
                 Dim personsList As IEnumerable(Of PersonEntry) = If(_doc IsNot Nothing, _doc.Persons, Nothing)
-                Dim sameDay As Tuple(Of List(Of String), List(Of String)) = SceneService.CollectSameDayCandidates(txtDate.Text.Trim(), _pair, personsList)
+                Dim sameDay As Tuple(Of List(Of String), List(Of String)) = SceneService.CollectSameDayCandidates(
+                    txtDate.Text.Trim(),
+                    _pair,
+                    personsList,
+                    _xHistory,
+                    _cfg.SceneHistoryPath)
 
                 Dim seenNames As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
                 cmbName.BeginUpdate()
                 Try
                     cmbName.Items.Clear()
                     For Each nm In sameDay.Item2
-                        If Not String.IsNullOrWhiteSpace(nm) AndAlso seenNames.Add(nm) Then cmbName.Items.Add(nm)
-                    Next
-                    For Each entry In _xHistory
-                        If Not String.IsNullOrWhiteSpace(entry.Name) AndAlso seenNames.Add(entry.Name) Then cmbName.Items.Add(entry.Name)
-                    Next
-                    For Each nm In sceneCands.Models
                         If Not String.IsNullOrWhiteSpace(nm) AndAlso seenNames.Add(nm) Then cmbName.Items.Add(nm)
                     Next
                 Finally
@@ -630,12 +1080,6 @@ Namespace Forms
                     cmbCostume.Items.Clear()
                     For Each cs In sameDay.Item1
                         If Not String.IsNullOrWhiteSpace(cs) AndAlso seenCostumes.Add(cs) Then cmbCostume.Items.Add(cs)
-                    Next
-                    For Each cs In sceneCands.Costumes
-                        If Not String.IsNullOrWhiteSpace(cs) AndAlso seenCostumes.Add(cs) Then cmbCostume.Items.Add(cs)
-                    Next
-                    For Each entry In _xHistory
-                        If Not String.IsNullOrWhiteSpace(entry.CostumeOrChar) AndAlso seenCostumes.Add(entry.CostumeOrChar) Then cmbCostume.Items.Add(entry.CostumeOrChar)
                     Next
                 Finally
                     cmbCostume.EndUpdate()
@@ -718,21 +1162,30 @@ Namespace Forms
             Using dlg As New MessageComposerForm(New List(Of String) From {targetDir}, _cfg, "", If(_doc IsNot Nothing, _doc.DlPassword, ""), If(_doc IsNot Nothing, _doc.GigaFileExpiry, ""), _currentPersonIdx)
                 dlg.ShowDialog(Me)
             End Using
-            ' 送付済み更新を画面に再反映
+            ' 送付済み・リンク更新を画面に再反映
             Dim reloaded As PhotoInfoDocument = PhotoInfoService.Read(targetDir)
             _isLoadingUi = True
             chkSent.Checked = reloaded.IsSent
             txtMega.Text = reloaded.MegaLink
+            txtGiga.Text = reloaded.GigaFileLink
+            txtPicolin.Text = reloaded.PicolinLink
+            If _doc IsNot Nothing Then
+                _doc.PicolinLink = reloaded.PicolinLink
+                _doc.PicolinPassword = reloaded.PicolinPassword
+                _doc.PicolinExpiry = reloaded.PicolinExpiry
+            End If
             _isLoadingUi = False
+            RefreshSameDayFolderNavigator()
         End Sub
 
-        Private Sub SaveAll(showSuccessMsg As Boolean)
+        Private Sub SaveAll(showSuccessMsg As Boolean, Optional triggerAutoRename As Boolean = False)
             CommitCurrentPersonFromUi()
             _doc.Category = If(cmbCategory.SelectedItem IsNot Nothing, cmbCategory.SelectedItem.ToString(), "イベント")
             _doc.ShootDate = txtDate.Text.Trim()
             _doc.EventName = txtEvent.Text.Trim()
             _doc.MegaLink = txtMega.Text.Trim()
             _doc.GigaFileLink = txtGiga.Text.Trim()
+            _doc.PicolinLink = txtPicolin.Text.Trim()
             _doc.Notes = txtMemo.Text.Trim()
             _doc.IsSent = chkSent.Checked
             _doc.HasExplicitSentStatus = True
@@ -746,15 +1199,19 @@ Namespace Forms
             RefreshPersonCombo()
             UpdateMultiFolderButton()
             _isDirty = False
+            RefreshSameDayFolderNavigator()
             AppWindowManager.NotifyPhotoInfoSaved(GetNavigationDateKey())
 
             Dim renamedOnSave As Boolean = False
-            If showSuccessMsg AndAlso chkAutoRenameOnSave.Enabled AndAlso chkAutoRenameOnSave.Checked AndAlso FolderRenameService.IsRenameableSubFolder(_pair) Then
+            If triggerAutoRename AndAlso chkAutoRenameOnSave.Enabled AndAlso chkAutoRenameOnSave.Checked AndAlso FolderRenameService.IsRenameableSubFolder(_pair) Then
                 renamedOnSave = TryInvokeFolderRenameByPerson(isTriggeredBySave:=True)
             End If
 
             If showSuccessMsg AndAlso Not renamedOnSave Then
-                MessageBox.Show(Me, "写真情報.txt（ペア同期）および Excel 台帳を保存しました。", "保存完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                MessageBox.Show(Me,
+                                "写真情報.txt（ペア同期）および SQLite DB を保存しました。" & ControlChars.CrLf &
+                                "※ Excel 台帳はバックグラウンドで自動更新されます。",
+                                "保存完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
             End If
         End Sub
 
@@ -863,19 +1320,34 @@ Namespace Forms
                 _doc.FolderName = execItem.NewLeafName
             End If
             lblPath.Text = "対象フォルダ: " & _pair.TargetFolder
+            toolTip1.SetToolTip(lblPath, _pair.TargetFolder)
             Me.Text = "被写体プロパティ - " & Path.GetFileName(_pair.TargetFolder.TrimEnd("\"c))
             UpdateFolderRenameControlsState()
             UpdateMultiFolderButton()
+            RefreshSameDayFolderNavigator()
+            AppWindowManager.UpdateEditorRegistrationKey(Me)
             ReloadSampleImagesAsync(preserveCurrentPath:=False)
             AppWindowManager.NotifyPhotoInfoSaved(GetNavigationDateKey())
         End Sub
 
         Private Sub btnSave_Click(sender As Object, e As EventArgs) Handles btnSave.Click
             Try
-                SaveAll(True)
+                SaveAll(showSuccessMsg:=True, triggerAutoRename:=True)
             Catch ex As Exception
+                AppLogger.WriteError("PhotoInfoEditorForm", ex, "btnSave_Click.SaveAll")
                 MessageBox.Show(Me, "保存中にエラーが発生しました: " & ex.Message, "保存エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
             End Try
+        End Sub
+
+        Private Sub btnSaveAndClose_Click(sender As Object, e As EventArgs) Handles btnSaveAndClose.Click
+            Try
+                SaveAll(showSuccessMsg:=False, triggerAutoRename:=True)
+            Catch ex As Exception
+                AppLogger.WriteError("PhotoInfoEditorForm", ex, "btnSaveAndClose_Click.SaveAll")
+                MessageBox.Show(Me, "保存中にエラーが発生しました: " & ex.Message, "保存エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                Return
+            End Try
+            Close()
         End Sub
 
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
@@ -889,7 +1361,7 @@ Namespace Forms
                     e.Cancel = True
                 ElseIf ans = DialogResult.Yes Then
                     Try
-                        SaveAll(False)
+                        SaveAll(showSuccessMsg:=False, triggerAutoRename:=False)
                     Catch ex As Exception
                         AppLogger.WriteError("PhotoInfoEditorForm", ex, "FormClosing.SaveAll")
                         MessageBox.Show(Me, "保存中にエラーが発生しました: " & ex.Message, "保存エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
@@ -897,41 +1369,6 @@ Namespace Forms
                     End Try
                 End If
             End If
-        End Sub
-
-        Private Sub btnOpenPsEditor_Click(sender As Object, e As EventArgs) Handles btnOpenPsEditor.Click
-            If _isDirty Then
-                Dim ans As DialogResult = MessageBox.Show(
-                    Me,
-                    "未保存の変更があります。保存してからPS版を開きますか？" & Environment.NewLine &
-                    "（はい: 保存して開く / いいえ: 保存せず開く / キャンセル: 中止）",
-                    "未保存の確認",
-                    MessageBoxButtons.YesNoCancel,
-                    MessageBoxIcon.Question)
-                If ans = DialogResult.Cancel Then Return
-                If ans = DialogResult.Yes Then
-                    Try
-                        SaveAll(False)
-                    Catch ex As Exception
-                        MessageBox.Show(Me, "保存中にエラーが発生しました: " & ex.Message, "保存エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
-                        Return
-                    End Try
-                End If
-            End If
-
-            Dim targetDir As String = ""
-            If _pair IsNot Nothing Then
-                If Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso Directory.Exists(_pair.DevFolder) Then
-                    targetDir = _pair.DevFolder
-                ElseIf Not String.IsNullOrWhiteSpace(_pair.TargetFolder) AndAlso Directory.Exists(_pair.TargetFolder) Then
-                    targetDir = _pair.TargetFolder
-                End If
-            End If
-            If String.IsNullOrWhiteSpace(targetDir) AndAlso Not String.IsNullOrWhiteSpace(_targetFolder) AndAlso Directory.Exists(_targetFolder) Then
-                targetDir = _targetFolder
-            End If
-
-            PsLauncherService.LaunchWithInteractiveFallback(Me, PsLaunchTarget.PhotoInfoEditor, _cfg, targetDir)
         End Sub
 
         ' ======================================================================

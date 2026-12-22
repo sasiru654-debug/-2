@@ -1,4 +1,4 @@
-﻿Namespace Forms
+Namespace Forms
 
     <Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
     Partial Class Step4CompareDialog
@@ -229,7 +229,7 @@
             Me.MinimumSize = New System.Drawing.Size(780, 500)
             Me.Name = "Step4CompareDialog"
             Me.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent
-            Me.Text = "Step 5: フォルダ別ファイル比較・統合リスト (現像側 vs 取込元) ＆ 現像済み取込ファイルの削除"
+            Me.Text = "Step 6: フォルダ別ファイル比較・統合リスト (現像側 vs 取込元) ＆ 現像済み取込ファイルの削除"
             Me.pnlTop.ResumeLayout(False)
             Me.pnlBottom.ResumeLayout(False)
             Me.ResumeLayout(False)

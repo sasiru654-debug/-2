@@ -1,4 +1,4 @@
-﻿Namespace Forms
+Namespace Forms
 
     <Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
     Partial Class FolderRenameDialog
@@ -28,6 +28,7 @@
             Me.lblMultiPerson = New System.Windows.Forms.Label()
             Me.cmbMultiPerson = New System.Windows.Forms.ComboBox()
             Me.chkKeepNumberPrefix = New System.Windows.Forms.CheckBox()
+            Me.chkUseEventNameForChild = New System.Windows.Forms.CheckBox()
             Me.btnReapplyAll = New System.Windows.Forms.Button()
             Me.pnlBatchBar = New System.Windows.Forms.Panel()
             Me.btnSelectReady = New System.Windows.Forms.Button()
@@ -69,6 +70,7 @@
             'pnlOptions
             '
             Me.pnlOptions.Controls.Add(Me.btnReapplyAll)
+            Me.pnlOptions.Controls.Add(Me.chkUseEventNameForChild)
             Me.pnlOptions.Controls.Add(Me.chkKeepNumberPrefix)
             Me.pnlOptions.Controls.Add(Me.cmbMultiPerson)
             Me.pnlOptions.Controls.Add(Me.lblMultiPerson)
@@ -77,7 +79,7 @@
             Me.pnlOptions.Dock = System.Windows.Forms.DockStyle.Top
             Me.pnlOptions.Location = New System.Drawing.Point(0, 38)
             Me.pnlOptions.Name = "pnlOptions"
-            Me.pnlOptions.Size = New System.Drawing.Size(944, 48)
+            Me.pnlOptions.Size = New System.Drawing.Size(944, 74)
             Me.pnlOptions.TabIndex = 1
             '
             'lblPattern
@@ -127,13 +129,24 @@
             Me.toolTip1.SetToolTip(Me.chkKeepNumberPrefix, "現在のフォルダ名が「01」や「02_メモ」のように数字で始まる場合、先頭番号を残します")
             Me.chkKeepNumberPrefix.UseVisualStyleBackColor = True
             '
+            'chkUseEventNameForChild
+            '
+            Me.chkUseEventNameForChild.AutoSize = True
+            Me.chkUseEventNameForChild.Location = New System.Drawing.Point(12, 44)
+            Me.chkUseEventNameForChild.Name = "chkUseEventNameForChild"
+            Me.chkUseEventNameForChild.Size = New System.Drawing.Size(376, 19)
+            Me.chkUseEventNameForChild.TabIndex = 5
+            Me.chkUseEventNameForChild.Text = "子フォルダがイベント (scene.txt等) の場合はイベント名にする"
+            Me.toolTip1.SetToolTip(Me.chkUseEventNameForChild, "1日2件以上などで子フォルダ直下に scene.txt または孫フォルダ共通のイベント名がある場合、子フォルダ名をイベント名に変更します")
+            Me.chkUseEventNameForChild.UseVisualStyleBackColor = True
+            '
             'btnReapplyAll
             '
             Me.btnReapplyAll.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
-            Me.btnReapplyAll.Location = New System.Drawing.Point(796, 10)
+            Me.btnReapplyAll.Location = New System.Drawing.Point(796, 22)
             Me.btnReapplyAll.Name = "btnReapplyAll"
             Me.btnReapplyAll.Size = New System.Drawing.Size(136, 28)
-            Me.btnReapplyAll.TabIndex = 5
+            Me.btnReapplyAll.TabIndex = 6
             Me.btnReapplyAll.Text = "全行へルール再適用"
             Me.toolTip1.SetToolTip(Me.btnReapplyAll, "手編集した行も含めて、現在の命名ルールで変更後フォルダ名を再生成します")
             Me.btnReapplyAll.UseVisualStyleBackColor = True
@@ -144,7 +157,7 @@
             Me.pnlBatchBar.Controls.Add(Me.btnUnselectAll)
             Me.pnlBatchBar.Controls.Add(Me.btnSelectReady)
             Me.pnlBatchBar.Dock = System.Windows.Forms.DockStyle.Top
-            Me.pnlBatchBar.Location = New System.Drawing.Point(0, 86)
+            Me.pnlBatchBar.Location = New System.Drawing.Point(0, 112)
             Me.pnlBatchBar.Name = "pnlBatchBar"
             Me.pnlBatchBar.Size = New System.Drawing.Size(944, 34)
             Me.pnlBatchBar.TabIndex = 2
@@ -188,13 +201,13 @@
             Me.dgvPlans.Columns.AddRange(New System.Windows.Forms.DataGridViewColumn() {Me.colSelect, Me.colLevel, Me.colCurrentRel, Me.colProposedLeaf, Me.colPersons, Me.colRoots, Me.colStatus})
             Me.dgvPlans.Dock = System.Windows.Forms.DockStyle.Fill
             Me.dgvPlans.EditMode = System.Windows.Forms.DataGridViewEditMode.EditOnEnter
-            Me.dgvPlans.Location = New System.Drawing.Point(0, 120)
+            Me.dgvPlans.Location = New System.Drawing.Point(0, 146)
             Me.dgvPlans.MultiSelect = False
             Me.dgvPlans.Name = "dgvPlans"
             Me.dgvPlans.RowHeadersVisible = False
             Me.dgvPlans.RowTemplate.Height = 26
             Me.dgvPlans.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect
-            Me.dgvPlans.Size = New System.Drawing.Size(944, 344)
+            Me.dgvPlans.Size = New System.Drawing.Size(944, 318)
             Me.dgvPlans.TabIndex = 3
             '
             'colSelect
@@ -225,7 +238,7 @@
             '
             'colPersons
             '
-            Me.colPersons.HeaderText = "登録モデル / キャラ"
+            Me.colPersons.HeaderText = "登録モデル / キャラ / イベント"
             Me.colPersons.Name = "colPersons"
             Me.colPersons.ReadOnly = True
             Me.colPersons.Width = 195
@@ -326,6 +339,7 @@
         Friend WithEvents lblMultiPerson As System.Windows.Forms.Label
         Friend WithEvents cmbMultiPerson As System.Windows.Forms.ComboBox
         Friend WithEvents chkKeepNumberPrefix As System.Windows.Forms.CheckBox
+        Friend WithEvents chkUseEventNameForChild As System.Windows.Forms.CheckBox
         Friend WithEvents btnReapplyAll As System.Windows.Forms.Button
         Friend WithEvents pnlBatchBar As System.Windows.Forms.Panel
         Friend WithEvents btnSelectReady As System.Windows.Forms.Button

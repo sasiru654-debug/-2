@@ -14,9 +14,9 @@
     <OptionInfer>On</OptionInfer>
     <Deterministic>true</Deterministic>
     <ApplicationIcon>Resources\phototools.ico</ApplicationIcon>
-    <Version>1.2.12</Version>
-    <AssemblyVersion>1.2.12.0</AssemblyVersion>
-    <FileVersion>1.2.12.0</FileVersion>
+    <Version>1.5.0.0</Version>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <FileVersion>1.5.0.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -125,6 +125,24 @@
     </Compile>
     <Compile Update="Forms\LogViewerDialog.Designer.vb">
       <DependentUpon>LogViewerDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\ModelManagerForm.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\ModelManagerForm.Designer.vb">
+      <DependentUpon>ModelManagerForm.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\ArchiveMoveProgressDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\ArchiveMoveProgressDialog.Designer.vb">
+      <DependentUpon>ArchiveMoveProgressDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\ImportSortDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\ImportSortDialog.Designer.vb">
+      <DependentUpon>ImportSortDialog.vb</DependentUpon>
     </Compile>
   </ItemGroup>
 

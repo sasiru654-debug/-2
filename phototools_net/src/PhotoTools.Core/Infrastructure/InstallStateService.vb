@@ -18,6 +18,7 @@ Namespace Infrastructure
         Public Property EnableProtocol As Boolean = True
         Public Property EnableGigaFileContextMenu As Boolean = True
         Public Property EnableGigaFileShortcuts As Boolean = True
+        Public Property EnableWindowsStartup As Boolean = True
         Public Property IconSchemaVersion As Integer = 0
         Public Property UpdatedAt As String = ""
     End Class
@@ -83,7 +84,8 @@ Namespace Infrastructure
                                                   Optional saveToState As Boolean = True,
                                                   Optional stateFilePath As String = "",
                                                   Optional enableGigaFileContextMenu As Boolean = True,
-                                                  Optional enableGigaFileShortcuts As Boolean = True) As List(Of String)
+                                                  Optional enableGigaFileShortcuts As Boolean = True,
+                                                  Optional enableWindowsStartup As Boolean? = Nothing) As List(Of String)
             Dim applied As New List(Of String)()
             If String.IsNullOrWhiteSpace(photoToolsExePath) Then Return applied
 
@@ -122,7 +124,18 @@ Namespace Infrastructure
                 OsRegistrationService.UnregisterCustomProtocol()
             End If
 
+            If enableWindowsStartup.HasValue Then
+                If enableWindowsStartup.Value Then
+                    OsRegistrationService.RegisterWindowsStartup(photoToolsExePath)
+                    applied.Add("Windows 起動時の自動起動（トレイ常駐）")
+                Else
+                    OsRegistrationService.UnregisterWindowsStartup()
+                End If
+            End If
+
             If saveToState Then
+                Dim prevState As InstallState = LoadState(stateFilePath)
+                Dim effectiveStartup As Boolean = If(enableWindowsStartup.HasValue, enableWindowsStartup.Value, prevState.EnableWindowsStartup)
                 Dim st As New InstallState() With {
                     .SetupCompleted = True,
                     .LastRegisteredExePath = photoToolsExePath,
@@ -131,6 +144,7 @@ Namespace Infrastructure
                     .EnableProtocol = enableProtocol,
                     .EnableGigaFileContextMenu = enableGigaFileContextMenu,
                     .EnableGigaFileShortcuts = enableGigaFileShortcuts,
+                    .EnableWindowsStartup = effectiveStartup,
                     .IconSchemaVersion = CurrentIconSchemaVersion
                 }
                 SaveState(st, stateFilePath)
@@ -151,7 +165,7 @@ Namespace Infrastructure
                 Return False
             End If
             If Not st.EnableContextMenu AndAlso Not st.EnableSendTo AndAlso Not st.EnableProtocol AndAlso
-               Not st.EnableGigaFileContextMenu AndAlso Not st.EnableGigaFileShortcuts Then
+               Not st.EnableGigaFileContextMenu AndAlso Not st.EnableGigaFileShortcuts AndAlso Not st.EnableWindowsStartup Then
                 st.LastRegisteredExePath = currentExePath
                 st.IconSchemaVersion = CurrentIconSchemaVersion
                 SaveState(st, stateFilePath)
@@ -174,6 +188,9 @@ Namespace Infrastructure
                 If st.EnableProtocol Then
                     OsRegistrationService.RegisterCustomProtocol(currentExePath)
                 End If
+                If st.EnableWindowsStartup Then
+                    OsRegistrationService.RegisterWindowsStartup(currentExePath)
+                End If
                 st.LastRegisteredExePath = currentExePath
                 st.IconSchemaVersion = CurrentIconSchemaVersion
                 SaveState(st, stateFilePath)
@@ -190,7 +207,8 @@ Namespace Infrastructure
                                              Optional enableProtocol As Boolean? = Nothing,
                                              Optional stateFilePath As String = "",
                                              Optional enableGigaFileContextMenu As Boolean? = Nothing,
-                                             Optional enableGigaFileShortcuts As Boolean? = Nothing)
+                                             Optional enableGigaFileShortcuts As Boolean? = Nothing,
+                                             Optional enableWindowsStartup As Boolean? = Nothing)
             Try
                 Dim st As InstallState = LoadState(stateFilePath)
                 st.SetupCompleted = True
@@ -202,6 +220,7 @@ Namespace Infrastructure
                 If enableProtocol.HasValue Then st.EnableProtocol = enableProtocol.Value
                 If enableGigaFileContextMenu.HasValue Then st.EnableGigaFileContextMenu = enableGigaFileContextMenu.Value
                 If enableGigaFileShortcuts.HasValue Then st.EnableGigaFileShortcuts = enableGigaFileShortcuts.Value
+                If enableWindowsStartup.HasValue Then st.EnableWindowsStartup = enableWindowsStartup.Value
                 SaveState(st, stateFilePath)
             Catch ex As Exception
                 AppLogger.WriteError("InstallStateService", ex, "RecordManualToggle")
@@ -214,6 +233,7 @@ Namespace Infrastructure
             OsRegistrationService.UnregisterGigaFileSendTo()
             OsRegistrationService.UnregisterGigaFileContextMenu()
             OsRegistrationService.UnregisterGigaFileShortcuts()
+            OsRegistrationService.UnregisterWindowsStartup()
 
             Dim st As InstallState = LoadState(stateFilePath)
             st.SetupCompleted = True
@@ -222,6 +242,7 @@ Namespace Infrastructure
             st.EnableProtocol = False
             st.EnableGigaFileContextMenu = False
             st.EnableGigaFileShortcuts = False
+            st.EnableWindowsStartup = False
             SaveState(st, stateFilePath)
         End Sub
 

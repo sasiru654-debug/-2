@@ -36,6 +36,8 @@ Namespace Infrastructure
 
         Public Const PhotoToolsIconFileName As String = "phototools.ico"
         Public Const GigaFileIconFileName As String = "gigafile.ico"
+        Public Const WindowsStartupRunKeyPath As String = "Software\Microsoft\Windows\CurrentVersion\Run"
+        Public Const WindowsStartupValueName As String = "PhotoTools"
 
         Private Const SHCNE_ASSOCCHANGED As Integer = &H8000000
         Private Const SHCNF_IDLIST As UInteger = 0UI
@@ -497,6 +499,66 @@ Namespace Infrastructure
             End If
             shortcutType.InvokeMember("Save", BindingFlags.InvokeMethod, Nothing, shortcutObj, Nothing)
         End Sub
+
+        ' ====================================================================
+        ' Windows 起動時の自動起動（HKCU\...\Run、サービス化不要・UAC不要）
+        ' ====================================================================
+
+        Public Shared Function BuildWindowsStartupCommand(photoToolsExePath As String) As String
+            If String.IsNullOrWhiteSpace(photoToolsExePath) Then Return ""
+            Dim cleanExe As String = photoToolsExePath.Trim().Trim(""""c)
+            If String.IsNullOrWhiteSpace(cleanExe) Then Return ""
+            Return String.Format("""{0}"" --tray", cleanExe)
+        End Function
+
+        Public Shared Sub RegisterWindowsStartup(photoToolsExePath As String)
+            If String.IsNullOrWhiteSpace(photoToolsExePath) Then
+                Throw New ArgumentException("PhotoTools.exe のパスが指定されていません。", NameOf(photoToolsExePath))
+            End If
+            Dim cmd As String = BuildWindowsStartupCommand(photoToolsExePath)
+            Using runKey As RegistryKey = Registry.CurrentUser.CreateSubKey(WindowsStartupRunKeyPath)
+                If runKey Is Nothing Then
+                    Throw New InvalidOperationException("スタートアップ登録キーを開けませんでした。")
+                End If
+                runKey.SetValue(WindowsStartupValueName, cmd, RegistryValueKind.String)
+            End Using
+            AppLogger.Write("OsRegistrationService", "Windows 起動時の自動起動を登録しました: " & cmd, "INFO")
+        End Sub
+
+        Public Shared Sub UnregisterWindowsStartup()
+            Try
+                Using runKey As RegistryKey = Registry.CurrentUser.OpenSubKey(WindowsStartupRunKeyPath, writable:=True)
+                    If runKey IsNot Nothing Then
+                        runKey.DeleteValue(WindowsStartupValueName, throwOnMissingValue:=False)
+                    End If
+                End Using
+                AppLogger.Write("OsRegistrationService", "Windows 起動時の自動起動を解除しました。", "INFO")
+            Catch ex As Exception
+                AppLogger.WriteError("OsRegistrationService", ex, "UnregisterWindowsStartup")
+            End Try
+        End Sub
+
+        Public Shared Function GetRegisteredWindowsStartupCommand() As String
+            Try
+                Using runKey As RegistryKey = Registry.CurrentUser.OpenSubKey(WindowsStartupRunKeyPath, writable:=False)
+                    If runKey Is Nothing Then Return ""
+                    Dim raw As String = TryCast(runKey.GetValue(WindowsStartupValueName), String)
+                    Return If(raw, "").Trim()
+                End Using
+            Catch
+                Return ""
+            End Try
+        End Function
+
+        Public Shared Function IsWindowsStartupRegistered(Optional expectedExePath As String = "") As Boolean
+            Dim cmd As String = GetRegisteredWindowsStartupCommand()
+            If String.IsNullOrWhiteSpace(cmd) Then Return False
+            If String.IsNullOrWhiteSpace(expectedExePath) Then Return True
+            Dim expectedCmd As String = BuildWindowsStartupCommand(expectedExePath)
+            If String.Equals(cmd, expectedCmd, StringComparison.OrdinalIgnoreCase) Then Return True
+            Dim cleanExe As String = expectedExePath.Trim().Trim(""""c)
+            Return cmd.IndexOf(cleanExe, StringComparison.OrdinalIgnoreCase) >= 0
+        End Function
     End Class
 
 End Namespace

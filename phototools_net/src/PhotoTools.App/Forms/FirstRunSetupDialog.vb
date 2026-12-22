@@ -34,12 +34,14 @@ Namespace Forms
                 chkGigaFileContextMenu.Checked = st.EnableGigaFileContextMenu
                 chkGigaFileShortcuts.Checked = st.EnableGigaFileShortcuts
                 chkProtocol.Checked = st.EnableProtocol
+                chkWindowsStartup.Checked = st.EnableWindowsStartup
             Else
                 chkContextMenu.Checked = True
                 chkSendTo.Checked = True
                 chkGigaFileContextMenu.Checked = True
                 chkGigaFileShortcuts.Checked = True
                 chkProtocol.Checked = True
+                chkWindowsStartup.Checked = True
             End If
 
             If Not String.IsNullOrWhiteSpace(_cfg.IniPath) AndAlso File.Exists(_cfg.IniPath) Then
@@ -54,6 +56,8 @@ Namespace Forms
             Try
                 ' 既存 settings.ini は絶対に上書きしない（未存在時のみ永続領域へ初期作成）
                 If Not String.IsNullOrWhiteSpace(_cfg.IniPath) AndAlso Not File.Exists(_cfg.IniPath) Then
+                    _cfg.StartWithWindows = chkWindowsStartup.Checked
+                    If chkWindowsStartup.Checked Then _cfg.EnableResidentMode = True
                     ConfigService.Save(_cfg)
                 End If
                 If Not String.IsNullOrWhiteSpace(_cfg.DataDir) AndAlso Not Directory.Exists(_cfg.DataDir) Then
@@ -67,7 +71,8 @@ Namespace Forms
                     chkProtocol.Checked,
                     saveToState:=True,
                     enableGigaFileContextMenu:=chkGigaFileContextMenu.Checked,
-                    enableGigaFileShortcuts:=chkGigaFileShortcuts.Checked)
+                    enableGigaFileShortcuts:=chkGigaFileShortcuts.Checked,
+                    enableWindowsStartup:=chkWindowsStartup.Checked)
 
                 Dim summary As String = If(applied.Count > 0,
                     "以下の Windows 連携を登録しました:" & ControlChars.CrLf & "・" & String.Join(ControlChars.CrLf & "・", applied),
@@ -92,6 +97,7 @@ Namespace Forms
                     st.EnableGigaFileContextMenu = False
                     st.EnableGigaFileShortcuts = False
                     st.EnableProtocol = False
+                    st.EnableWindowsStartup = False
                     InstallStateService.SaveState(st)
                 End If
             Catch

@@ -1,4 +1,4 @@
-﻿Namespace Forms
+Namespace Forms
 
     <Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
     Partial Public Class SettingsForm
@@ -102,11 +102,12 @@
             Me.lblIniPathInfo = New System.Windows.Forms.Label()
             Me.btnOpenDataFolder = New System.Windows.Forms.Button()
             Me.btnOpenLogFolder = New System.Windows.Forms.Button()
-            Me.grpPsInterop = New System.Windows.Forms.GroupBox()
-            Me.lblPsToolsRoot = New System.Windows.Forms.Label()
-            Me.txtPsToolsRoot = New System.Windows.Forms.TextBox()
-            Me.btnBrowsePsToolsRoot = New System.Windows.Forms.Button()
-            Me.lblPsToolsStatus = New System.Windows.Forms.Label()
+            Me.btnCleanupLegacyPsFiles = New System.Windows.Forms.Button()
+            Me.grpResident = New System.Windows.Forms.GroupBox()
+            Me.chkEnableResidentMode = New System.Windows.Forms.CheckBox()
+            Me.chkStartWithWindows = New System.Windows.Forms.CheckBox()
+            Me.chkShowTrayBalloon = New System.Windows.Forms.CheckBox()
+            Me.lblResidentStatus = New System.Windows.Forms.Label()
             Me.tabTemplates = New System.Windows.Forms.TabPage()
             Me.lstTemplates = New System.Windows.Forms.ListBox()
             Me.btnAddTemplate = New System.Windows.Forms.Button()
@@ -154,6 +155,18 @@
             Me.cmbDefaultMaskStyle = New System.Windows.Forms.ComboBox()
             Me.lblDefaultOutputFmt = New System.Windows.Forms.Label()
             Me.cmbDefaultOutputFmt = New System.Windows.Forms.ComboBox()
+            Me.tabDatabase = New System.Windows.Forms.TabPage()
+            Me.grpDbStatus = New System.Windows.Forms.GroupBox()
+            Me.txtDbStatusInfo = New System.Windows.Forms.TextBox()
+            Me.btnRefreshDbStatus = New System.Windows.Forms.Button()
+            Me.grpDbActions = New System.Windows.Forms.GroupBox()
+            Me.btnDbManualBackup = New System.Windows.Forms.Button()
+            Me.btnDbRestoreBackup = New System.Windows.Forms.Button()
+            Me.btnDbRescanAll = New System.Windows.Forms.Button()
+            Me.btnDbSyncToExcel = New System.Windows.Forms.Button()
+            Me.btnDbOpenBackupFolder = New System.Windows.Forms.Button()
+            Me.btnDbOpenModelManager = New System.Windows.Forms.Button()
+            Me.lblDbActionHint = New System.Windows.Forms.Label()
             Me.pnlBottom = New System.Windows.Forms.Panel()
             Me.lblStatus = New System.Windows.Forms.Label()
             Me.btnSaveAll = New System.Windows.Forms.Button()
@@ -168,12 +181,15 @@
             Me.tabOsData.SuspendLayout()
             Me.grpOsReg.SuspendLayout()
             Me.grpDataTools.SuspendLayout()
-            Me.grpPsInterop.SuspendLayout()
+            Me.grpResident.SuspendLayout()
             Me.tabTemplates.SuspendLayout()
             Me.grpMegaPresets.SuspendLayout()
             Me.tabAiSettings.SuspendLayout()
             Me.grpAiKey.SuspendLayout()
             Me.grpAiOptions.SuspendLayout()
+            Me.tabDatabase.SuspendLayout()
+            Me.grpDbStatus.SuspendLayout()
+            Me.grpDbActions.SuspendLayout()
             CType(Me.numMaxEdge, System.ComponentModel.ISupportInitialize).BeginInit()
             CType(Me.numJpegQuality, System.ComponentModel.ISupportInitialize).BeginInit()
             Me.pnlBottom.SuspendLayout()
@@ -187,6 +203,7 @@
             Me.tabMain.Controls.Add(Me.tabOsData)
             Me.tabMain.Controls.Add(Me.tabTemplates)
             Me.tabMain.Controls.Add(Me.tabAiSettings)
+            Me.tabMain.Controls.Add(Me.tabDatabase)
             Me.tabMain.Dock = System.Windows.Forms.DockStyle.Fill
             Me.tabMain.Location = New System.Drawing.Point(0, 0)
             Me.tabMain.Name = "tabMain"
@@ -386,7 +403,7 @@
             Me.lblDevelopOutputFolder.Location = New System.Drawing.Point(16, 384)
             Me.lblDevelopOutputFolder.Name = "lblDevelopOutputFolder"
             Me.lblDevelopOutputFolder.Size = New System.Drawing.Size(175, 22)
-            Me.lblDevelopOutputFolder.Text = "固定現像出力先 (Step4監視):"
+            Me.lblDevelopOutputFolder.Text = "固定現像出力先 (Step5監視):"
             Me.txtDevelopOutputFolder.Location = New System.Drawing.Point(198, 381)
             Me.txtDevelopOutputFolder.Name = "txtDevelopOutputFolder"
             Me.txtDevelopOutputFolder.Size = New System.Drawing.Size(575, 23)
@@ -401,12 +418,12 @@
             Me.lblDevelopOutputHint.Location = New System.Drawing.Point(198, 408)
             Me.lblDevelopOutputHint.Name = "lblDevelopOutputHint"
             Me.lblDevelopOutputHint.Size = New System.Drawing.Size(658, 20)
-            Me.lblDevelopOutputHint.Text = "※Step 4 で自動移動連動をONにすると、直下の画像を現在日付の現像後へ移動して仕分けします（空欄可）。"
+            Me.lblDevelopOutputHint.Text = "※Step 5 で自動移動連動をONにすると、直下の画像を現在日付の現像後へ移動して仕分けします（空欄可）。"
 
             Me.lblLuminarNeoExe.Location = New System.Drawing.Point(16, 438)
             Me.lblLuminarNeoExe.Name = "lblLuminarNeoExe"
             Me.lblLuminarNeoExe.Size = New System.Drawing.Size(175, 22)
-            Me.lblLuminarNeoExe.Text = "Luminar Neo (.exe):"
+            Me.lblLuminarNeoExe.Text = "Luminar (.exe):"
             Me.txtLuminarNeoExe.Location = New System.Drawing.Point(198, 435)
             Me.txtLuminarNeoExe.Name = "txtLuminarNeoExe"
             Me.txtLuminarNeoExe.Size = New System.Drawing.Size(575, 23)
@@ -421,7 +438,7 @@
             Me.lblLuminarNeoHint.Location = New System.Drawing.Point(198, 462)
             Me.lblLuminarNeoHint.Name = "lblLuminarNeoHint"
             Me.lblLuminarNeoHint.Size = New System.Drawing.Size(658, 20)
-            Me.lblLuminarNeoHint.Text = "※空欄時は標準インストール先（C:\Program Files\Skylum\Luminar Neo\Luminar Neo.exe 等）を自動検出します。"
+            Me.lblLuminarNeoHint.Text = "※空欄時は標準インストール先（C:\Program Files\Skylum\Luminar\Luminar.exe / Luminar Neo.exe 等）を自動検出します。"
 
             '
             ' tabPeriodMega
@@ -586,7 +603,7 @@
             Me.tabOsData.BackColor = System.Drawing.Color.White
             Me.tabOsData.Controls.Add(Me.grpOsReg)
             Me.tabOsData.Controls.Add(Me.grpDataTools)
-            Me.tabOsData.Controls.Add(Me.grpPsInterop)
+            Me.tabOsData.Controls.Add(Me.grpResident)
             Me.tabOsData.Location = New System.Drawing.Point(4, 24)
             Me.tabOsData.Name = "tabOsData"
             Me.tabOsData.Padding = New System.Windows.Forms.Padding(12)
@@ -692,12 +709,13 @@
             Me.grpDataTools.Controls.Add(Me.lblIniPathInfo)
             Me.grpDataTools.Controls.Add(Me.btnOpenDataFolder)
             Me.grpDataTools.Controls.Add(Me.btnOpenLogFolder)
+            Me.grpDataTools.Controls.Add(Me.btnCleanupLegacyPsFiles)
             Me.grpDataTools.Location = New System.Drawing.Point(16, 254)
             Me.grpDataTools.Name = "grpDataTools"
             Me.grpDataTools.Size = New System.Drawing.Size(840, 102)
             Me.grpDataTools.TabIndex = 1
             Me.grpDataTools.TabStop = False
-            Me.grpDataTools.Text = "設定ファイル・データフォルダ"
+            Me.grpDataTools.Text = "設定ファイル・データフォルダ・不要ファイル整理"
 
             Me.lblIniPathInfo.Location = New System.Drawing.Point(18, 22)
             Me.lblIniPathInfo.Name = "lblIniPathInfo"
@@ -716,39 +734,60 @@
             Me.btnOpenLogFolder.TabIndex = 1
             Me.btnOpenLogFolder.Text = "logs フォルダを開く"
 
-            Me.grpPsInterop.Controls.Add(Me.lblPsToolsRoot)
-            Me.grpPsInterop.Controls.Add(Me.txtPsToolsRoot)
-            Me.grpPsInterop.Controls.Add(Me.btnBrowsePsToolsRoot)
-            Me.grpPsInterop.Controls.Add(Me.lblPsToolsStatus)
-            Me.grpPsInterop.Location = New System.Drawing.Point(16, 364)
-            Me.grpPsInterop.Name = "grpPsInterop"
-            Me.grpPsInterop.Size = New System.Drawing.Size(840, 114)
-            Me.grpPsInterop.TabIndex = 2
-            Me.grpPsInterop.TabStop = False
-            Me.grpPsInterop.Text = "旧PowerShell版 互換フォルダ設定（アーカイブ用・通常は変更不要）"
+            Me.btnCleanupLegacyPsFiles.BackColor = System.Drawing.Color.FromArgb(CType(CType(254, Byte), Integer), CType(CType(243, Byte), Integer), CType(CType(199, Byte), Integer))
+            Me.btnCleanupLegacyPsFiles.Location = New System.Drawing.Point(470, 52)
+            Me.btnCleanupLegacyPsFiles.Name = "btnCleanupLegacyPsFiles"
+            Me.btnCleanupLegacyPsFiles.Size = New System.Drawing.Size(350, 34)
+            Me.btnCleanupLegacyPsFiles.TabIndex = 2
+            Me.btnCleanupLegacyPsFiles.Text = "旧PS版の不要ファイルを整理 (設定・dataは保護)"
+            Me.btnCleanupLegacyPsFiles.UseVisualStyleBackColor = False
 
-            Me.lblPsToolsRoot.Location = New System.Drawing.Point(18, 30)
-            Me.lblPsToolsRoot.Name = "lblPsToolsRoot"
-            Me.lblPsToolsRoot.Size = New System.Drawing.Size(116, 22)
-            Me.lblPsToolsRoot.Text = "PS版フォルダ:"
+            Me.grpResident.Controls.Add(Me.chkEnableResidentMode)
+            Me.grpResident.Controls.Add(Me.chkStartWithWindows)
+            Me.grpResident.Controls.Add(Me.chkShowTrayBalloon)
+            Me.grpResident.Controls.Add(Me.lblResidentStatus)
+            Me.grpResident.Location = New System.Drawing.Point(16, 364)
+            Me.grpResident.Name = "grpResident"
+            Me.grpResident.Size = New System.Drawing.Size(840, 122)
+            Me.grpResident.TabIndex = 2
+            Me.grpResident.TabStop = False
+            Me.grpResident.Text = "システムトレイ常駐・Windows 自動起動（サービス化不要・いつでもOFF切替可能）"
 
-            Me.txtPsToolsRoot.Location = New System.Drawing.Point(138, 27)
-            Me.txtPsToolsRoot.Name = "txtPsToolsRoot"
-            Me.txtPsToolsRoot.PlaceholderText = "空欄時は D:\PhotoTools を自動検出"
-            Me.txtPsToolsRoot.Size = New System.Drawing.Size(596, 23)
-            Me.txtPsToolsRoot.TabIndex = 0
+            Me.chkEnableResidentMode.AutoSize = True
+            Me.chkEnableResidentMode.Checked = True
+            Me.chkEnableResidentMode.CheckState = System.Windows.Forms.CheckState.Checked
+            Me.chkEnableResidentMode.Location = New System.Drawing.Point(18, 26)
+            Me.chkEnableResidentMode.Name = "chkEnableResidentMode"
+            Me.chkEnableResidentMode.Size = New System.Drawing.Size(442, 20)
+            Me.chkEnableResidentMode.TabIndex = 0
+            Me.chkEnableResidentMode.Text = "ウィンドウを閉じてもシステムトレイに常駐する（今後の常駐機能向け基盤）"
+            Me.chkEnableResidentMode.UseVisualStyleBackColor = True
 
-            Me.btnBrowsePsToolsRoot.Location = New System.Drawing.Point(742, 26)
-            Me.btnBrowsePsToolsRoot.Name = "btnBrowsePsToolsRoot"
-            Me.btnBrowsePsToolsRoot.Size = New System.Drawing.Size(78, 25)
-            Me.btnBrowsePsToolsRoot.TabIndex = 1
-            Me.btnBrowsePsToolsRoot.Text = "参照..."
+            Me.chkShowTrayBalloon.AutoSize = True
+            Me.chkShowTrayBalloon.Checked = True
+            Me.chkShowTrayBalloon.CheckState = System.Windows.Forms.CheckState.Checked
+            Me.chkShowTrayBalloon.Location = New System.Drawing.Point(512, 26)
+            Me.chkShowTrayBalloon.Name = "chkShowTrayBalloon"
+            Me.chkShowTrayBalloon.Size = New System.Drawing.Size(260, 20)
+            Me.chkShowTrayBalloon.TabIndex = 1
+            Me.chkShowTrayBalloon.Text = "トレイ格納時に通知バルーンを表示する"
+            Me.chkShowTrayBalloon.UseVisualStyleBackColor = True
 
-            Me.lblPsToolsStatus.ForeColor = System.Drawing.Color.DimGray
-            Me.lblPsToolsStatus.Location = New System.Drawing.Point(18, 62)
-            Me.lblPsToolsStatus.Name = "lblPsToolsStatus"
-            Me.lblPsToolsStatus.Size = New System.Drawing.Size(802, 42)
-            Me.lblPsToolsStatus.Text = "検出状態:"
+            Me.chkStartWithWindows.AutoSize = True
+            Me.chkStartWithWindows.Checked = True
+            Me.chkStartWithWindows.CheckState = System.Windows.Forms.CheckState.Checked
+            Me.chkStartWithWindows.Location = New System.Drawing.Point(18, 54)
+            Me.chkStartWithWindows.Name = "chkStartWithWindows"
+            Me.chkStartWithWindows.Size = New System.Drawing.Size(520, 20)
+            Me.chkStartWithWindows.TabIndex = 2
+            Me.chkStartWithWindows.Text = "Windows 起動時にトレイ常駐で自動起動する（HKCU スタートアップ登録・管理者権限不要）"
+            Me.chkStartWithWindows.UseVisualStyleBackColor = True
+
+            Me.lblResidentStatus.ForeColor = System.Drawing.Color.FromArgb(CType(CType(15, Byte), Integer), CType(CType(118, Byte), Integer), CType(CType(110, Byte), Integer))
+            Me.lblResidentStatus.Location = New System.Drawing.Point(18, 82)
+            Me.lblResidentStatus.Name = "lblResidentStatus"
+            Me.lblResidentStatus.Size = New System.Drawing.Size(804, 30)
+            Me.lblResidentStatus.Text = "状態確認中..."
 
             '
             ' tabTemplates
@@ -1090,6 +1129,111 @@
             Me.cmbDefaultOutputFmt.TabIndex = 5
 
             '
+            ' tabDatabase
+            '
+            Me.tabDatabase.BackColor = System.Drawing.Color.White
+            Me.tabDatabase.Controls.Add(Me.grpDbStatus)
+            Me.tabDatabase.Controls.Add(Me.grpDbActions)
+            Me.tabDatabase.Location = New System.Drawing.Point(4, 24)
+            Me.tabDatabase.Name = "tabDatabase"
+            Me.tabDatabase.Padding = New System.Windows.Forms.Padding(12)
+            Me.tabDatabase.Size = New System.Drawing.Size(876, 496)
+            Me.tabDatabase.TabIndex = 5
+            Me.tabDatabase.Text = "SQLite DB管理"
+
+            Me.grpDbStatus.Controls.Add(Me.txtDbStatusInfo)
+            Me.grpDbStatus.Controls.Add(Me.btnRefreshDbStatus)
+            Me.grpDbStatus.Location = New System.Drawing.Point(16, 14)
+            Me.grpDbStatus.Name = "grpDbStatus"
+            Me.grpDbStatus.Size = New System.Drawing.Size(840, 236)
+            Me.grpDbStatus.TabIndex = 0
+            Me.grpDbStatus.TabStop = False
+            Me.grpDbStatus.Text = "ローカル SQLite データベース状態（WALモード / 自動1日1回・7世代バックアップ）"
+
+            Me.txtDbStatusInfo.BackColor = System.Drawing.Color.FromArgb(248, 250, 252)
+            Me.txtDbStatusInfo.Font = New System.Drawing.Font("Consolas", 9.0!)
+            Me.txtDbStatusInfo.Location = New System.Drawing.Point(16, 26)
+            Me.txtDbStatusInfo.Multiline = True
+            Me.txtDbStatusInfo.Name = "txtDbStatusInfo"
+            Me.txtDbStatusInfo.ReadOnly = True
+            Me.txtDbStatusInfo.ScrollBars = System.Windows.Forms.ScrollBars.Vertical
+            Me.txtDbStatusInfo.Size = New System.Drawing.Size(808, 160)
+            Me.txtDbStatusInfo.TabIndex = 0
+            Me.txtDbStatusInfo.Text = "SQLite DB状態を読み込み中..."
+
+            Me.btnRefreshDbStatus.Location = New System.Drawing.Point(684, 194)
+            Me.btnRefreshDbStatus.Name = "btnRefreshDbStatus"
+            Me.btnRefreshDbStatus.Size = New System.Drawing.Size(140, 30)
+            Me.btnRefreshDbStatus.TabIndex = 1
+            Me.btnRefreshDbStatus.Text = "状態を再読込"
+
+            Me.grpDbActions.Controls.Add(Me.btnDbManualBackup)
+            Me.grpDbActions.Controls.Add(Me.btnDbRestoreBackup)
+            Me.grpDbActions.Controls.Add(Me.btnDbRescanAll)
+            Me.grpDbActions.Controls.Add(Me.btnDbSyncToExcel)
+            Me.grpDbActions.Controls.Add(Me.btnDbOpenBackupFolder)
+            Me.grpDbActions.Controls.Add(Me.btnDbOpenModelManager)
+            Me.grpDbActions.Controls.Add(Me.lblDbActionHint)
+            Me.grpDbActions.Location = New System.Drawing.Point(16, 262)
+            Me.grpDbActions.Name = "grpDbActions"
+            Me.grpDbActions.Size = New System.Drawing.Size(840, 218)
+            Me.grpDbActions.TabIndex = 1
+            Me.grpDbActions.TabStop = False
+            Me.grpDbActions.Text = "バックアップ・復元・再同期・モデルマスタ管理"
+
+            Me.btnDbManualBackup.BackColor = System.Drawing.Color.FromArgb(239, 246, 255)
+            Me.btnDbManualBackup.Location = New System.Drawing.Point(18, 30)
+            Me.btnDbManualBackup.Name = "btnDbManualBackup"
+            Me.btnDbManualBackup.Size = New System.Drawing.Size(256, 38)
+            Me.btnDbManualBackup.TabIndex = 0
+            Me.btnDbManualBackup.Text = "手動バックアップを作成"
+            Me.btnDbManualBackup.UseVisualStyleBackColor = False
+
+            Me.btnDbRestoreBackup.BackColor = System.Drawing.Color.FromArgb(254, 243, 199)
+            Me.btnDbRestoreBackup.Location = New System.Drawing.Point(292, 30)
+            Me.btnDbRestoreBackup.Name = "btnDbRestoreBackup"
+            Me.btnDbRestoreBackup.Size = New System.Drawing.Size(256, 38)
+            Me.btnDbRestoreBackup.TabIndex = 1
+            Me.btnDbRestoreBackup.Text = "バックアップから復元..."
+            Me.btnDbRestoreBackup.UseVisualStyleBackColor = False
+
+            Me.btnDbOpenBackupFolder.Location = New System.Drawing.Point(566, 30)
+            Me.btnDbOpenBackupFolder.Name = "btnDbOpenBackupFolder"
+            Me.btnDbOpenBackupFolder.Size = New System.Drawing.Size(256, 38)
+            Me.btnDbOpenBackupFolder.TabIndex = 2
+            Me.btnDbOpenBackupFolder.Text = "バックアップフォルダを開く"
+
+            Me.btnDbRescanAll.BackColor = System.Drawing.Color.FromArgb(236, 253, 245)
+            Me.btnDbRescanAll.Location = New System.Drawing.Point(18, 82)
+            Me.btnDbRescanAll.Name = "btnDbRescanAll"
+            Me.btnDbRescanAll.Size = New System.Drawing.Size(256, 38)
+            Me.btnDbRescanAll.TabIndex = 3
+            Me.btnDbRescanAll.Text = "全ルート再スキャン＆DB同期"
+            Me.btnDbRescanAll.UseVisualStyleBackColor = False
+
+            Me.btnDbSyncToExcel.BackColor = System.Drawing.Color.FromArgb(236, 253, 245)
+            Me.btnDbSyncToExcel.Location = New System.Drawing.Point(292, 82)
+            Me.btnDbSyncToExcel.Name = "btnDbSyncToExcel"
+            Me.btnDbSyncToExcel.Size = New System.Drawing.Size(256, 38)
+            Me.btnDbSyncToExcel.TabIndex = 4
+            Me.btnDbSyncToExcel.Text = "SQLite → Excel台帳へ再同期"
+            Me.btnDbSyncToExcel.UseVisualStyleBackColor = False
+
+            Me.btnDbOpenModelManager.BackColor = System.Drawing.Color.FromArgb(245, 243, 255)
+            Me.btnDbOpenModelManager.Location = New System.Drawing.Point(566, 82)
+            Me.btnDbOpenModelManager.Name = "btnDbOpenModelManager"
+            Me.btnDbOpenModelManager.Size = New System.Drawing.Size(256, 38)
+            Me.btnDbOpenModelManager.TabIndex = 5
+            Me.btnDbOpenModelManager.Text = "モデル管理（名寄せ・履歴）を開く"
+            Me.btnDbOpenModelManager.UseVisualStyleBackColor = False
+
+            Me.lblDbActionHint.ForeColor = System.Drawing.Color.DimGray
+            Me.lblDbActionHint.Location = New System.Drawing.Point(18, 134)
+            Me.lblDbActionHint.Name = "lblDbActionHint"
+            Me.lblDbActionHint.Size = New System.Drawing.Size(804, 72)
+            Me.lblDbActionHint.Text = "・既存の 写真情報.txt / scene.txt / 写真管理一覧.xlsx / JSON ファイルは削除せず保持されます。" & Global.Microsoft.VisualBasic.ChrW(13) & Global.Microsoft.VisualBasic.ChrW(10) & "・外付けHDD未接続時の履歴レコードは削除されず未接続フラグで保全されます。" & Global.Microsoft.VisualBasic.ChrW(13) & Global.Microsoft.VisualBasic.ChrW(10) & "・復元時は SQLite 整合性チェック (PRAGMA integrity_check) を実施し、現行DBを事前退避した上で差し替えます。"
+
+            '
             ' pnlBottom
             '
             Me.pnlBottom.BackColor = System.Drawing.Color.FromArgb(241, 245, 249)
@@ -1153,8 +1297,8 @@
             Me.tabOsData.ResumeLayout(False)
             Me.grpOsReg.ResumeLayout(False)
             Me.grpDataTools.ResumeLayout(False)
-            Me.grpPsInterop.ResumeLayout(False)
-            Me.grpPsInterop.PerformLayout()
+            Me.grpResident.ResumeLayout(False)
+            Me.grpResident.PerformLayout()
             Me.tabTemplates.ResumeLayout(False)
             Me.tabTemplates.PerformLayout()
             Me.grpMegaPresets.ResumeLayout(False)
@@ -1164,6 +1308,10 @@
             Me.grpAiKey.PerformLayout()
             Me.grpAiOptions.ResumeLayout(False)
             Me.grpAiOptions.PerformLayout()
+            Me.tabDatabase.ResumeLayout(False)
+            Me.grpDbStatus.ResumeLayout(False)
+            Me.grpDbStatus.PerformLayout()
+            Me.grpDbActions.ResumeLayout(False)
             CType(Me.numMaxEdge, System.ComponentModel.ISupportInitialize).EndInit()
             CType(Me.numJpegQuality, System.ComponentModel.ISupportInitialize).EndInit()
             Me.pnlBottom.ResumeLayout(False)
@@ -1253,11 +1401,12 @@
         Friend WithEvents lblIniPathInfo As System.Windows.Forms.Label
         Friend WithEvents btnOpenDataFolder As System.Windows.Forms.Button
         Friend WithEvents btnOpenLogFolder As System.Windows.Forms.Button
-        Friend WithEvents grpPsInterop As System.Windows.Forms.GroupBox
-        Friend WithEvents lblPsToolsRoot As System.Windows.Forms.Label
-        Friend WithEvents txtPsToolsRoot As System.Windows.Forms.TextBox
-        Friend WithEvents btnBrowsePsToolsRoot As System.Windows.Forms.Button
-        Friend WithEvents lblPsToolsStatus As System.Windows.Forms.Label
+        Friend WithEvents btnCleanupLegacyPsFiles As System.Windows.Forms.Button
+        Friend WithEvents grpResident As System.Windows.Forms.GroupBox
+        Friend WithEvents chkEnableResidentMode As System.Windows.Forms.CheckBox
+        Friend WithEvents chkStartWithWindows As System.Windows.Forms.CheckBox
+        Friend WithEvents chkShowTrayBalloon As System.Windows.Forms.CheckBox
+        Friend WithEvents lblResidentStatus As System.Windows.Forms.Label
         Friend WithEvents tabTemplates As System.Windows.Forms.TabPage
         Friend WithEvents lstTemplates As System.Windows.Forms.ListBox
         Friend WithEvents btnAddTemplate As System.Windows.Forms.Button
@@ -1305,6 +1454,18 @@
         Friend WithEvents cmbDefaultMaskStyle As System.Windows.Forms.ComboBox
         Friend WithEvents lblDefaultOutputFmt As System.Windows.Forms.Label
         Friend WithEvents cmbDefaultOutputFmt As System.Windows.Forms.ComboBox
+        Friend WithEvents tabDatabase As System.Windows.Forms.TabPage
+        Friend WithEvents grpDbStatus As System.Windows.Forms.GroupBox
+        Friend WithEvents txtDbStatusInfo As System.Windows.Forms.TextBox
+        Friend WithEvents btnRefreshDbStatus As System.Windows.Forms.Button
+        Friend WithEvents grpDbActions As System.Windows.Forms.GroupBox
+        Friend WithEvents btnDbManualBackup As System.Windows.Forms.Button
+        Friend WithEvents btnDbRestoreBackup As System.Windows.Forms.Button
+        Friend WithEvents btnDbRescanAll As System.Windows.Forms.Button
+        Friend WithEvents btnDbSyncToExcel As System.Windows.Forms.Button
+        Friend WithEvents btnDbOpenBackupFolder As System.Windows.Forms.Button
+        Friend WithEvents btnDbOpenModelManager As System.Windows.Forms.Button
+        Friend WithEvents lblDbActionHint As System.Windows.Forms.Label
         Friend WithEvents pnlBottom As System.Windows.Forms.Panel
         Friend WithEvents lblStatus As System.Windows.Forms.Label
         Friend WithEvents btnSaveAll As System.Windows.Forms.Button

@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -6,6 +6,7 @@ Imports System.Collections.Generic
 Imports System.Diagnostics
 Imports System.IO
 Imports System.Linq
+Imports System.Threading.Tasks
 Imports System.Windows.Forms
 Imports PhotoTools.App.Forms
 Imports PhotoTools.App.Infrastructure
@@ -42,7 +43,31 @@ Public Module Program
                                                         If(args IsNot Nothing AndAlso args.Length > 0, String.Join(" ", args), "(なし)")), "INFO")
 
         ' ClickOnce 更新で実行パスが変化した場合、有効なOS連携（右クリック / SendTo / プロトコル）を自動再同期
-        InstallStateService.SyncRegistrationsIfUpdated(Application.ExecutablePath)
+        ' ただし既に通常インストール版（D:\PhotoTools 等）が存在する場合は、旧ClickOnce誤起動による連携先の上書きを防止
+        Dim skipOsSyncBecauseStandardInstalled As Boolean = False
+        If ConfigService.IsClickOnceExecution() Then
+            Dim stdInstall As ExistingInstallInfo = SingleFileInstallerService.DetectExistingInstall(
+                New InstallerPackageMetadata() With {
+                    .AppId = SingleFileInstallerService.AppIdPhotoTools,
+                    .TargetKind = "App",
+                    .MainExeName = "PhotoTools.exe"
+                })
+            If stdInstall.IsInstalled AndAlso Not SingleFileInstallerService.IsClickOncePath(stdInstall.InstallDir) Then
+                skipOsSyncBecauseStandardInstalled = True
+                AppLogger.Write("PhotoTools.App", "通常インストール版を検出したため、旧ClickOnce起動からのOS連携上書きをスキップ: " & stdInstall.InstallDir, "INFO")
+            End If
+        End If
+        If Not skipOsSyncBecauseStandardInstalled Then
+            InstallStateService.SyncRegistrationsIfUpdated(Application.ExecutablePath)
+        End If
+
+        Dim isMaintenanceExitArg As Boolean = (args IsNot Nothing AndAlso args.Any(Function(x)
+                                                                                        Dim lx As String = If(x, "").Trim().ToLowerInvariant()
+                                                                                        Return lx = "--uninstall" OrElse lx = "--exit-resident"
+                                                                                    End Function))
+        If Not isMaintenanceExitArg Then
+            InitializeSqliteInBackground(cfg)
+        End If
 
         If args Is Nothing OrElse args.Length = 0 Then
             If ConfigService.IsClickOnceExecution() AndAlso Not InstallStateService.LoadState().SetupCompleted Then
@@ -51,7 +76,7 @@ Public Module Program
                 End Using
                 cfg = ConfigService.Load()
             End If
-            AppWindowManager.RunInitialForm(New MasterForm(cfg))
+            AppWindowManager.RunResidentHost(cfg, showMasterOnStart:=True)
             Return
         End If
 
@@ -93,6 +118,10 @@ Public Module Program
                     forceEditor = True
                 Case "--settings"
                     mode = "settings"
+                Case "--tray", "--startup"
+                    mode = "tray"
+                Case "--exit-resident"
+                    mode = "exit-resident"
                 Case "--setup"
                     mode = "setup"
                 Case "--uninstall"
@@ -127,6 +156,8 @@ Public Module Program
                     mode = "sync-excel"
                 Case "--ledger"
                     mode = "ledger"
+                Case "--models"
+                    mode = "models"
                 Case "--excel"
                     If i + 1 < args.Length Then
                         targetPath = args(i + 1).Trim().Trim(""""c)
@@ -165,7 +196,7 @@ Public Module Program
         Select Case mode
             Case "uninstall"
                 Dim verObj As Version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version
-                Dim verStr As String = If(verObj IsNot Nothing, verObj.ToString(3), "1.1.0")
+                Dim verStr As String = If(verObj IsNot Nothing, PhotoTools.Core.Services.GitHubUpdateService.FormatVersionShort(verObj), "1.5.0.0")
                 UninstallConfirmDialog.RunInteractiveOrQuiet(
                     SingleFileInstallerService.AppIdPhotoTools,
                     "PhotoTools (VB.NET版)",
@@ -173,6 +204,14 @@ Public Module Program
                     quietUninstall)
             Case "settings"
                 Application.Run(New SettingsForm(cfg))
+            Case "tray"
+                If cfg.EnableResidentMode Then
+                    AppWindowManager.RunResidentHost(cfg, showMasterOnStart:=False)
+                Else
+                    AppLogger.Write("PhotoTools.App", "常駐モードがOFFのため --tray 起動を終了しました。", "INFO")
+                End If
+            Case "exit-resident"
+                AppWindowManager.RequestRemoteResidentShutdown()
             Case "setup"
                 Using setupDlg As New FirstRunSetupDialog(cfg)
                     setupDlg.ShowDialog()
@@ -203,22 +242,24 @@ Public Module Program
                                 "台帳同期完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
             Case "ledger"
                 Application.Run(New LedgerViewerForm(cfg, targetPath))
+            Case "models"
+                Application.Run(New ModelManagerForm(cfg))
             Case "protocol"
                 HandleProtocolUri(targetPath, cfg)
             Case "open", ""
                 If String.IsNullOrWhiteSpace(targetPath) AndAlso Not String.IsNullOrWhiteSpace(focusDate) Then
-                    AppWindowManager.RunInitialForm(New MasterForm(cfg, focusDate, stageHint))
+                    AppWindowManager.RunResidentHost(cfg, showMasterOnStart:=True, focusDate:=focusDate, stageHint:=stageHint)
                 Else
                     RouteFolderLaunch(targetPath, forceEditor, cfg)
                 End If
             Case Else
-                AppWindowManager.RunInitialForm(New MasterForm(cfg, focusDate, stageHint))
+                AppWindowManager.RunResidentHost(cfg, showMasterOnStart:=True, focusDate:=focusDate, stageHint:=stageHint)
         End Select
     End Sub
 
     Private Sub RouteFolderLaunch(folderPath As String, forceEditor As Boolean, cfg As AppConfig)
         If String.IsNullOrWhiteSpace(folderPath) Then
-            AppWindowManager.RunInitialForm(New MasterForm(cfg))
+            AppWindowManager.RunResidentHost(cfg, showMasterOnStart:=True)
             Return
         End If
 
@@ -237,7 +278,7 @@ Public Module Program
 
     Private Sub HandleProtocolUri(rawUri As String, cfg As AppConfig)
         If String.IsNullOrWhiteSpace(rawUri) Then
-            Application.Run(New MasterForm(cfg))
+            AppWindowManager.RunResidentHost(cfg, showMasterOnStart:=True)
             Return
         End If
 
@@ -271,6 +312,18 @@ Public Module Program
             AppLogger.WriteError("ProtocolRouter", ex, rawUri)
             MessageBox.Show("プロトコルURLの解析に失敗しました: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
         End Try
+    End Sub
+
+    Private Sub InitializeSqliteInBackground(cfg As AppConfig)
+        Task.Run(Sub()
+                     Try
+                         DbMigrationService.EnsureInitializedAndMigrated(cfg)
+                         SqliteBackupService.EnsureDailyBackup(cfg)
+                         HybridSyncService.TryFlushPendingExcelSync(cfg)
+                     Catch ex As Exception
+                         AppLogger.WriteError("PhotoTools.App", ex, "InitializeSqliteInBackground")
+                     End Try
+                 End Sub)
     End Sub
 
 End Module

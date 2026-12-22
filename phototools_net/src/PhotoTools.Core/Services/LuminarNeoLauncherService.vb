@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -49,17 +49,118 @@ Namespace Services
             Dim localApp As String = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
 
             If Not String.IsNullOrWhiteSpace(pf) Then
+                list.Add(Path.Combine(pf, "Skylum", "Luminar", "Luminar.exe"))
+                list.Add(Path.Combine(pf, "Skylum", "Luminar Neo", "Luminar.exe"))
                 list.Add(Path.Combine(pf, "Skylum", "Luminar Neo", "Luminar Neo.exe"))
             End If
+            list.Add("C:\Program Files\Skylum\Luminar\Luminar.exe")
+            list.Add("C:\Program Files\Skylum\Luminar Neo\Luminar.exe")
             list.Add("C:\Program Files\Skylum\Luminar Neo\Luminar Neo.exe")
             If Not String.IsNullOrWhiteSpace(pf86) Then
+                list.Add(Path.Combine(pf86, "Skylum", "Luminar", "Luminar.exe"))
                 list.Add(Path.Combine(pf86, "Skylum", "Luminar Neo", "Luminar Neo.exe"))
             End If
             If Not String.IsNullOrWhiteSpace(localApp) Then
+                list.Add(Path.Combine(localApp, "Programs", "Skylum", "Luminar", "Luminar.exe"))
+                list.Add(Path.Combine(localApp, "Skylum", "Luminar", "Luminar.exe"))
                 list.Add(Path.Combine(localApp, "Programs", "Skylum", "Luminar Neo", "Luminar Neo.exe"))
                 list.Add(Path.Combine(localApp, "Skylum", "Luminar Neo", "Luminar Neo.exe"))
             End If
             Return list
+        End Function
+
+        Public Shared Function IsLuminarProcessName(processName As String, Optional configuredExePath As String = "") As Boolean
+            Dim name As String = If(processName, "").Trim()
+            If String.IsNullOrWhiteSpace(name) Then Return False
+            If name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) Then
+                name = Path.GetFileNameWithoutExtension(name)
+            End If
+
+            If String.Equals(name, "Luminar", StringComparison.OrdinalIgnoreCase) OrElse
+               String.Equals(name, "Luminar Neo", StringComparison.OrdinalIgnoreCase) OrElse
+               name.StartsWith("Luminar ", StringComparison.OrdinalIgnoreCase) OrElse
+               name.StartsWith("Luminar_", StringComparison.OrdinalIgnoreCase) OrElse
+               name.StartsWith("LuminarNeo", StringComparison.OrdinalIgnoreCase) Then
+                Return True
+            End If
+
+            Dim cfgExe As String = If(configuredExePath, "").Trim().Trim(""""c)
+            If Not String.IsNullOrWhiteSpace(cfgExe) Then
+                Dim cfgName As String = Path.GetFileNameWithoutExtension(cfgExe)
+                If Not String.IsNullOrWhiteSpace(cfgName) AndAlso String.Equals(name, cfgName, StringComparison.OrdinalIgnoreCase) Then
+                    Return True
+                End If
+            End If
+
+            Return False
+        End Function
+
+        Public Shared Function FindRunningLuminarProcesses(Optional configuredExePath As String = "") As List(Of Process)
+            Dim result As New List(Of Process)()
+            Dim allProcs As Process() = Nothing
+            Try
+                allProcs = Process.GetProcesses()
+                For Each p In allProcs
+                    Dim matched As Boolean = False
+                    Try
+                        If IsLuminarProcessName(p.ProcessName, configuredExePath) Then
+                            matched = True
+                        End If
+                    Catch
+                        matched = False
+                    End Try
+
+                    If matched Then
+                        result.Add(p)
+                    Else
+                        Try
+                            p.Dispose()
+                        Catch
+                        End Try
+                    End If
+                Next
+            Catch
+            End Try
+            Return result
+        End Function
+
+        Public Shared Function TryGracefullyCloseLuminar(Optional configuredExePath As String = "", Optional waitTimeoutMs As Integer = 6000) As Boolean
+            Dim procs As List(Of Process) = FindRunningLuminarProcesses(configuredExePath)
+            If procs.Count = 0 Then Return True
+            Try
+                For Each p In procs
+                    Try
+                        If Not p.HasExited Then
+                            p.CloseMainWindow()
+                        End If
+                    Catch
+                    End Try
+                Next
+
+                Dim deadline As DateTime = DateTime.UtcNow.AddMilliseconds(Math.Max(500, waitTimeoutMs))
+                While DateTime.UtcNow < deadline
+                    Dim anyAlive As Boolean = False
+                    For Each p In procs
+                        Try
+                            If Not p.HasExited Then
+                                anyAlive = True
+                                Exit For
+                            End If
+                        Catch
+                        End Try
+                    Next
+                    If Not anyAlive Then Return True
+                    System.Threading.Thread.Sleep(250)
+                End While
+                Return False
+            Finally
+                For Each p In procs
+                    Try
+                        p.Dispose()
+                    Catch
+                    End Try
+                Next
+            End Try
         End Function
 
         Public Shared Function ResolveExecutablePath(configuredPath As String) As String
@@ -90,24 +191,27 @@ Namespace Services
 
         Private Shared Function FindExecutableFromRegistry() As String
             Dim roots As RegistryKey() = {Registry.LocalMachine, Registry.CurrentUser}
+            Dim appPathExeNames As String() = {"Luminar.exe", "Luminar Neo.exe"}
 
             ' App Paths チェック
             For Each root In roots
-                Try
-                    Using k As RegistryKey = root.OpenSubKey("SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Luminar Neo.exe", False)
-                        If k IsNot Nothing Then
-                            Dim val As String = TryCast(k.GetValue(""), String)
-                            If Not String.IsNullOrWhiteSpace(val) Then
-                                Dim clean As String = val.Trim().Trim(""""c)
-                                If File.Exists(clean) Then Return clean
+                For Each exeKeyName In appPathExeNames
+                    Try
+                        Using k As RegistryKey = root.OpenSubKey("SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" & exeKeyName, False)
+                            If k IsNot Nothing Then
+                                Dim val As String = TryCast(k.GetValue(""), String)
+                                If Not String.IsNullOrWhiteSpace(val) Then
+                                    Dim clean As String = val.Trim().Trim(""""c)
+                                    If File.Exists(clean) Then Return clean
+                                End If
                             End If
-                        End If
-                    End Using
-                Catch
-                End Try
+                        End Using
+                    Catch
+                    End Try
+                Next
             Next
 
-            ' Uninstall キーから Luminar Neo の InstallLocation / DisplayIcon を探索
+            ' Uninstall キーから Luminar / Luminar Neo の InstallLocation / DisplayIcon を探索
             Dim uninstallSubKeys As String() = {
                 "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
                 "SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
@@ -122,14 +226,17 @@ Namespace Services
                                     Using child As RegistryKey = parent.OpenSubKey(name, False)
                                         If child Is Nothing Then Continue For
                                         Dim disp As String = TryCast(child.GetValue("DisplayName"), String)
-                                        If String.IsNullOrWhiteSpace(disp) OrElse disp.IndexOf("Luminar Neo", StringComparison.OrdinalIgnoreCase) < 0 Then
+                                        If String.IsNullOrWhiteSpace(disp) OrElse disp.IndexOf("Luminar", StringComparison.OrdinalIgnoreCase) < 0 Then
                                             Continue For
                                         End If
 
                                         Dim instLoc As String = TryCast(child.GetValue("InstallLocation"), String)
                                         If Not String.IsNullOrWhiteSpace(instLoc) Then
-                                            Dim exeFromLoc As String = Path.Combine(instLoc.Trim().Trim(""""c), "Luminar Neo.exe")
-                                            If File.Exists(exeFromLoc) Then Return exeFromLoc
+                                            Dim cleanLoc As String = instLoc.Trim().Trim(""""c)
+                                            For Each exeCandName In appPathExeNames
+                                                Dim exeFromLoc As String = Path.Combine(cleanLoc, exeCandName)
+                                                If File.Exists(exeFromLoc) Then Return exeFromLoc
+                                            Next
                                         End If
 
                                         Dim dispIcon As String = TryCast(child.GetValue("DisplayIcon"), String)
@@ -152,6 +259,26 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Luminar 起動用 ProcessStartInfo を生成する（フォルダ引数渡しは Luminar 側でエラーになるため引数なしで起動）
+        ''' </summary>
+        Public Shared Function BuildLaunchProcessStartInfo(exePath As String) As ProcessStartInfo
+            Dim cleanExe As String = If(exePath, "").Trim().Trim(""""c)
+            Dim exeDir As String = ""
+            Try
+                If Not String.IsNullOrWhiteSpace(cleanExe) Then
+                    exeDir = If(Path.GetDirectoryName(cleanExe), "")
+                End If
+            Catch
+            End Try
+            Return New ProcessStartInfo() With {
+                .FileName = cleanExe,
+                .Arguments = "",
+                .WorkingDirectory = exeDir,
+                .UseShellExecute = True
+            }
+        End Function
+
         Public Shared Function LaunchForDateFolder(rawDateFolder As String,
                                                    importDateFolder As String,
                                                    cfg As AppConfig,
@@ -172,7 +299,7 @@ Namespace Services
             Dim configuredExe As String = If(cfg IsNot Nothing, cfg.LuminarNeoExePath, "")
             res.ExePath = ResolveExecutablePath(configuredExe)
             If String.IsNullOrWhiteSpace(res.ExePath) Then
-                res.ErrorMessage = "Luminar Neo.exe が見つかりませんでした。設定画面の「フォルダ・台帳パス」タブで Luminar Neo の実行ファイル (.exe) を指定してください。"
+                res.ErrorMessage = "Luminar.exe（または Luminar Neo.exe）が見つかりませんでした。設定画面の「フォルダ・台帳パス」タブで実行ファイル (.exe) を指定してください。"
                 Return res
             End If
 
@@ -192,23 +319,18 @@ Namespace Services
 
             If Not skipProcessStart Then
                 Try
-                    Dim psi As New ProcessStartInfo() With {
-                        .FileName = res.ExePath,
-                        .Arguments = """" & res.TargetFolder & """",
-                        .WorkingDirectory = res.TargetFolder,
-                        .UseShellExecute = False
-                    }
+                    Dim psi As ProcessStartInfo = BuildLaunchProcessStartInfo(res.ExePath)
                     Process.Start(psi)
                 Catch ex As Exception
                     AppLogger.WriteError("LuminarNeoLauncher", ex, "ProcessStart")
-                    res.ErrorMessage = "Luminar Neo の起動に失敗しました: " & ex.Message
+                    res.ErrorMessage = "Luminar の起動に失敗しました: " & ex.Message
                     Return res
                 End Try
             End If
 
             res.Success = True
             AppLogger.Write("LuminarNeoLauncher",
-                            String.Format("Luminar Neo 起動: Source={0} / Target={1} / Exe={2} / Copied={3}",
+                            String.Format("Luminar 起動: Source={0} / Target={1} / Exe={2} / Copied={3}",
                                           res.TargetSourceKind, res.TargetFolder, res.ExePath, res.CopiedToClipboard),
                             "INFO")
             Return res

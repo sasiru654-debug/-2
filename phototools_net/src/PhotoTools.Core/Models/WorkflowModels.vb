@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -27,6 +27,12 @@ Namespace Models
         Public Property StatusSummary As String = ""
         Public Property EventNames As List(Of String) = New List(Of String)()
         Public Property EventSummary As String = ""
+        Public Property ImportPhotoCount As Integer = 0
+        Public Property RawPhotoCount As Integer = 0
+        Public Property DevPhotoCount As Integer = 0
+        Public Property UnsentFolderCount As Integer = 0
+        Public Property TotalFolderCount As Integer = 0
+        Public Property LoadedFromDbCache As Boolean = False
     End Class
 
     Public Class DiagnosticIssue
@@ -37,18 +43,34 @@ Namespace Models
         Public Property CanAutoFix As Boolean = False
     End Class
 
+    Public Enum Step3FlowStage
+        DevRoot = 0
+        FixedOutput = 1
+        SortedSubFolder = 2
+    End Enum
+
     Public Class Step3HoldItem
         Public Property FilePath As String = ""
         Public Property FileName As String = ""
         Public Property Reason As String = ""
+        Public Property SourceStage As Step3FlowStage = Step3FlowStage.DevRoot
         Public Property LastWriteTicks As Long = 0
         Public Property DetectedAt As DateTime = DateTime.Now
+    End Class
+
+    Public Class Step3ProcessedItem
+        Public Property FileName As String = ""
+        Public Property SourceStage As Step3FlowStage = Step3FlowStage.DevRoot
+        Public Property TargetStage As Step3FlowStage = Step3FlowStage.SortedSubFolder
+        Public Property TargetSubFolder As String = ""
+        Public Property ProcessedAt As DateTime = DateTime.Now
     End Class
 
     Public Class Step3SweepResult
         Public Property MovedToDevCount As Integer = 0
         Public Property MovedCount As Integer = 0
         Public Property HoldItems As List(Of Step3HoldItem) = New List(Of Step3HoldItem)()
+        Public Property ProcessedItems As List(Of Step3ProcessedItem) = New List(Of Step3ProcessedItem)()
         Public Property Logs As List(Of String) = New List(Of String)()
     End Class
 

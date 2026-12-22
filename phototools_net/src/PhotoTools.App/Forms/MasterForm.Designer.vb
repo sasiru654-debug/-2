@@ -1,4 +1,4 @@
-﻿Namespace Forms
+Namespace Forms
 
     <Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
     Partial Class MasterForm
@@ -21,9 +21,12 @@
         Private Sub InitializeComponent()
             Me.pnlHeader = New System.Windows.Forms.Panel()
             Me.lblTitle = New System.Windows.Forms.Label()
+            Me.btnOpenModelManagerHeader = New System.Windows.Forms.Button()
             Me.btnOpenLedgerViewerHeader = New System.Windows.Forms.Button()
             Me.btnOpenLogs = New System.Windows.Forms.Button()
             Me.btnOpenSettings = New System.Windows.Forms.Button()
+            Me.btnOpenHelp = New System.Windows.Forms.Button()
+            Me.btnOpenAbout = New System.Windows.Forms.Button()
             Me.tabMain = New System.Windows.Forms.TabControl()
             Me.tpStages = New System.Windows.Forms.TabPage()
             Me.pnlStageTop = New System.Windows.Forms.Panel()
@@ -32,6 +35,8 @@
             Me.rdoStageArchive = New System.Windows.Forms.RadioButton()
             Me.lblArchiveYear = New System.Windows.Forms.Label()
             Me.cmbArchiveYear = New System.Windows.Forms.ComboBox()
+            Me.lblProgressFilter = New System.Windows.Forms.Label()
+            Me.cmbProgressFilter = New System.Windows.Forms.ComboBox()
             Me.btnRefreshView = New System.Windows.Forms.Button()
             Me.lblStageRootsInfo = New System.Windows.Forms.Label()
             Me.lblDateListInfo = New System.Windows.Forms.Label()
@@ -41,6 +46,8 @@
             Me.colPeriod = New System.Windows.Forms.ColumnHeader()
             Me.colRoots = New System.Windows.Forms.ColumnHeader()
             Me.colSubs = New System.Windows.Forms.ColumnHeader()
+            Me.colPhotoCounts = New System.Windows.Forms.ColumnHeader()
+            Me.colUnsent = New System.Windows.Forms.ColumnHeader()
             Me.colMismatch = New System.Windows.Forms.ColumnHeader()
             Me.grpDetail = New System.Windows.Forms.GroupBox()
             Me.lblDetImp = New System.Windows.Forms.Label()
@@ -97,9 +104,12 @@
             'pnlHeader
             '
             Me.pnlHeader.BackColor = System.Drawing.Color.FromArgb(CType(CType(30, Byte), Integer), CType(CType(41, Byte), Integer), CType(CType(59, Byte), Integer))
+            Me.pnlHeader.Controls.Add(Me.btnOpenModelManagerHeader)
             Me.pnlHeader.Controls.Add(Me.btnOpenLedgerViewerHeader)
             Me.pnlHeader.Controls.Add(Me.btnOpenLogs)
             Me.pnlHeader.Controls.Add(Me.btnOpenSettings)
+            Me.pnlHeader.Controls.Add(Me.btnOpenHelp)
+            Me.pnlHeader.Controls.Add(Me.btnOpenAbout)
             Me.pnlHeader.Controls.Add(Me.lblTitle)
             Me.pnlHeader.Dock = System.Windows.Forms.DockStyle.Top
             Me.pnlHeader.Location = New System.Drawing.Point(0, 0)
@@ -118,17 +128,31 @@
             Me.lblTitle.TabIndex = 0
             Me.lblTitle.Text = "PhotoTools Master — 総合データ管理 (VB.NET)"
             '
+            'btnOpenModelManagerHeader
+            '
+            Me.btnOpenModelManagerHeader.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
+            Me.btnOpenModelManagerHeader.BackColor = System.Drawing.Color.FromArgb(CType(CType(79, Byte), Integer), CType(CType(70, Byte), Integer), CType(CType(229, Byte), Integer))
+            Me.btnOpenModelManagerHeader.FlatStyle = System.Windows.Forms.FlatStyle.Flat
+            Me.btnOpenModelManagerHeader.Font = New System.Drawing.Font("Yu Gothic UI", 8.75!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
+            Me.btnOpenModelManagerHeader.ForeColor = System.Drawing.Color.White
+            Me.btnOpenModelManagerHeader.Location = New System.Drawing.Point(446, 9)
+            Me.btnOpenModelManagerHeader.Name = "btnOpenModelManagerHeader"
+            Me.btnOpenModelManagerHeader.Size = New System.Drawing.Size(100, 30)
+            Me.btnOpenModelManagerHeader.TabIndex = 1
+            Me.btnOpenModelManagerHeader.Text = "モデル管理"
+            Me.btnOpenModelManagerHeader.UseVisualStyleBackColor = False
+            '
             'btnOpenLedgerViewerHeader
             '
             Me.btnOpenLedgerViewerHeader.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
             Me.btnOpenLedgerViewerHeader.BackColor = System.Drawing.Color.FromArgb(CType(CType(37, Byte), Integer), CType(CType(99, Byte), Integer), CType(CType(235, Byte), Integer))
             Me.btnOpenLedgerViewerHeader.FlatStyle = System.Windows.Forms.FlatStyle.Flat
-            Me.btnOpenLedgerViewerHeader.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
+            Me.btnOpenLedgerViewerHeader.Font = New System.Drawing.Font("Yu Gothic UI", 8.75!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnOpenLedgerViewerHeader.ForeColor = System.Drawing.Color.White
-            Me.btnOpenLedgerViewerHeader.Location = New System.Drawing.Point(698, 9)
+            Me.btnOpenLedgerViewerHeader.Location = New System.Drawing.Point(552, 9)
             Me.btnOpenLedgerViewerHeader.Name = "btnOpenLedgerViewerHeader"
-            Me.btnOpenLedgerViewerHeader.Size = New System.Drawing.Size(158, 30)
-            Me.btnOpenLedgerViewerHeader.TabIndex = 1
+            Me.btnOpenLedgerViewerHeader.Size = New System.Drawing.Size(142, 30)
+            Me.btnOpenLedgerViewerHeader.TabIndex = 2
             Me.btnOpenLedgerViewerHeader.Text = "台帳ツリービューア"
             Me.btnOpenLedgerViewerHeader.UseVisualStyleBackColor = False
             '
@@ -137,12 +161,12 @@
             Me.btnOpenLogs.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
             Me.btnOpenLogs.BackColor = System.Drawing.Color.FromArgb(CType(CType(15, Byte), Integer), CType(CType(118, Byte), Integer), CType(CType(110, Byte), Integer))
             Me.btnOpenLogs.FlatStyle = System.Windows.Forms.FlatStyle.Flat
-            Me.btnOpenLogs.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
+            Me.btnOpenLogs.Font = New System.Drawing.Font("Yu Gothic UI", 8.75!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnOpenLogs.ForeColor = System.Drawing.Color.White
-            Me.btnOpenLogs.Location = New System.Drawing.Point(864, 9)
+            Me.btnOpenLogs.Location = New System.Drawing.Point(700, 9)
             Me.btnOpenLogs.Name = "btnOpenLogs"
-            Me.btnOpenLogs.Size = New System.Drawing.Size(138, 30)
-            Me.btnOpenLogs.TabIndex = 1
+            Me.btnOpenLogs.Size = New System.Drawing.Size(116, 30)
+            Me.btnOpenLogs.TabIndex = 3
             Me.btnOpenLogs.Text = "ログ確認"
             Me.btnOpenLogs.UseVisualStyleBackColor = False
             '
@@ -151,13 +175,42 @@
             Me.btnOpenSettings.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
             Me.btnOpenSettings.BackColor = System.Drawing.Color.FromArgb(CType(CType(51, Byte), Integer), CType(CType(65, Byte), Integer), CType(CType(85, Byte), Integer))
             Me.btnOpenSettings.FlatStyle = System.Windows.Forms.FlatStyle.Flat
+            Me.btnOpenSettings.Font = New System.Drawing.Font("Yu Gothic UI", 8.75!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnOpenSettings.ForeColor = System.Drawing.Color.White
-            Me.btnOpenSettings.Location = New System.Drawing.Point(1010, 9)
+            Me.btnOpenSettings.Location = New System.Drawing.Point(822, 9)
             Me.btnOpenSettings.Name = "btnOpenSettings"
-            Me.btnOpenSettings.Size = New System.Drawing.Size(134, 30)
-            Me.btnOpenSettings.TabIndex = 2
-            Me.btnOpenSettings.Text = "設定 (settings.ini)"
+            Me.btnOpenSettings.Size = New System.Drawing.Size(116, 30)
+            Me.btnOpenSettings.TabIndex = 4
+            Me.btnOpenSettings.Text = "設定 (INI)"
             Me.btnOpenSettings.UseVisualStyleBackColor = False
+            '
+            'btnOpenHelp
+            '
+            Me.btnOpenHelp.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
+            Me.btnOpenHelp.BackColor = System.Drawing.Color.FromArgb(CType(CType(3, Byte), Integer), CType(CType(105, Byte), Integer), CType(CType(161, Byte), Integer))
+            Me.btnOpenHelp.FlatStyle = System.Windows.Forms.FlatStyle.Flat
+            Me.btnOpenHelp.Font = New System.Drawing.Font("Yu Gothic UI", 8.75!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
+            Me.btnOpenHelp.ForeColor = System.Drawing.Color.White
+            Me.btnOpenHelp.Location = New System.Drawing.Point(944, 9)
+            Me.btnOpenHelp.Name = "btnOpenHelp"
+            Me.btnOpenHelp.Size = New System.Drawing.Size(88, 30)
+            Me.btnOpenHelp.TabIndex = 5
+            Me.btnOpenHelp.Text = "? ヘルプ"
+            Me.btnOpenHelp.UseVisualStyleBackColor = False
+            '
+            'btnOpenAbout
+            '
+            Me.btnOpenAbout.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
+            Me.btnOpenAbout.BackColor = System.Drawing.Color.FromArgb(CType(CType(71, Byte), Integer), CType(CType(85, Byte), Integer), CType(CType(105, Byte), Integer))
+            Me.btnOpenAbout.FlatStyle = System.Windows.Forms.FlatStyle.Flat
+            Me.btnOpenAbout.Font = New System.Drawing.Font("Yu Gothic UI", 8.75!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
+            Me.btnOpenAbout.ForeColor = System.Drawing.Color.White
+            Me.btnOpenAbout.Location = New System.Drawing.Point(1038, 9)
+            Me.btnOpenAbout.Name = "btnOpenAbout"
+            Me.btnOpenAbout.Size = New System.Drawing.Size(110, 30)
+            Me.btnOpenAbout.TabIndex = 6
+            Me.btnOpenAbout.Text = "バージョン情報"
+            Me.btnOpenAbout.UseVisualStyleBackColor = False
             '
             'tabMain
             '
@@ -190,6 +243,8 @@
             '
             Me.pnlStageTop.Controls.Add(Me.lblStageRootsInfo)
             Me.pnlStageTop.Controls.Add(Me.btnRefreshView)
+            Me.pnlStageTop.Controls.Add(Me.cmbProgressFilter)
+            Me.pnlStageTop.Controls.Add(Me.lblProgressFilter)
             Me.pnlStageTop.Controls.Add(Me.cmbArchiveYear)
             Me.pnlStageTop.Controls.Add(Me.lblArchiveYear)
             Me.pnlStageTop.Controls.Add(Me.rdoStageArchive)
@@ -207,7 +262,7 @@
             Me.rdoStageWorking.Checked = True
             Me.rdoStageWorking.Location = New System.Drawing.Point(4, 4)
             Me.rdoStageWorking.Name = "rdoStageWorking"
-            Me.rdoStageWorking.Size = New System.Drawing.Size(190, 30)
+            Me.rdoStageWorking.Size = New System.Drawing.Size(172, 30)
             Me.rdoStageWorking.TabIndex = 0
             Me.rdoStageWorking.TabStop = True
             Me.rdoStageWorking.Text = "1. 作業用 (H:)"
@@ -217,9 +272,9 @@
             'rdoStageCompleted
             '
             Me.rdoStageCompleted.Appearance = System.Windows.Forms.Appearance.Button
-            Me.rdoStageCompleted.Location = New System.Drawing.Point(200, 4)
+            Me.rdoStageCompleted.Location = New System.Drawing.Point(182, 4)
             Me.rdoStageCompleted.Name = "rdoStageCompleted"
-            Me.rdoStageCompleted.Size = New System.Drawing.Size(190, 30)
+            Me.rdoStageCompleted.Size = New System.Drawing.Size(176, 30)
             Me.rdoStageCompleted.TabIndex = 1
             Me.rdoStageCompleted.Text = "2. 作業完了後 (G:)"
             Me.rdoStageCompleted.TextAlign = System.Drawing.ContentAlignment.MiddleCenter
@@ -228,9 +283,9 @@
             'rdoStageArchive
             '
             Me.rdoStageArchive.Appearance = System.Windows.Forms.Appearance.Button
-            Me.rdoStageArchive.Location = New System.Drawing.Point(396, 4)
+            Me.rdoStageArchive.Location = New System.Drawing.Point(364, 4)
             Me.rdoStageArchive.Name = "rdoStageArchive"
-            Me.rdoStageArchive.Size = New System.Drawing.Size(210, 30)
+            Me.rdoStageArchive.Size = New System.Drawing.Size(196, 30)
             Me.rdoStageArchive.TabIndex = 2
             Me.rdoStageArchive.Text = "3. 長期アーカイブ (J: / L:)"
             Me.rdoStageArchive.TextAlign = System.Drawing.ContentAlignment.MiddleCenter
@@ -238,9 +293,9 @@
             '
             'lblArchiveYear
             '
-            Me.lblArchiveYear.Location = New System.Drawing.Point(622, 10)
+            Me.lblArchiveYear.Location = New System.Drawing.Point(570, 10)
             Me.lblArchiveYear.Name = "lblArchiveYear"
-            Me.lblArchiveYear.Size = New System.Drawing.Size(52, 20)
+            Me.lblArchiveYear.Size = New System.Drawing.Size(48, 20)
             Me.lblArchiveYear.TabIndex = 3
             Me.lblArchiveYear.Text = "表示年:"
             '
@@ -248,19 +303,35 @@
             '
             Me.cmbArchiveYear.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList
             Me.cmbArchiveYear.Enabled = False
-            Me.cmbArchiveYear.Location = New System.Drawing.Point(676, 7)
+            Me.cmbArchiveYear.Location = New System.Drawing.Point(620, 7)
             Me.cmbArchiveYear.Name = "cmbArchiveYear"
-            Me.cmbArchiveYear.Size = New System.Drawing.Size(120, 23)
+            Me.cmbArchiveYear.Size = New System.Drawing.Size(102, 23)
             Me.cmbArchiveYear.TabIndex = 4
+            '
+            'lblProgressFilter
+            '
+            Me.lblProgressFilter.Location = New System.Drawing.Point(732, 10)
+            Me.lblProgressFilter.Name = "lblProgressFilter"
+            Me.lblProgressFilter.Size = New System.Drawing.Size(60, 20)
+            Me.lblProgressFilter.TabIndex = 5
+            Me.lblProgressFilter.Text = "進捗絞込:"
+            '
+            'cmbProgressFilter
+            '
+            Me.cmbProgressFilter.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList
+            Me.cmbProgressFilter.Location = New System.Drawing.Point(794, 7)
+            Me.cmbProgressFilter.Name = "cmbProgressFilter"
+            Me.cmbProgressFilter.Size = New System.Drawing.Size(184, 23)
+            Me.cmbProgressFilter.TabIndex = 6
             '
             'btnRefreshView
             '
             Me.btnRefreshView.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
-            Me.btnRefreshView.Location = New System.Drawing.Point(1010, 5)
+            Me.btnRefreshView.Location = New System.Drawing.Point(990, 5)
             Me.btnRefreshView.Name = "btnRefreshView"
-            Me.btnRefreshView.Size = New System.Drawing.Size(120, 28)
-            Me.btnRefreshView.TabIndex = 5
-            Me.btnRefreshView.Text = "再スキャン"
+            Me.btnRefreshView.Size = New System.Drawing.Size(140, 28)
+            Me.btnRefreshView.TabIndex = 7
+            Me.btnRefreshView.Text = "再スキャン (最新化)"
             Me.btnRefreshView.UseVisualStyleBackColor = True
             '
             'lblStageRootsInfo
@@ -285,7 +356,7 @@
             '
             'lvDates
             '
-            Me.lvDates.Columns.AddRange(New System.Windows.Forms.ColumnHeader() {Me.colDate, Me.colEvent, Me.colPeriod, Me.colRoots, Me.colSubs, Me.colMismatch})
+            Me.lvDates.Columns.AddRange(New System.Windows.Forms.ColumnHeader() {Me.colDate, Me.colEvent, Me.colPeriod, Me.colRoots, Me.colSubs, Me.colPhotoCounts, Me.colUnsent, Me.colMismatch})
             Me.lvDates.Dock = System.Windows.Forms.DockStyle.Fill
             Me.lvDates.FullRowSelect = True
             Me.lvDates.GridLines = True
@@ -301,32 +372,42 @@
             'colDate
             '
             Me.colDate.Text = "撮影日付フォルダ"
-            Me.colDate.Width = 150
+            Me.colDate.Width = 136
             '
             'colEvent
             '
             Me.colEvent.Text = "イベント・場所名"
-            Me.colEvent.Width = 250
+            Me.colEvent.Width = 215
             '
             'colPeriod
             '
             Me.colPeriod.Text = "年 / 期"
-            Me.colPeriod.Width = 105
+            Me.colPeriod.Width = 96
             '
             'colRoots
             '
             Me.colRoots.Text = "存在ルート"
-            Me.colRoots.Width = 165
+            Me.colRoots.Width = 148
             '
             'colSubs
             '
-            Me.colSubs.Text = "子フォルダ数"
-            Me.colSubs.Width = 95
+            Me.colSubs.Text = "フォルダ"
+            Me.colSubs.Width = 68
+            '
+            'colPhotoCounts
+            '
+            Me.colPhotoCounts.Text = "取込 / RAW / 現像"
+            Me.colPhotoCounts.Width = 166
+            '
+            'colUnsent
+            '
+            Me.colUnsent.Text = "未送付"
+            Me.colUnsent.Width = 66
             '
             'colMismatch
             '
             Me.colMismatch.Text = "フォルダ名ズレ"
-            Me.colMismatch.Width = 345
+            Me.colMismatch.Width = 213
             '
             'grpDetail
             '
@@ -471,7 +552,7 @@
             Me.btnSyncDateNames.Name = "btnSyncDateNames"
             Me.btnSyncDateNames.Size = New System.Drawing.Size(220, 36)
             Me.btnSyncDateNames.TabIndex = 2
-            Me.btnSyncDateNames.Text = "フォルダ名ズレを自動同期"
+            Me.btnSyncDateNames.Text = "フォルダ名・移動ズレ同期"
             Me.btnSyncDateNames.UseVisualStyleBackColor = True
             '
             'btnLaunchDaily
@@ -540,7 +621,7 @@
             Me.btnSyncAllMismatches.Name = "btnSyncAllMismatches"
             Me.btnSyncAllMismatches.Size = New System.Drawing.Size(265, 34)
             Me.btnSyncAllMismatches.TabIndex = 2
-            Me.btnSyncAllMismatches.Text = "検出したフォルダ名ズレを一括自動同期"
+            Me.btnSyncAllMismatches.Text = "フォルダ名・移動ズレを一括自動同期"
             Me.btnSyncAllMismatches.UseVisualStyleBackColor = True
             '
             'btnFixArchivePeriods
@@ -625,9 +706,9 @@
             Me.btnSyncLedger.ForeColor = System.Drawing.Color.White
             Me.btnSyncLedger.Location = New System.Drawing.Point(4, 34)
             Me.btnSyncLedger.Name = "btnSyncLedger"
-            Me.btnSyncLedger.Size = New System.Drawing.Size(265, 34)
+            Me.btnSyncLedger.Size = New System.Drawing.Size(268, 34)
             Me.btnSyncLedger.TabIndex = 1
-            Me.btnSyncLedger.Text = "全ルート台帳補完・リンク修復を実行"
+            Me.btnSyncLedger.Text = "全ルート再スキャン＆DB・台帳同期"
             Me.btnSyncLedger.UseVisualStyleBackColor = False
             '
             'btnOpenLedgerViewer
@@ -753,9 +834,12 @@
 
         Friend WithEvents pnlHeader As System.Windows.Forms.Panel
         Friend WithEvents lblTitle As System.Windows.Forms.Label
+        Friend WithEvents btnOpenModelManagerHeader As System.Windows.Forms.Button
         Friend WithEvents btnOpenLedgerViewerHeader As System.Windows.Forms.Button
         Friend WithEvents btnOpenLogs As System.Windows.Forms.Button
         Friend WithEvents btnOpenSettings As System.Windows.Forms.Button
+        Friend WithEvents btnOpenHelp As System.Windows.Forms.Button
+        Friend WithEvents btnOpenAbout As System.Windows.Forms.Button
         Friend WithEvents tabMain As System.Windows.Forms.TabControl
         Friend WithEvents tpStages As System.Windows.Forms.TabPage
         Friend WithEvents pnlStageTop As System.Windows.Forms.Panel
@@ -764,6 +848,8 @@
         Friend WithEvents rdoStageArchive As System.Windows.Forms.RadioButton
         Friend WithEvents lblArchiveYear As System.Windows.Forms.Label
         Friend WithEvents cmbArchiveYear As System.Windows.Forms.ComboBox
+        Friend WithEvents lblProgressFilter As System.Windows.Forms.Label
+        Friend WithEvents cmbProgressFilter As System.Windows.Forms.ComboBox
         Friend WithEvents btnRefreshView As System.Windows.Forms.Button
         Friend WithEvents lblStageRootsInfo As System.Windows.Forms.Label
         Friend WithEvents lblDateListInfo As System.Windows.Forms.Label
@@ -773,6 +859,8 @@
         Friend WithEvents colPeriod As System.Windows.Forms.ColumnHeader
         Friend WithEvents colRoots As System.Windows.Forms.ColumnHeader
         Friend WithEvents colSubs As System.Windows.Forms.ColumnHeader
+        Friend WithEvents colPhotoCounts As System.Windows.Forms.ColumnHeader
+        Friend WithEvents colUnsent As System.Windows.Forms.ColumnHeader
         Friend WithEvents colMismatch As System.Windows.Forms.ColumnHeader
         Friend WithEvents grpDetail As System.Windows.Forms.GroupBox
         Friend WithEvents lblDetImp As System.Windows.Forms.Label

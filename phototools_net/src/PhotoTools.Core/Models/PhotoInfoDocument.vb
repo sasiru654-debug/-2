@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -36,6 +36,9 @@ Namespace Models
         Public Property GigaFileLink As String = ""
         Public Property DlPassword As String = ""
         Public Property GigaFileExpiry As String = ""
+        Public Property PicolinLink As String = ""
+        Public Property PicolinPassword As String = ""
+        Public Property PicolinExpiry As String = ""
         Public Property SentStatus As String = "未送付"
         Public Property IsSent As Boolean = False
         Public Property HasExplicitSentStatus As Boolean = False
@@ -64,6 +67,18 @@ Namespace Models
         Public Property RawFolder As String = ""
         Public Property RawBaseRoot As String = ""
         Public Property StageName As String = "Working"
+    End Class
+
+    Public Class SameDayFolderItem
+        Public Property RelativeSubPath As String = ""
+        Public Property FullPath As String = ""
+        Public Property LeafName As String = ""
+        Public Property Depth As Integer = 0
+        Public Property HasPhotoInfo As Boolean = False
+        Public Property HasModelName As Boolean = False
+        Public Property ModelSummary As String = ""
+        Public Property IsSent As Boolean = False
+        Public Property IsDateRoot As Boolean = False
     End Class
 
 End Namespace

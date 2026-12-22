@@ -1,4 +1,4 @@
-﻿Namespace Forms
+Namespace Forms
 
     <Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
     Partial Class PhotoInfoEditorForm
@@ -21,9 +21,11 @@
         Private Sub InitializeComponent()
             Me.components = New System.ComponentModel.Container()
             Me.toolTip1 = New System.Windows.Forms.ToolTip(Me.components)
+            Me.btnPrevFolder = New System.Windows.Forms.Button()
+            Me.cmbFolderNav = New System.Windows.Forms.ComboBox()
+            Me.btnNextFolder = New System.Windows.Forms.Button()
             Me.lblPath = New System.Windows.Forms.Label()
             Me.btnOpenWorkflow = New System.Windows.Forms.Button()
-            Me.btnOpenPsEditor = New System.Windows.Forms.Button()
             Me.lblCategory = New System.Windows.Forms.Label()
             Me.cmbCategory = New System.Windows.Forms.ComboBox()
             Me.lblDate = New System.Windows.Forms.Label()
@@ -41,6 +43,11 @@
             Me.txtGiga = New System.Windows.Forms.TextBox()
             Me.btnSendGiga = New System.Windows.Forms.Button()
             Me.btnCopyGiga = New System.Windows.Forms.Button()
+            Me.lblPicolin = New System.Windows.Forms.Label()
+            Me.txtPicolin = New System.Windows.Forms.TextBox()
+            Me.btnSendPicolin = New System.Windows.Forms.Button()
+            Me.btnCopyPicolin = New System.Windows.Forms.Button()
+            Me.btnOpenPicolin = New System.Windows.Forms.Button()
             Me.lblMemo = New System.Windows.Forms.Label()
             Me.txtMemo = New System.Windows.Forms.TextBox()
             Me.grpPerson = New System.Windows.Forms.GroupBox()
@@ -67,6 +74,7 @@
             Me.btnCreateMessage = New System.Windows.Forms.Button()
             Me.chkSent = New System.Windows.Forms.CheckBox()
             Me.btnSave = New System.Windows.Forms.Button()
+            Me.btnSaveAndClose = New System.Windows.Forms.Button()
             Me.btnClose = New System.Windows.Forms.Button()
             Me.pnlSamplePreview = New System.Windows.Forms.Panel()
             Me.lblSampleHeader = New System.Windows.Forms.Label()
@@ -87,17 +95,39 @@
             CType(Me.picSample, System.ComponentModel.ISupportInitialize).BeginInit()
             Me.SuspendLayout()
             '
-            'lblPath
+            'btnPrevFolder
             '
-            Me.lblPath.AutoEllipsis = True
-            Me.lblPath.BackColor = System.Drawing.Color.FromArgb(CType(CType(241, Byte), Integer), CType(CType(245, Byte), Integer), CType(CType(249, Byte), Integer))
-            Me.lblPath.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle
-            Me.lblPath.Location = New System.Drawing.Point(15, 10)
-            Me.lblPath.Name = "lblPath"
-            Me.lblPath.Padding = New System.Windows.Forms.Padding(6, 4, 6, 4)
-            Me.lblPath.Size = New System.Drawing.Size(392, 26)
-            Me.lblPath.TabIndex = 0
-            Me.lblPath.Text = "対象フォルダ:"
+            Me.btnPrevFolder.Font = New System.Drawing.Font("Yu Gothic UI", 8.5!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
+            Me.btnPrevFolder.Location = New System.Drawing.Point(15, 9)
+            Me.btnPrevFolder.Name = "btnPrevFolder"
+            Me.btnPrevFolder.Size = New System.Drawing.Size(58, 28)
+            Me.btnPrevFolder.TabIndex = 0
+            Me.btnPrevFolder.Text = "◀ 前"
+            Me.toolTip1.SetToolTip(Me.btnPrevFolder, "同じ撮影日の前のフォルダへ移動します (Alt+←)")
+            Me.btnPrevFolder.UseVisualStyleBackColor = True
+            '
+            'cmbFolderNav
+            '
+            Me.cmbFolderNav.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList
+            Me.cmbFolderNav.DropDownWidth = 460
+            Me.cmbFolderNav.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point)
+            Me.cmbFolderNav.FormattingEnabled = True
+            Me.cmbFolderNav.Location = New System.Drawing.Point(77, 11)
+            Me.cmbFolderNav.Name = "cmbFolderNav"
+            Me.cmbFolderNav.Size = New System.Drawing.Size(382, 23)
+            Me.cmbFolderNav.TabIndex = 1
+            Me.toolTip1.SetToolTip(Me.cmbFolderNav, "同じ撮影日のフォルダ一覧から切り替えます（子・孫フォルダ対応）")
+            '
+            'btnNextFolder
+            '
+            Me.btnNextFolder.Font = New System.Drawing.Font("Yu Gothic UI", 8.5!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
+            Me.btnNextFolder.Location = New System.Drawing.Point(463, 9)
+            Me.btnNextFolder.Name = "btnNextFolder"
+            Me.btnNextFolder.Size = New System.Drawing.Size(58, 28)
+            Me.btnNextFolder.TabIndex = 2
+            Me.btnNextFolder.Text = "次 ▶"
+            Me.toolTip1.SetToolTip(Me.btnNextFolder, "同じ撮影日の次のフォルダへ移動します (Alt+→)")
+            Me.btnNextFolder.UseVisualStyleBackColor = True
             '
             'btnOpenWorkflow
             '
@@ -105,67 +135,70 @@
             Me.btnOpenWorkflow.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnOpenWorkflow.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnOpenWorkflow.ForeColor = System.Drawing.Color.White
-            Me.btnOpenWorkflow.Location = New System.Drawing.Point(414, 9)
+            Me.btnOpenWorkflow.Location = New System.Drawing.Point(529, 9)
             Me.btnOpenWorkflow.Name = "btnOpenWorkflow"
-            Me.btnOpenWorkflow.Size = New System.Drawing.Size(134, 28)
-            Me.btnOpenWorkflow.TabIndex = 1
+            Me.btnOpenWorkflow.Size = New System.Drawing.Size(149, 28)
+            Me.btnOpenWorkflow.TabIndex = 3
             Me.btnOpenWorkflow.Text = "ワークフローを開く"
             Me.toolTip1.SetToolTip(Me.btnOpenWorkflow, "この撮影日の日次ワークフローを開きます（既に開いている場合は前面へ移動）")
             Me.btnOpenWorkflow.UseVisualStyleBackColor = False
             '
-            'btnOpenPsEditor
+            'lblPath
             '
-            Me.btnOpenPsEditor.BackColor = System.Drawing.Color.AliceBlue
-            Me.btnOpenPsEditor.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
-            Me.btnOpenPsEditor.Location = New System.Drawing.Point(554, 9)
-            Me.btnOpenPsEditor.Name = "btnOpenPsEditor"
-            Me.btnOpenPsEditor.Size = New System.Drawing.Size(96, 28)
-            Me.btnOpenPsEditor.TabIndex = 2
-            Me.btnOpenPsEditor.Text = "PS版で開く"
-            Me.toolTip1.SetToolTip(Me.btnOpenPsEditor, "現在表示中のフォルダをPowerShell版の被写体プロパティで別ウィンドウ起動します")
-            Me.btnOpenPsEditor.UseVisualStyleBackColor = False
+            Me.lblPath.AutoEllipsis = True
+            Me.lblPath.BackColor = System.Drawing.Color.FromArgb(CType(CType(241, Byte), Integer), CType(CType(245, Byte), Integer), CType(CType(249, Byte), Integer))
+            Me.lblPath.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle
+            Me.lblPath.Font = New System.Drawing.Font("Yu Gothic UI", 8.25!, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point)
+            Me.lblPath.ForeColor = System.Drawing.Color.FromArgb(CType(CType(51, Byte), Integer), CType(CType(65, Byte), Integer), CType(CType(85, Byte), Integer))
+            Me.lblPath.Location = New System.Drawing.Point(15, 42)
+            Me.lblPath.Name = "lblPath"
+            Me.lblPath.Padding = New System.Windows.Forms.Padding(6, 2, 6, 2)
+            Me.lblPath.Size = New System.Drawing.Size(663, 22)
+            Me.lblPath.TabIndex = 4
+            Me.lblPath.Text = "対象フォルダ:"
+            Me.lblPath.TextAlign = System.Drawing.ContentAlignment.MiddleLeft
             '
             'lblCategory
             '
-            Me.lblCategory.Location = New System.Drawing.Point(15, 46)
+            Me.lblCategory.Location = New System.Drawing.Point(15, 72)
             Me.lblCategory.Name = "lblCategory"
             Me.lblCategory.Size = New System.Drawing.Size(88, 22)
-            Me.lblCategory.TabIndex = 1
+            Me.lblCategory.TabIndex = 5
             Me.lblCategory.Text = "撮影区分:"
             '
             'cmbCategory
             '
             Me.cmbCategory.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList
             Me.cmbCategory.Items.AddRange(New Object() {"イベント", "個撮", "併せ", "スタジオ", "その他"})
-            Me.cmbCategory.Location = New System.Drawing.Point(105, 43)
+            Me.cmbCategory.Location = New System.Drawing.Point(105, 69)
             Me.cmbCategory.Name = "cmbCategory"
             Me.cmbCategory.Size = New System.Drawing.Size(145, 23)
-            Me.cmbCategory.TabIndex = 2
+            Me.cmbCategory.TabIndex = 6
             '
             'lblDate
             '
-            Me.lblDate.Location = New System.Drawing.Point(268, 46)
+            Me.lblDate.Location = New System.Drawing.Point(268, 72)
             Me.lblDate.Name = "lblDate"
             Me.lblDate.Size = New System.Drawing.Size(64, 22)
-            Me.lblDate.TabIndex = 3
+            Me.lblDate.TabIndex = 7
             Me.lblDate.Text = "撮影日:"
             '
             'txtDate
             '
-            Me.txtDate.Location = New System.Drawing.Point(336, 43)
+            Me.txtDate.Location = New System.Drawing.Point(336, 69)
             Me.txtDate.Name = "txtDate"
             Me.txtDate.Size = New System.Drawing.Size(136, 23)
-            Me.txtDate.TabIndex = 4
+            Me.txtDate.TabIndex = 8
             '
             'btnMultiFolder
             '
             Me.btnMultiFolder.BackColor = System.Drawing.Color.LemonChiffon
             Me.btnMultiFolder.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnMultiFolder.ForeColor = System.Drawing.Color.DarkRed
-            Me.btnMultiFolder.Location = New System.Drawing.Point(480, 41)
+            Me.btnMultiFolder.Location = New System.Drawing.Point(480, 67)
             Me.btnMultiFolder.Name = "btnMultiFolder"
-            Me.btnMultiFolder.Size = New System.Drawing.Size(170, 27)
-            Me.btnMultiFolder.TabIndex = 5
+            Me.btnMultiFolder.Size = New System.Drawing.Size(198, 27)
+            Me.btnMultiFolder.TabIndex = 9
             Me.btnMultiFolder.Text = "複数あり (確認)"
             Me.toolTip1.SetToolTip(Me.btnMultiFolder, "同日に同じモデル名のフォルダが複数見つかりました。クリックして一覧表示・切り替えができます")
             Me.btnMultiFolder.UseVisualStyleBackColor = False
@@ -173,126 +206,172 @@
             '
             'lblEvent
             '
-            Me.lblEvent.Location = New System.Drawing.Point(15, 78)
+            Me.lblEvent.Location = New System.Drawing.Point(15, 104)
             Me.lblEvent.Name = "lblEvent"
             Me.lblEvent.Size = New System.Drawing.Size(88, 22)
-            Me.lblEvent.TabIndex = 5
+            Me.lblEvent.TabIndex = 10
             Me.lblEvent.Text = "催事・場所名:"
             '
             'txtEvent
             '
             Me.txtEvent.BackColor = System.Drawing.Color.WhiteSmoke
-            Me.txtEvent.Location = New System.Drawing.Point(105, 75)
+            Me.txtEvent.Location = New System.Drawing.Point(105, 101)
             Me.txtEvent.Name = "txtEvent"
             Me.txtEvent.ReadOnly = True
-            Me.txtEvent.Size = New System.Drawing.Size(389, 23)
-            Me.txtEvent.TabIndex = 6
+            Me.txtEvent.Size = New System.Drawing.Size(417, 23)
+            Me.txtEvent.TabIndex = 11
             Me.toolTip1.SetToolTip(Me.txtEvent, "scene.txt から自動読込されます（文字選択・Ctrl+C コピー可）")
             '
             'btnOpenDailyScene
             '
-            Me.btnOpenDailyScene.Location = New System.Drawing.Point(500, 74)
+            Me.btnOpenDailyScene.Location = New System.Drawing.Point(528, 100)
             Me.btnOpenDailyScene.Name = "btnOpenDailyScene"
             Me.btnOpenDailyScene.Size = New System.Drawing.Size(150, 27)
-            Me.btnOpenDailyScene.TabIndex = 7
+            Me.btnOpenDailyScene.TabIndex = 12
             Me.btnOpenDailyScene.Text = "日次ワークフローで変更"
             Me.toolTip1.SetToolTip(Me.btnOpenDailyScene, "イベント・併せ・スタジオ・場所（scene.txt）の設定・変更は日次ワークフローから行います")
             Me.btnOpenDailyScene.UseVisualStyleBackColor = True
             '
             'lblMega
             '
-            Me.lblMega.Location = New System.Drawing.Point(15, 112)
+            Me.lblMega.Location = New System.Drawing.Point(15, 138)
             Me.lblMega.Name = "lblMega"
             Me.lblMega.Size = New System.Drawing.Size(88, 22)
-            Me.lblMega.TabIndex = 8
+            Me.lblMega.TabIndex = 13
             Me.lblMega.Text = "MEGAリンク:"
             '
             'txtMega
             '
-            Me.txtMega.Location = New System.Drawing.Point(105, 109)
+            Me.txtMega.Location = New System.Drawing.Point(105, 135)
             Me.txtMega.Name = "txtMega"
-            Me.txtMega.Size = New System.Drawing.Size(305, 23)
-            Me.txtMega.TabIndex = 9
+            Me.txtMega.Size = New System.Drawing.Size(333, 23)
+            Me.txtMega.TabIndex = 14
             '
             'btnGetMega
             '
-            Me.btnGetMega.Location = New System.Drawing.Point(416, 108)
+            Me.btnGetMega.Location = New System.Drawing.Point(444, 134)
             Me.btnGetMega.Name = "btnGetMega"
             Me.btnGetMega.Size = New System.Drawing.Size(106, 27)
-            Me.btnGetMega.TabIndex = 10
+            Me.btnGetMega.TabIndex = 15
             Me.btnGetMega.Text = "リンク取得/診断"
             Me.btnGetMega.UseVisualStyleBackColor = True
             '
             'btnCopyMega
             '
-            Me.btnCopyMega.Location = New System.Drawing.Point(527, 108)
+            Me.btnCopyMega.Location = New System.Drawing.Point(555, 134)
             Me.btnCopyMega.Name = "btnCopyMega"
             Me.btnCopyMega.Size = New System.Drawing.Size(58, 27)
-            Me.btnCopyMega.TabIndex = 11
+            Me.btnCopyMega.TabIndex = 16
             Me.btnCopyMega.Text = "コピー"
             Me.btnCopyMega.UseVisualStyleBackColor = True
             '
             'btnOpenMega
             '
-            Me.btnOpenMega.Location = New System.Drawing.Point(590, 108)
+            Me.btnOpenMega.Location = New System.Drawing.Point(618, 134)
             Me.btnOpenMega.Name = "btnOpenMega"
             Me.btnOpenMega.Size = New System.Drawing.Size(60, 27)
-            Me.btnOpenMega.TabIndex = 12
+            Me.btnOpenMega.TabIndex = 17
             Me.btnOpenMega.Text = "開く"
             Me.toolTip1.SetToolTip(Me.btnOpenMega, "設定されているMEGA共有リンクを既定のブラウザで開きます")
             Me.btnOpenMega.UseVisualStyleBackColor = True
             '
             'lblGiga
             '
-            Me.lblGiga.Location = New System.Drawing.Point(15, 146)
+            Me.lblGiga.Location = New System.Drawing.Point(15, 172)
             Me.lblGiga.Name = "lblGiga"
             Me.lblGiga.Size = New System.Drawing.Size(88, 22)
-            Me.lblGiga.TabIndex = 13
+            Me.lblGiga.TabIndex = 18
             Me.lblGiga.Text = "ギガファイル便:"
             '
             'txtGiga
             '
-            Me.txtGiga.Location = New System.Drawing.Point(105, 143)
+            Me.txtGiga.Location = New System.Drawing.Point(105, 169)
             Me.txtGiga.Name = "txtGiga"
-            Me.txtGiga.Size = New System.Drawing.Size(335, 23)
-            Me.txtGiga.TabIndex = 14
+            Me.txtGiga.Size = New System.Drawing.Size(363, 23)
+            Me.txtGiga.TabIndex = 19
             '
             'btnSendGiga
             '
             Me.btnSendGiga.BackColor = System.Drawing.Color.AliceBlue
-            Me.btnSendGiga.Location = New System.Drawing.Point(446, 142)
+            Me.btnSendGiga.Location = New System.Drawing.Point(474, 168)
             Me.btnSendGiga.Name = "btnSendGiga"
             Me.btnSendGiga.Size = New System.Drawing.Size(135, 27)
-            Me.btnSendGiga.TabIndex = 15
+            Me.btnSendGiga.TabIndex = 20
             Me.btnSendGiga.Text = "ギガファイル便で送る"
             Me.btnSendGiga.UseVisualStyleBackColor = False
             '
             'btnCopyGiga
             '
-            Me.btnCopyGiga.Location = New System.Drawing.Point(586, 142)
+            Me.btnCopyGiga.Location = New System.Drawing.Point(614, 168)
             Me.btnCopyGiga.Name = "btnCopyGiga"
             Me.btnCopyGiga.Size = New System.Drawing.Size(64, 27)
-            Me.btnCopyGiga.TabIndex = 16
+            Me.btnCopyGiga.TabIndex = 21
             Me.btnCopyGiga.Text = "コピー"
             Me.btnCopyGiga.UseVisualStyleBackColor = True
             '
+            'lblPicolin
+            '
+            Me.lblPicolin.Location = New System.Drawing.Point(15, 206)
+            Me.lblPicolin.Name = "lblPicolin"
+            Me.lblPicolin.Size = New System.Drawing.Size(88, 22)
+            Me.lblPicolin.TabIndex = 22
+            Me.lblPicolin.Text = "Picolinリンク:"
+            '
+            'txtPicolin
+            '
+            Me.txtPicolin.Location = New System.Drawing.Point(105, 203)
+            Me.txtPicolin.Name = "txtPicolin"
+            Me.txtPicolin.Size = New System.Drawing.Size(363, 23)
+            Me.txtPicolin.TabIndex = 23
+            Me.toolTip1.SetToolTip(Me.txtPicolin, "Picolin（https://picolin.jp/）の共有URL。右の「Picolin連携」で自動取込できます")
+            '
+            'btnSendPicolin
+            '
+            Me.btnSendPicolin.BackColor = System.Drawing.Color.FromArgb(CType(CType(204, Byte), Integer), CType(CType(251, Byte), Integer), CType(CType(241, Byte), Integer))
+            Me.btnSendPicolin.Location = New System.Drawing.Point(474, 202)
+            Me.btnSendPicolin.Name = "btnSendPicolin"
+            Me.btnSendPicolin.Size = New System.Drawing.Size(96, 27)
+            Me.btnSendPicolin.TabIndex = 24
+            Me.btnSendPicolin.Text = "Picolin連携"
+            Me.toolTip1.SetToolTip(Me.btnSendPicolin, "Picolin とフォルダを開き、コピーした共有URLを自動取込します")
+            Me.btnSendPicolin.UseVisualStyleBackColor = False
+            '
+            'btnCopyPicolin
+            '
+            Me.btnCopyPicolin.Location = New System.Drawing.Point(574, 202)
+            Me.btnCopyPicolin.Name = "btnCopyPicolin"
+            Me.btnCopyPicolin.Size = New System.Drawing.Size(52, 27)
+            Me.btnCopyPicolin.TabIndex = 25
+            Me.btnCopyPicolin.Text = "コピー"
+            Me.btnCopyPicolin.UseVisualStyleBackColor = True
+            '
+            'btnOpenPicolin
+            '
+            Me.btnOpenPicolin.Location = New System.Drawing.Point(630, 202)
+            Me.btnOpenPicolin.Name = "btnOpenPicolin"
+            Me.btnOpenPicolin.Size = New System.Drawing.Size(48, 27)
+            Me.btnOpenPicolin.TabIndex = 26
+            Me.btnOpenPicolin.Text = "開く"
+            Me.toolTip1.SetToolTip(Me.btnOpenPicolin, "設定されている Picolin 共有リンクをブラウザで開きます")
+            Me.btnOpenPicolin.UseVisualStyleBackColor = True
+            '
             'lblMemo
             '
-            Me.lblMemo.Location = New System.Drawing.Point(15, 180)
+            Me.lblMemo.Location = New System.Drawing.Point(15, 240)
             Me.lblMemo.Name = "lblMemo"
             Me.lblMemo.Size = New System.Drawing.Size(88, 22)
-            Me.lblMemo.TabIndex = 17
+            Me.lblMemo.TabIndex = 27
             Me.lblMemo.Text = "メモ:"
             '
             'txtMemo
             '
-            Me.txtMemo.Location = New System.Drawing.Point(105, 177)
+            Me.txtMemo.Location = New System.Drawing.Point(105, 237)
             Me.txtMemo.Multiline = True
             Me.txtMemo.Name = "txtMemo"
             Me.txtMemo.ScrollBars = System.Windows.Forms.ScrollBars.Vertical
-            Me.txtMemo.Size = New System.Drawing.Size(545, 52)
-            Me.txtMemo.TabIndex = 18
-            Me.toolTip1.SetToolTip(Me.txtMemo, "フォルダ全体の備考・ギガファイル便のパスワードや削除キー控え等")
+            Me.txtMemo.Size = New System.Drawing.Size(573, 52)
+            Me.txtMemo.TabIndex = 28
+            Me.toolTip1.SetToolTip(Me.txtMemo, "フォルダ全体の備考・ギガファイル便やPicolinのパスワード控え等")
             '
             'grpPerson
             '
@@ -312,10 +391,10 @@
             Me.grpPerson.Controls.Add(Me.btnAddPerson)
             Me.grpPerson.Controls.Add(Me.cmbPersonSelect)
             Me.grpPerson.Controls.Add(Me.lblPersonCount)
-            Me.grpPerson.Location = New System.Drawing.Point(15, 240)
+            Me.grpPerson.Location = New System.Drawing.Point(15, 300)
             Me.grpPerson.Name = "grpPerson"
-            Me.grpPerson.Size = New System.Drawing.Size(635, 322)
-            Me.grpPerson.TabIndex = 19
+            Me.grpPerson.Size = New System.Drawing.Size(663, 322)
+            Me.grpPerson.TabIndex = 29
             Me.grpPerson.TabStop = False
             Me.grpPerson.Text = "被写体・人物情報（複数人登録対応）"
             '
@@ -332,12 +411,12 @@
             Me.cmbPersonSelect.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList
             Me.cmbPersonSelect.Location = New System.Drawing.Point(98, 23)
             Me.cmbPersonSelect.Name = "cmbPersonSelect"
-            Me.cmbPersonSelect.Size = New System.Drawing.Size(260, 23)
+            Me.cmbPersonSelect.Size = New System.Drawing.Size(288, 23)
             Me.cmbPersonSelect.TabIndex = 1
             '
             'btnAddPerson
             '
-            Me.btnAddPerson.Location = New System.Drawing.Point(368, 22)
+            Me.btnAddPerson.Location = New System.Drawing.Point(396, 22)
             Me.btnAddPerson.Name = "btnAddPerson"
             Me.btnAddPerson.Size = New System.Drawing.Size(120, 26)
             Me.btnAddPerson.TabIndex = 2
@@ -346,7 +425,7 @@
             '
             'btnDelPerson
             '
-            Me.btnDelPerson.Location = New System.Drawing.Point(496, 22)
+            Me.btnDelPerson.Location = New System.Drawing.Point(524, 22)
             Me.btnDelPerson.Name = "btnDelPerson"
             Me.btnDelPerson.Size = New System.Drawing.Size(124, 26)
             Me.btnDelPerson.TabIndex = 3
@@ -368,8 +447,9 @@
             Me.cmbName.FormattingEnabled = True
             Me.cmbName.Location = New System.Drawing.Point(98, 61)
             Me.cmbName.Name = "cmbName"
-            Me.cmbName.Size = New System.Drawing.Size(522, 23)
+            Me.cmbName.Size = New System.Drawing.Size(550, 23)
             Me.cmbName.TabIndex = 5
+            Me.toolTip1.SetToolTip(Me.cmbName, "同じ撮影日の候補から選択（選択時に衣装・キャラ・Xアカウントも連動）、または直接入力できます")
             '
             'lblCostume
             '
@@ -387,14 +467,14 @@
             Me.cmbCostume.FormattingEnabled = True
             Me.cmbCostume.Location = New System.Drawing.Point(98, 99)
             Me.cmbCostume.Name = "cmbCostume"
-            Me.cmbCostume.Size = New System.Drawing.Size(372, 23)
+            Me.cmbCostume.Size = New System.Drawing.Size(400, 23)
             Me.cmbCostume.TabIndex = 7
-            Me.toolTip1.SetToolTip(Me.cmbCostume, "同日の別フォルダや過去履歴から選択、または直接入力できます")
+            Me.toolTip1.SetToolTip(Me.cmbCostume, "同じ撮影日の候補から選択（選択時にモデル名・Xアカウントも連動）、または直接入力できます")
             '
             'btnLookupChar
             '
             Me.btnLookupChar.BackColor = System.Drawing.Color.AliceBlue
-            Me.btnLookupChar.Location = New System.Drawing.Point(476, 98)
+            Me.btnLookupChar.Location = New System.Drawing.Point(504, 98)
             Me.btnLookupChar.Name = "btnLookupChar"
             Me.btnLookupChar.Size = New System.Drawing.Size(144, 27)
             Me.btnLookupChar.TabIndex = 8
@@ -414,13 +494,13 @@
             '
             Me.txtX.Location = New System.Drawing.Point(98, 140)
             Me.txtX.Name = "txtX"
-            Me.txtX.Size = New System.Drawing.Size(242, 23)
+            Me.txtX.Size = New System.Drawing.Size(270, 23)
             Me.txtX.TabIndex = 10
             '
             'btnFetchX
             '
             Me.btnFetchX.BackColor = System.Drawing.Color.AliceBlue
-            Me.btnFetchX.Location = New System.Drawing.Point(346, 139)
+            Me.btnFetchX.Location = New System.Drawing.Point(374, 139)
             Me.btnFetchX.Name = "btnFetchX"
             Me.btnFetchX.Size = New System.Drawing.Size(88, 27)
             Me.btnFetchX.TabIndex = 11
@@ -430,7 +510,7 @@
             '
             'btnHistoryX
             '
-            Me.btnHistoryX.Location = New System.Drawing.Point(440, 139)
+            Me.btnHistoryX.Location = New System.Drawing.Point(468, 139)
             Me.btnHistoryX.Name = "btnHistoryX"
             Me.btnHistoryX.Size = New System.Drawing.Size(92, 27)
             Me.btnHistoryX.TabIndex = 12
@@ -440,7 +520,7 @@
             '
             'btnOpenX
             '
-            Me.btnOpenX.Location = New System.Drawing.Point(538, 139)
+            Me.btnOpenX.Location = New System.Drawing.Point(566, 139)
             Me.btnOpenX.Name = "btnOpenX"
             Me.btnOpenX.Size = New System.Drawing.Size(82, 27)
             Me.btnOpenX.TabIndex = 13
@@ -461,7 +541,7 @@
             Me.txtComment.Multiline = True
             Me.txtComment.Name = "txtComment"
             Me.txtComment.ScrollBars = System.Windows.Forms.ScrollBars.Vertical
-            Me.txtComment.Size = New System.Drawing.Size(522, 124)
+            Me.txtComment.Size = New System.Drawing.Size(550, 124)
             Me.txtComment.TabIndex = 15
             '
             'btnRenameFolderByPerson
@@ -470,10 +550,10 @@
             Me.btnRenameFolderByPerson.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnRenameFolderByPerson.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnRenameFolderByPerson.ForeColor = System.Drawing.Color.White
-            Me.btnRenameFolderByPerson.Location = New System.Drawing.Point(15, 572)
+            Me.btnRenameFolderByPerson.Location = New System.Drawing.Point(15, 632)
             Me.btnRenameFolderByPerson.Name = "btnRenameFolderByPerson"
             Me.btnRenameFolderByPerson.Size = New System.Drawing.Size(218, 32)
-            Me.btnRenameFolderByPerson.TabIndex = 20
+            Me.btnRenameFolderByPerson.TabIndex = 30
             Me.btnRenameFolderByPerson.Text = "名前/キャラでフォルダ名変更"
             Me.toolTip1.SetToolTip(Me.btnRenameFolderByPerson, "この子・孫フォルダ名を名前やキャラ名へ変更します（取込・現像後・RAW・台帳を連動／※日付フォルダは対象外）")
             Me.btnRenameFolderByPerson.UseVisualStyleBackColor = False
@@ -481,10 +561,10 @@
             'chkAutoRenameOnSave
             '
             Me.chkAutoRenameOnSave.AutoSize = True
-            Me.chkAutoRenameOnSave.Location = New System.Drawing.Point(244, 579)
+            Me.chkAutoRenameOnSave.Location = New System.Drawing.Point(244, 639)
             Me.chkAutoRenameOnSave.Name = "chkAutoRenameOnSave"
             Me.chkAutoRenameOnSave.Size = New System.Drawing.Size(230, 19)
-            Me.chkAutoRenameOnSave.TabIndex = 21
+            Me.chkAutoRenameOnSave.TabIndex = 31
             Me.chkAutoRenameOnSave.Text = "保存時にフォルダ名へ反映（確認あり）"
             Me.toolTip1.SetToolTip(Me.chkAutoRenameOnSave, "ONにすると保存時に名前/キャラ名からフォルダ名変更の確認画面を表示します（日付フォルダは対象外）")
             Me.chkAutoRenameOnSave.UseVisualStyleBackColor = True
@@ -492,29 +572,29 @@
             'lblRenameScopeHint
             '
             Me.lblRenameScopeHint.ForeColor = System.Drawing.Color.FromArgb(CType(CType(100, Byte), Integer), CType(CType(116, Byte), Integer), CType(CType(139, Byte), Integer))
-            Me.lblRenameScopeHint.Location = New System.Drawing.Point(486, 578)
+            Me.lblRenameScopeHint.Location = New System.Drawing.Point(494, 638)
             Me.lblRenameScopeHint.Name = "lblRenameScopeHint"
-            Me.lblRenameScopeHint.Size = New System.Drawing.Size(164, 20)
-            Me.lblRenameScopeHint.TabIndex = 22
+            Me.lblRenameScopeHint.Size = New System.Drawing.Size(184, 20)
+            Me.lblRenameScopeHint.TabIndex = 32
             Me.lblRenameScopeHint.Text = "3ルート・台帳連動"
             Me.lblRenameScopeHint.TextAlign = System.Drawing.ContentAlignment.MiddleRight
             '
             'btnOpenDevFolder
             '
-            Me.btnOpenDevFolder.Location = New System.Drawing.Point(15, 616)
+            Me.btnOpenDevFolder.Location = New System.Drawing.Point(15, 676)
             Me.btnOpenDevFolder.Name = "btnOpenDevFolder"
-            Me.btnOpenDevFolder.Size = New System.Drawing.Size(128, 36)
-            Me.btnOpenDevFolder.TabIndex = 20
+            Me.btnOpenDevFolder.Size = New System.Drawing.Size(98, 36)
+            Me.btnOpenDevFolder.TabIndex = 33
             Me.btnOpenDevFolder.Text = "現像後を開く"
             Me.btnOpenDevFolder.UseVisualStyleBackColor = True
             '
             'btnCreateMessage
             '
             Me.btnCreateMessage.BackColor = System.Drawing.Color.AliceBlue
-            Me.btnCreateMessage.Location = New System.Drawing.Point(150, 616)
+            Me.btnCreateMessage.Location = New System.Drawing.Point(119, 676)
             Me.btnCreateMessage.Name = "btnCreateMessage"
-            Me.btnCreateMessage.Size = New System.Drawing.Size(134, 36)
-            Me.btnCreateMessage.TabIndex = 21
+            Me.btnCreateMessage.Size = New System.Drawing.Size(108, 36)
+            Me.btnCreateMessage.TabIndex = 34
             Me.btnCreateMessage.Text = "メッセージ作成"
             Me.toolTip1.SetToolTip(Me.btnCreateMessage, "このフォルダの送付メッセージを作成します（単独モード・MEGA未取得確認＆送付済み連動対応）")
             Me.btnCreateMessage.UseVisualStyleBackColor = False
@@ -523,33 +603,48 @@
             '
             Me.chkSent.AutoSize = True
             Me.chkSent.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
-            Me.chkSent.Location = New System.Drawing.Point(296, 625)
+            Me.chkSent.Location = New System.Drawing.Point(237, 685)
             Me.chkSent.Name = "chkSent"
             Me.chkSent.Size = New System.Drawing.Size(112, 19)
-            Me.chkSent.TabIndex = 22
+            Me.chkSent.TabIndex = 35
             Me.chkSent.Text = "データ送付済み"
             Me.toolTip1.SetToolTip(Me.chkSent, "チェックを入れると「送付済み」として写真情報.txtおよびExcel台帳の送付状況欄に記録されます")
             Me.chkSent.UseVisualStyleBackColor = True
             '
             'btnSave
             '
-            Me.btnSave.BackColor = System.Drawing.Color.FromArgb(CType(CType(26, Byte), Integer), CType(CType(115, Byte), Integer), CType(CType(232, Byte), Integer))
+            Me.btnSave.BackColor = System.Drawing.Color.FromArgb(CType(CType(15, Byte), Integer), CType(CType(118, Byte), Integer), CType(CType(110, Byte), Integer))
             Me.btnSave.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnSave.Font = New System.Drawing.Font("Yu Gothic UI", 9.5!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnSave.ForeColor = System.Drawing.Color.White
-            Me.btnSave.Location = New System.Drawing.Point(424, 616)
+            Me.btnSave.Location = New System.Drawing.Point(360, 676)
             Me.btnSave.Name = "btnSave"
-            Me.btnSave.Size = New System.Drawing.Size(130, 36)
-            Me.btnSave.TabIndex = 23
-            Me.btnSave.Text = "保存して同期"
+            Me.btnSave.Size = New System.Drawing.Size(94, 36)
+            Me.btnSave.TabIndex = 36
+            Me.btnSave.Text = "保存"
+            Me.toolTip1.SetToolTip(Me.btnSave, "写真情報.txt（ペア同期）と Excel 台帳へ保存します（画面は開いたまま維持 / Ctrl+S）")
             Me.btnSave.UseVisualStyleBackColor = False
+            '
+            'btnSaveAndClose
+            '
+            Me.btnSaveAndClose.BackColor = System.Drawing.Color.FromArgb(CType(CType(26, Byte), Integer), CType(CType(115, Byte), Integer), CType(CType(232, Byte), Integer))
+            Me.btnSaveAndClose.FlatStyle = System.Windows.Forms.FlatStyle.Flat
+            Me.btnSaveAndClose.Font = New System.Drawing.Font("Yu Gothic UI", 9.5!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
+            Me.btnSaveAndClose.ForeColor = System.Drawing.Color.White
+            Me.btnSaveAndClose.Location = New System.Drawing.Point(460, 676)
+            Me.btnSaveAndClose.Name = "btnSaveAndClose"
+            Me.btnSaveAndClose.Size = New System.Drawing.Size(134, 36)
+            Me.btnSaveAndClose.TabIndex = 37
+            Me.btnSaveAndClose.Text = "保存して閉じる"
+            Me.toolTip1.SetToolTip(Me.btnSaveAndClose, "写真情報.txt と Excel 台帳へ保存し、完了ダイアログなしでこのまま閉じます")
+            Me.btnSaveAndClose.UseVisualStyleBackColor = False
             '
             'btnClose
             '
-            Me.btnClose.Location = New System.Drawing.Point(562, 616)
+            Me.btnClose.Location = New System.Drawing.Point(600, 676)
             Me.btnClose.Name = "btnClose"
-            Me.btnClose.Size = New System.Drawing.Size(88, 36)
-            Me.btnClose.TabIndex = 24
+            Me.btnClose.Size = New System.Drawing.Size(78, 36)
+            Me.btnClose.TabIndex = 38
             Me.btnClose.Text = "閉じる"
             Me.btnClose.UseVisualStyleBackColor = True
             '
@@ -567,10 +662,10 @@
             Me.pnlSamplePreview.Controls.Add(Me.btnSampleGallery)
             Me.pnlSamplePreview.Controls.Add(Me.btnSampleSourceSwitch)
             Me.pnlSamplePreview.Controls.Add(Me.lblSampleHeader)
-            Me.pnlSamplePreview.Location = New System.Drawing.Point(666, 10)
+            Me.pnlSamplePreview.Location = New System.Drawing.Point(694, 10)
             Me.pnlSamplePreview.Name = "pnlSamplePreview"
-            Me.pnlSamplePreview.Size = New System.Drawing.Size(354, 642)
-            Me.pnlSamplePreview.TabIndex = 25
+            Me.pnlSamplePreview.Size = New System.Drawing.Size(354, 702)
+            Me.pnlSamplePreview.TabIndex = 39
             '
             'lblSampleHeader
             '
@@ -632,7 +727,7 @@
             Me.pnlSampleCanvas.Location = New System.Drawing.Point(8, 38)
             Me.pnlSampleCanvas.Name = "pnlSampleCanvas"
             Me.pnlSampleCanvas.Padding = New System.Windows.Forms.Padding(4)
-            Me.pnlSampleCanvas.Size = New System.Drawing.Size(336, 502)
+            Me.pnlSampleCanvas.Size = New System.Drawing.Size(336, 562)
             Me.pnlSampleCanvas.TabIndex = 3
             '
             'lblSampleEmpty
@@ -644,7 +739,7 @@
             Me.lblSampleEmpty.Location = New System.Drawing.Point(4, 4)
             Me.lblSampleEmpty.Name = "lblSampleEmpty"
             Me.lblSampleEmpty.Padding = New System.Windows.Forms.Padding(12)
-            Me.lblSampleEmpty.Size = New System.Drawing.Size(326, 492)
+            Me.lblSampleEmpty.Size = New System.Drawing.Size(326, 552)
             Me.lblSampleEmpty.TabIndex = 1
             Me.lblSampleEmpty.Text = "画像を読み込み中..."
             Me.lblSampleEmpty.TextAlign = System.Drawing.ContentAlignment.MiddleCenter
@@ -657,7 +752,7 @@
             Me.picSample.Dock = System.Windows.Forms.DockStyle.Fill
             Me.picSample.Location = New System.Drawing.Point(4, 4)
             Me.picSample.Name = "picSample"
-            Me.picSample.Size = New System.Drawing.Size(326, 492)
+            Me.picSample.Size = New System.Drawing.Size(326, 552)
             Me.picSample.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom
             Me.picSample.TabIndex = 0
             Me.picSample.TabStop = False
@@ -668,7 +763,7 @@
             Me.lblSampleFileName.AutoEllipsis = True
             Me.lblSampleFileName.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.lblSampleFileName.ForeColor = System.Drawing.Color.FromArgb(CType(CType(30, Byte), Integer), CType(CType(41, Byte), Integer), CType(CType(59, Byte), Integer))
-            Me.lblSampleFileName.Location = New System.Drawing.Point(8, 546)
+            Me.lblSampleFileName.Location = New System.Drawing.Point(8, 606)
             Me.lblSampleFileName.Name = "lblSampleFileName"
             Me.lblSampleFileName.Size = New System.Drawing.Size(336, 20)
             Me.lblSampleFileName.TabIndex = 4
@@ -680,7 +775,7 @@
             Me.lblSampleMeta.AutoEllipsis = True
             Me.lblSampleMeta.Font = New System.Drawing.Font("Yu Gothic UI", 8.5!, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point)
             Me.lblSampleMeta.ForeColor = System.Drawing.Color.FromArgb(CType(CType(100, Byte), Integer), CType(CType(116, Byte), Integer), CType(CType(139, Byte), Integer))
-            Me.lblSampleMeta.Location = New System.Drawing.Point(8, 568)
+            Me.lblSampleMeta.Location = New System.Drawing.Point(8, 628)
             Me.lblSampleMeta.Name = "lblSampleMeta"
             Me.lblSampleMeta.Size = New System.Drawing.Size(336, 20)
             Me.lblSampleMeta.TabIndex = 5
@@ -689,7 +784,7 @@
             '
             'btnSamplePrev
             '
-            Me.btnSamplePrev.Location = New System.Drawing.Point(8, 596)
+            Me.btnSamplePrev.Location = New System.Drawing.Point(8, 656)
             Me.btnSamplePrev.Name = "btnSamplePrev"
             Me.btnSamplePrev.Size = New System.Drawing.Size(104, 34)
             Me.btnSamplePrev.TabIndex = 6
@@ -702,7 +797,7 @@
             Me.btnSampleZoom.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnSampleZoom.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnSampleZoom.ForeColor = System.Drawing.Color.White
-            Me.btnSampleZoom.Location = New System.Drawing.Point(118, 596)
+            Me.btnSampleZoom.Location = New System.Drawing.Point(118, 656)
             Me.btnSampleZoom.Name = "btnSampleZoom"
             Me.btnSampleZoom.Size = New System.Drawing.Size(116, 34)
             Me.btnSampleZoom.TabIndex = 7
@@ -712,7 +807,7 @@
             '
             'btnSampleNext
             '
-            Me.btnSampleNext.Location = New System.Drawing.Point(240, 596)
+            Me.btnSampleNext.Location = New System.Drawing.Point(240, 656)
             Me.btnSampleNext.Name = "btnSampleNext"
             Me.btnSampleNext.Size = New System.Drawing.Size(104, 34)
             Me.btnSampleNext.TabIndex = 8
@@ -723,9 +818,10 @@
             '
             Me.AutoScaleDimensions = New System.Drawing.SizeF(7.0!, 15.0!)
             Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
-            Me.ClientSize = New System.Drawing.Size(1034, 668)
+            Me.ClientSize = New System.Drawing.Size(1062, 726)
             Me.Controls.Add(Me.pnlSamplePreview)
             Me.Controls.Add(Me.btnClose)
+            Me.Controls.Add(Me.btnSaveAndClose)
             Me.Controls.Add(Me.btnSave)
             Me.Controls.Add(Me.chkSent)
             Me.Controls.Add(Me.btnCreateMessage)
@@ -736,6 +832,11 @@
             Me.Controls.Add(Me.grpPerson)
             Me.Controls.Add(Me.txtMemo)
             Me.Controls.Add(Me.lblMemo)
+            Me.Controls.Add(Me.btnOpenPicolin)
+            Me.Controls.Add(Me.btnCopyPicolin)
+            Me.Controls.Add(Me.btnSendPicolin)
+            Me.Controls.Add(Me.txtPicolin)
+            Me.Controls.Add(Me.lblPicolin)
             Me.Controls.Add(Me.btnCopyGiga)
             Me.Controls.Add(Me.btnSendGiga)
             Me.Controls.Add(Me.txtGiga)
@@ -753,9 +854,11 @@
             Me.Controls.Add(Me.lblDate)
             Me.Controls.Add(Me.cmbCategory)
             Me.Controls.Add(Me.lblCategory)
-            Me.Controls.Add(Me.btnOpenPsEditor)
-            Me.Controls.Add(Me.btnOpenWorkflow)
             Me.Controls.Add(Me.lblPath)
+            Me.Controls.Add(Me.btnOpenWorkflow)
+            Me.Controls.Add(Me.btnNextFolder)
+            Me.Controls.Add(Me.cmbFolderNav)
+            Me.Controls.Add(Me.btnPrevFolder)
             Me.Font = New System.Drawing.Font("Yu Gothic UI", 9.0!, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point)
             Me.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog
             Me.MaximizeBox = False
@@ -772,9 +875,11 @@
         End Sub
 
         Friend WithEvents toolTip1 As System.Windows.Forms.ToolTip
+        Friend WithEvents btnPrevFolder As System.Windows.Forms.Button
+        Friend WithEvents cmbFolderNav As System.Windows.Forms.ComboBox
+        Friend WithEvents btnNextFolder As System.Windows.Forms.Button
         Friend WithEvents lblPath As System.Windows.Forms.Label
         Friend WithEvents btnOpenWorkflow As System.Windows.Forms.Button
-        Friend WithEvents btnOpenPsEditor As System.Windows.Forms.Button
         Friend WithEvents lblCategory As System.Windows.Forms.Label
         Friend WithEvents cmbCategory As System.Windows.Forms.ComboBox
         Friend WithEvents lblDate As System.Windows.Forms.Label
@@ -792,6 +897,11 @@
         Friend WithEvents txtGiga As System.Windows.Forms.TextBox
         Friend WithEvents btnSendGiga As System.Windows.Forms.Button
         Friend WithEvents btnCopyGiga As System.Windows.Forms.Button
+        Friend WithEvents lblPicolin As System.Windows.Forms.Label
+        Friend WithEvents txtPicolin As System.Windows.Forms.TextBox
+        Friend WithEvents btnSendPicolin As System.Windows.Forms.Button
+        Friend WithEvents btnCopyPicolin As System.Windows.Forms.Button
+        Friend WithEvents btnOpenPicolin As System.Windows.Forms.Button
         Friend WithEvents lblMemo As System.Windows.Forms.Label
         Friend WithEvents txtMemo As System.Windows.Forms.TextBox
         Friend WithEvents grpPerson As System.Windows.Forms.GroupBox
@@ -818,6 +928,7 @@
         Friend WithEvents btnCreateMessage As System.Windows.Forms.Button
         Friend WithEvents chkSent As System.Windows.Forms.CheckBox
         Friend WithEvents btnSave As System.Windows.Forms.Button
+        Friend WithEvents btnSaveAndClose As System.Windows.Forms.Button
         Friend WithEvents btnClose As System.Windows.Forms.Button
         Friend WithEvents pnlSamplePreview As System.Windows.Forms.Panel
         Friend WithEvents lblSampleHeader As System.Windows.Forms.Label

@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -33,37 +33,45 @@ Namespace Forms
         End Sub
 
         Private Sub AppendLog(line As String)
+            If IsDisposed OrElse Disposing Then Return
             If InvokeRequired Then
-                BeginInvoke(New Action(Of String)(AddressOf AppendLog), line)
+                Try
+                    BeginInvoke(New Action(Of String)(AddressOf AppendLog), line)
+                Catch
+                End Try
                 Return
             End If
-            txtLog.AppendText(line & ControlChars.CrLf)
+            If txtLog IsNot Nothing AndAlso Not txtLog.IsDisposed Then
+                txtLog.AppendText(line & ControlChars.CrLf)
+            End If
         End Sub
 
         Private Async Sub MegaProgressDialog_Shown(sender As Object, e As EventArgs) Handles MyBase.Shown
             _cts = New CancellationTokenSource()
-            Try
-                ExportResult = Await MegaService.GetOrCreateShareLinkAsync(_folderPath, _cfg, AddressOf AppendLog, _cts.Token)
-                If ExportResult.Success Then
-                    DialogResult = DialogResult.OK
-                    Close()
-                ElseIf ExportResult.Cancelled Then
+            Using MegaBackgroundQueueService.BeginBusyScope()
+                Try
+                    ExportResult = Await MegaService.GetOrCreateShareLinkAsync(_folderPath, _cfg, AddressOf AppendLog, _cts.Token, lowPriority:=False)
+                    If ExportResult.Success Then
+                        DialogResult = DialogResult.OK
+                        Close()
+                    ElseIf ExportResult.Cancelled Then
+                        DialogResult = DialogResult.Cancel
+                        Close()
+                    Else
+                        progressBar.Style = ProgressBarStyle.Blocks
+                        lblStatus.Text = "MEGAリンクを取得できませんでした（ログをご確認ください）"
+                        btnCancelOp.Text = "閉じる"
+                    End If
+                Catch ex As OperationCanceledException
                     DialogResult = DialogResult.Cancel
                     Close()
-                Else
+                Catch ex As Exception
                     progressBar.Style = ProgressBarStyle.Blocks
-                    lblStatus.Text = "MEGAリンクを取得できませんでした（ログをご確認ください）"
+                    AppendLog("[ERROR] " & ex.Message)
+                    lblStatus.Text = "エラーが発生しました"
                     btnCancelOp.Text = "閉じる"
-                End If
-            Catch ex As OperationCanceledException
-                DialogResult = DialogResult.Cancel
-                Close()
-            Catch ex As Exception
-                progressBar.Style = ProgressBarStyle.Blocks
-                AppendLog("[ERROR] " & ex.Message)
-                lblStatus.Text = "エラーが発生しました"
-                btnCancelOp.Text = "閉じる"
-            End Try
+                End Try
+            End Using
         End Sub
 
         Private Sub btnCancelOp_Click(sender As Object, e As EventArgs) Handles btnCancelOp.Click

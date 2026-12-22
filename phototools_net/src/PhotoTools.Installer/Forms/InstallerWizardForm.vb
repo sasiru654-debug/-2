@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -50,6 +50,7 @@ Namespace Forms
 
         Private Sub InitializeStateAndUi()
             Dim isGiga As Boolean = String.Equals(_meta.TargetKind, "GigaFile", StringComparison.OrdinalIgnoreCase)
+            Dim isLegacy As Boolean = String.Equals(_meta.TargetKind, "LegacyScanner", StringComparison.OrdinalIgnoreCase)
             _existing = SingleFileInstallerService.DetectExistingInstall(_meta)
             _actionMode = SingleFileInstallerService.DetermineActionMode(_existing, _meta.Version)
 
@@ -57,10 +58,18 @@ Namespace Forms
             lblHeaderTitle.Text = _meta.DisplayName
 
             ' 対象アプリに応じたオプション表示の整理
-            If isGiga Then
+            If isLegacy Then
+                chkContextMenu.Visible = False
+                chkSendTo.Visible = False
+                chkGigaContextMenu.Visible = False
+                chkGigaShortcuts.Visible = False
+                chkProtocol.Visible = False
+                chkWindowsStartup.Visible = False
+            ElseIf isGiga Then
                 chkContextMenu.Visible = False
                 chkProtocol.Visible = False
                 chkGigaShortcuts.Visible = False
+                chkWindowsStartup.Visible = False
                 chkSendTo.Location = New Point(16, 80)
                 chkGigaContextMenu.Location = New Point(16, 108)
                 Dim gigaState As GigaFileInstallState = InstallStateService.LoadGigaFileState()
@@ -76,13 +85,14 @@ Namespace Forms
                     chkGigaContextMenu.Checked = appState.EnableGigaFileContextMenu
                     chkGigaShortcuts.Checked = appState.EnableGigaFileShortcuts
                     chkProtocol.Checked = appState.EnableProtocol
+                    chkWindowsStartup.Checked = appState.EnableWindowsStartup
                 End If
             End If
 
             ' 既導入 vs 新規導入でモード・配色・文言を自動切替
             Select Case _actionMode
                 Case InstallerActionMode.FreshInstall
-                    Dim hdrColor As Color = If(isGiga, Color.FromArgb(3, 105, 161), Color.FromArgb(15, 118, 110))
+                    Dim hdrColor As Color = If(isLegacy, Color.FromArgb(67, 56, 202), If(isGiga, Color.FromArgb(3, 105, 161), Color.FromArgb(15, 118, 110)))
                     pnlHeader.BackColor = hdrColor
                     lblModeBadge.Text = "新規インストール"
                     lblModeBadge.ForeColor = hdrColor
@@ -141,6 +151,7 @@ Namespace Forms
             lblModeBadge.Left = pnlHeader.ClientSize.Width - lblModeBadge.Width - 18
 
             UpdateOsOptionEnabledState()
+            RefreshLegacyPsCleanupOption()
 
             If Not _hasPayload Then
                 AppendLog("[WARN] このビルドにはアプリ本体パッケージ(payload.zip)が埋め込まれていません。")
@@ -154,6 +165,9 @@ Namespace Forms
                 Else
                     AppendLog("既導入なし: 新規インストールモードで待機中")
                 End If
+                If chkCleanupLegacyPs.Visible Then
+                    AppendLog("旧PowerShell版の不要ファイルを検出しました（実行時に整理対象 / settings.ini・data等は完全保護）。")
+                End If
             End If
         End Sub
 
@@ -166,6 +180,14 @@ Namespace Forms
 
             chkOverwriteOsReg.Visible = True
             chkOverwriteOsReg.Checked = False
+
+            If String.IsNullOrWhiteSpace(_overrideInstallDir) AndAlso
+               Directory.Exists("D:\") AndAlso
+               Not String.Equals(_existing.InstallDir, SingleFileInstallerService.DefaultUnifiedInstallDir, StringComparison.OrdinalIgnoreCase) Then
+                AppendLog(String.Format("[ヒント] 既定外のフォルダ ({0}) が検出されました。「インストール先フォルダを変更する」をチェックすると {1} へ配置先を変更できます。",
+                                        _existing.InstallDir,
+                                        SingleFileInstallerService.DefaultUnifiedInstallDir))
+            End If
         End Sub
 
         Private Sub UpdateOsOptionEnabledState()
@@ -175,6 +197,7 @@ Namespace Forms
             chkGigaContextMenu.Enabled = enableOsBoxes
             chkGigaShortcuts.Enabled = enableOsBoxes
             chkProtocol.Enabled = enableOsBoxes
+            chkWindowsStartup.Enabled = enableOsBoxes
         End Sub
 
         Private Sub chkUnlockDir_CheckedChanged(sender As Object, e As EventArgs) Handles chkUnlockDir.CheckedChanged
@@ -184,6 +207,24 @@ Namespace Forms
 
         Private Sub chkOverwriteOsReg_CheckedChanged(sender As Object, e As EventArgs) Handles chkOverwriteOsReg.CheckedChanged
             UpdateOsOptionEnabledState()
+        End Sub
+
+        Private Sub RefreshLegacyPsCleanupOption()
+            Dim dirPath As String = txtInstallDir.Text.Trim()
+            Dim legacyItems As List(Of String) = SingleFileInstallerService.FindLegacyPowerShellArtifacts(dirPath)
+            If legacyItems.Count > 0 Then
+                chkCleanupLegacyPs.Visible = True
+                chkCleanupLegacyPs.Checked = True
+                chkCleanupLegacyPs.Text = String.Format("旧PowerShell版の不要ファイル ({0}件) を削除する（settings.ini・data等は保護）", legacyItems.Count)
+            Else
+                chkCleanupLegacyPs.Visible = False
+                chkCleanupLegacyPs.Checked = False
+            End If
+        End Sub
+
+        Private Sub txtInstallDir_TextChanged(sender As Object, e As EventArgs) Handles txtInstallDir.TextChanged
+            If _isBusy Then Return
+            RefreshLegacyPsCleanupOption()
         End Sub
 
         Private Sub btnBrowseDir_Click(sender As Object, e As EventArgs) Handles btnBrowseDir.Click
@@ -233,8 +274,21 @@ Namespace Forms
                 If confirmDown <> DialogResult.Yes Then Return
             End If
 
-            ' 起動中プロセスの検出と安全な終了確認
+            ' 起動中プロセスの検出と安全な終了確認（対象フォルダ内 + 旧ClickOnce版も検出）
             Dim running As List(Of Process) = SingleFileInstallerService.FindRunningTargetProcesses(_meta.MainExeName, targetDir)
+            Dim runningClickOnce As List(Of Process) = SingleFileInstallerService.FindRunningClickOnceProcesses(_meta.MainExeName)
+            If runningClickOnce.Count > 0 Then
+                Dim seenIds As New HashSet(Of Integer)()
+                For Each p In running
+                    seenIds.Add(p.Id)
+                Next
+                For Each cp In runningClickOnce
+                    If Not seenIds.Contains(cp.Id) Then
+                        running.Add(cp)
+                        seenIds.Add(cp.Id)
+                    End If
+                Next
+            End If
             If running.Count > 0 Then
                 Dim procConfirm As DialogResult = MessageBox.Show(
                     Me,
@@ -264,7 +318,9 @@ Namespace Forms
                 .RegisterSendTo = chkSendTo.Checked,
                 .RegisterProtocol = chkProtocol.Checked,
                 .RegisterGigaFileContextMenu = chkGigaContextMenu.Checked,
-                .RegisterGigaFileShortcuts = chkGigaShortcuts.Checked
+                .RegisterGigaFileShortcuts = chkGigaShortcuts.Checked,
+                .RegisterWindowsStartup = chkWindowsStartup.Checked,
+                .CleanupLegacyPsFiles = chkCleanupLegacyPs.Visible AndAlso chkCleanupLegacyPs.Checked
             }
 
             SetBusyState(True)
@@ -322,17 +378,30 @@ Namespace Forms
             If result.RemovedObsoleteFileCount > 0 Then
                 AppendLog(String.Format("旧バージョンの不要ファイル {0} 件を整理しました。", result.RemovedObsoleteFileCount))
             End If
+            If result.RemovedLegacyPsItems IsNot Nothing AndAlso result.RemovedLegacyPsItems.Count > 0 Then
+                AppendLog(String.Format("旧PowerShell版の不要ファイル {0} 件を削除しました（settings.ini・data等は保護）: {1}",
+                                        result.RemovedLegacyPsItems.Count,
+                                        String.Join(", ", result.RemovedLegacyPsItems)))
+            End If
             For Each item In result.RegisteredItems
                 AppendLog("  ・" & item)
             Next
+            Dim clickOnceNote As String = ""
+            If result.LegacyClickOnceEntries IsNot Nothing AndAlso result.LegacyClickOnceEntries.Count > 0 Then
+                AppendLog("[ご案内] 旧ClickOnce版の登録が残っています: " & String.Join(", ", result.LegacyClickOnceEntries))
+                AppendLog("  ショートカットおよびOS連携は新インストール先へ切替済みです。旧ClickOnce版は Windows「設定 -> アプリ -> インストールされているアプリ」から不要であれば削除できます。")
+                clickOnceNote = ControlChars.CrLf & ControlChars.CrLf &
+                                "※旧ClickOnce版のショートカット・OS連携を新配置先へ切替済みです。" & ControlChars.CrLf &
+                                "Windows「インストールされているアプリ」に残っている旧ClickOnce版は不要のため削除して問題ありません。"
+            End If
 
             btnAction.Text = If(chkLaunchAfter.Checked, "アプリを起動して終了", "完了")
             btnAction.BackColor = Color.FromArgb(4, 120, 87)
             btnClose.Text = "閉じる"
 
             MessageBox.Show(Me,
-                            String.Format("{0} (v{1}) の{2}が完了しました。{3}インストール先: {4}",
-                                          _meta.DisplayName, result.InstalledVersion, doneVerb, ControlChars.CrLf, result.InstallDir),
+                            String.Format("{0} (v{1}) の{2}が完了しました。{3}インストール先: {4}{5}",
+                                          _meta.DisplayName, result.InstalledVersion, doneVerb, ControlChars.CrLf, result.InstallDir, clickOnceNote),
                             doneVerb & "完了",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Information)

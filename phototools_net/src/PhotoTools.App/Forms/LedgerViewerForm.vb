@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -41,6 +41,7 @@ Namespace Forms
 
         Private ReadOnly _cfg As AppConfig
         Private _excelPath As String = ""
+        Private _useCustomExcel As Boolean = False
         Private _allRows As List(Of LedgerRow) = New List(Of LedgerRow)()
         Private _filteredRows As List(Of LedgerRow) = New List(Of LedgerRow)()
         Private _displayRows As List(Of TreeDisplayRow) = New List(Of TreeDisplayRow)()
@@ -51,7 +52,7 @@ Namespace Forms
         Private _boldFont As Font = Nothing
 
         Private Shared ReadOnly _colWidths As Integer() = {
-            210, 88, 175, 165, 130,
+            245, 88, 175, 165, 130,
             120, 185, 76, 92, 180,
             195, 195, 160, 125,
             150, 150, 150, 68,
@@ -61,16 +62,29 @@ Namespace Forms
         Public Sub New()
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
             _excelPath = If(_cfg IsNot Nothing, _cfg.ExcelPath, "")
+            _useCustomExcel = False
             InitializeComponent()
         End Sub
 
         Public Sub New(cfg As AppConfig, Optional customExcelPath As String = "")
             _cfg = If(cfg, ConfigService.Load())
-            _excelPath = If(Not String.IsNullOrWhiteSpace(customExcelPath), customExcelPath.Trim(), If(_cfg IsNot Nothing, _cfg.ExcelPath, ""))
+            _useCustomExcel = Not String.IsNullOrWhiteSpace(customExcelPath)
+            _excelPath = If(_useCustomExcel, customExcelPath.Trim(), If(_cfg IsNot Nothing, _cfg.ExcelPath, ""))
             InitializeComponent()
         End Sub
 
         Private Async Sub LedgerViewerForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+            HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicLedgerModels)
+            If pnlHeader IsNot Nothing AndAlso btnOpenModelManager IsNot Nothing AndAlso pnlHeader.Controls("btnContextHelp") Is Nothing Then
+                If lblExcelPath IsNot Nothing Then
+                    lblExcelPath.Width = Math.Max(280, lblExcelPath.Width - 92)
+                End If
+                Dim btnHelp As Button = HelpCenterForm.CreateContextHelpButton(Me, HelpContentService.TopicLedgerModels, "? ヘルプ", 84, 32, darkTheme:=True)
+                btnHelp.Name = "btnContextHelp"
+                btnHelp.Anchor = AnchorStyles.Top Or AnchorStyles.Right
+                btnHelp.Location = New System.Drawing.Point(btnOpenModelManager.Left - 92, btnOpenModelManager.Top)
+                pnlHeader.Controls.Add(btnHelp)
+            End If
             ConfigureMainGrid()
             ConfigureDetailGrid(dgvDetailLeft)
             ConfigureDetailGrid(dgvDetailRight)
@@ -95,7 +109,7 @@ Namespace Forms
             For c As Integer = 0 To ExcelLedgerService.Headers22.Length - 1
                 Dim col As New DataGridViewTextBoxColumn() With {
                     .Name = "col" & c.ToString(),
-                    .HeaderText = If(c = 0, "撮影日（ツリー階層）", ExcelLedgerService.Headers22(c)),
+                    .HeaderText = If(c = 0, "撮影日 / フォルダ（ツリー階層）", ExcelLedgerService.Headers22(c)),
                     .Width = If(c < _colWidths.Length, _colWidths(c), 130),
                     .SortMode = DataGridViewColumnSortMode.NotSortable,
                     .ReadOnly = True
@@ -176,37 +190,66 @@ Namespace Forms
             Me.Cursor = Cursors.WaitCursor
             btnReload.Enabled = False
             btnSelectExcel.Enabled = False
-            lblExcelPath.Text = "参照対象: " & If(String.IsNullOrWhiteSpace(_excelPath), "（未設定）", _excelPath)
-            lblStatus.Text = "Excel管理台帳を読み込み中（読み取り専用コピー経由）..."
+            UpdateSourceModeHeader()
 
             Try
-                If String.IsNullOrWhiteSpace(_excelPath) OrElse Not File.Exists(_excelPath) Then
-                    _allRows = New List(Of LedgerRow)()
+                Dim cfgRef As AppConfig = _cfg
+                If Not _useCustomExcel Then
+                    lblStatus.Text = "SQLite データベースから台帳を読み込み中..."
+                    Dim loadedDb As List(Of LedgerRow) = Await Task.Run(Function()
+                                                                            DbMigrationService.EnsureInitializedAndMigrated(cfgRef)
+                                                                            Return SqliteDbService.QueryLedgerRows(cfgRef, Nothing)
+                                                                        End Function)
+                    _allRows = If(loadedDb, New List(Of LedgerRow)())
                     PopulateDynamicFilters()
                     ApplyFilterAndRebuildTree(preserveKey)
-                    lblStatus.Text = "Excel台帳が見つかりません。「別Excelを参照...」またはMasterの台帳補完を実行してください。"
-                    Return
+                    lblStatus.Text = String.Format("SQLite DB 読込完了: {0}件（{1:HH:mm:ss} 更新 / 名寄せ・旧名義横断検索対応）", _allRows.Count, DateTime.Now)
+                Else
+                    lblStatus.Text = "外部Excel管理台帳を読み込み中（読み取り専用コピー経由）..."
+                    If String.IsNullOrWhiteSpace(_excelPath) OrElse Not File.Exists(_excelPath) Then
+                        _allRows = New List(Of LedgerRow)()
+                        PopulateDynamicFilters()
+                        ApplyFilterAndRebuildTree(preserveKey)
+                        lblStatus.Text = "指定されたExcel台帳が見つかりません。「DBへ戻す」または別のExcelファイルを選択してください。"
+                        Return
+                    End If
+
+                    Dim targetPath As String = _excelPath
+                    Dim loaded As List(Of LedgerRow) = Await Task.Run(Function() ExcelLedgerService.ReadRows(targetPath, cfgRef))
+                    _allRows = If(loaded, New List(Of LedgerRow)())
+
+                    PopulateDynamicFilters()
+                    ApplyFilterAndRebuildTree(preserveKey)
+                    lblStatus.Text = String.Format("Excel読込完了: {0}（{1:HH:mm:ss} 更新）", Path.GetFileName(_excelPath), DateTime.Now)
                 End If
-
-                Dim targetPath As String = _excelPath
-                Dim cfgRef As AppConfig = _cfg
-                Dim loaded As List(Of LedgerRow) = Await Task.Run(Function() ExcelLedgerService.ReadRows(targetPath, cfgRef))
-                _allRows = If(loaded, New List(Of LedgerRow)())
-
-                PopulateDynamicFilters()
-                ApplyFilterAndRebuildTree(preserveKey)
-                lblStatus.Text = String.Format("読込完了: {0}（{1:HH:mm:ss} 更新）", Path.GetFileName(_excelPath), DateTime.Now)
             Catch ex As Exception
                 AppLogger.WriteError("LedgerViewerForm", ex, "ReloadLedgerAsync")
                 lblStatus.Text = "読込エラー: " & ex.Message
-                MessageBox.Show(Me, "Excel管理台帳の読み込みに失敗しました:" & Environment.NewLine & ex.Message, "読込エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
+                MessageBox.Show(Me, "台帳データの読み込みに失敗しました:" & Environment.NewLine & ex.Message, "読込エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
             Finally
                 _isLoading = False
                 btnReload.Enabled = True
                 btnSelectExcel.Enabled = True
+                UpdateSourceModeHeader()
                 Me.Cursor = Cursors.Default
             End Try
         End Function
+
+        Private Sub UpdateSourceModeHeader()
+            If Not _useCustomExcel Then
+                lblExcelPath.Text = "参照対象: SQLite DB (" & SqliteDbService.ResolveDbPath(_cfg) & ") [高速横断検索・名寄せ対応]"
+                btnUseDbMode.Enabled = False
+                btnUseDbMode.Text = "DBモード表示中"
+                btnUseDbMode.BackColor = Color.FromArgb(51, 65, 85)
+                lblSearchModeHint.Text = "※SQLiteモードでは名寄せ済みの旧名義・旧Xアカウントでも検索ヒットします"
+            Else
+                lblExcelPath.Text = "参照対象(外部Excel): " & If(String.IsNullOrWhiteSpace(_excelPath), "（未設定）", _excelPath)
+                btnUseDbMode.Enabled = True
+                btnUseDbMode.Text = "DBモードへ戻す"
+                btnUseDbMode.BackColor = Color.FromArgb(14, 116, 144)
+                lblSearchModeHint.Text = "※外部Excel参照中（名寄せ旧名義検索を行う場合は「DBモードへ戻す」をクリック）"
+            End If
+        End Sub
 
         Private Sub PopulateDynamicFilters()
             _suppressFilterEvents = True
@@ -284,48 +327,82 @@ Namespace Forms
             Dim selCat As String = If(cmbCategory.SelectedItem IsNot Nothing, cmbCategory.SelectedItem.ToString(), "すべて")
             Dim selSent As String = If(cmbSent.SelectedItem IsNot Nothing, cmbSent.SelectedItem.ToString(), "すべて")
             Dim selLink As String = If(cmbLinkFilter.SelectedItem IsNot Nothing, cmbLinkFilter.SelectedItem.ToString(), "すべて")
+            Dim dateFromKey As String = If(dtpDateFrom.Checked, dtpDateFrom.Value.ToString("yyyy_MM_dd"), "")
+            Dim dateToKey As String = If(dtpDateTo.Checked, dtpDateTo.Value.ToString("yyyy_MM_dd"), "")
 
-            Dim matched As New List(Of LedgerRow)()
-            For Each r In _allRows
-                If selYear <> "すべて" AndAlso Not String.Equals(ExtractYear(r.ShootDate), selYear, StringComparison.OrdinalIgnoreCase) Then
-                    Continue For
-                End If
-                If selCat <> "すべて" AndAlso Not String.Equals(If(r.Category, "").Trim(), selCat, StringComparison.OrdinalIgnoreCase) Then
-                    Continue For
-                End If
-                Dim sentText As String = If(String.IsNullOrWhiteSpace(r.SentStatus), "未送付", r.SentStatus.Trim())
-                If selSent <> "すべて" AndAlso Not String.Equals(sentText, selSent, StringComparison.OrdinalIgnoreCase) Then
-                    Continue For
-                End If
+            Dim matched As List(Of LedgerRow) = Nothing
+            If Not _useCustomExcel Then
+                Try
+                    Dim dbFilter As New DbLedgerSearchFilter() With {
+                        .Keyword = kwRaw,
+                        .Year = selYear,
+                        .Category = selCat,
+                        .SentStatus = selSent,
+                        .LinkFilter = selLink,
+                        .DateFrom = dateFromKey,
+                        .DateTo = dateToKey
+                    }
+                    matched = SqliteDbService.QueryLedgerRows(_cfg, dbFilter)
+                Catch ex As Exception
+                    AppLogger.WriteError("LedgerViewerForm", ex, "QueryLedgerRows fallback")
+                    matched = Nothing
+                End Try
+            End If
 
-                Dim hasMega As Boolean = Not String.IsNullOrWhiteSpace(r.MegaLink)
-                Dim hasGiga As Boolean = Not String.IsNullOrWhiteSpace(r.GigaFileLink)
-                Select Case selLink
-                    Case "リンクあり"
-                        If Not hasMega AndAlso Not hasGiga Then Continue For
-                    Case "MEGAあり"
-                        If Not hasMega Then Continue For
-                    Case "GigaFileあり"
-                        If Not hasGiga Then Continue For
-                    Case "リンクなし"
-                        If hasMega OrElse hasGiga Then Continue For
-                End Select
+            If matched Is Nothing Then
+                matched = New List(Of LedgerRow)()
+                Dim fromSort As String = If(Not String.IsNullOrWhiteSpace(dateFromKey), BuildDateSortKey(dateFromKey), "")
+                Dim toSort As String = If(Not String.IsNullOrWhiteSpace(dateToKey), BuildDateSortKey(dateToKey), "")
 
-                If kwTokens.Length > 0 Then
-                    Dim vals As String() = BuildRowValues22(r)
-                    Dim joined As String = String.Join(" ", vals)
-                    Dim allHit As Boolean = True
-                    For Each tk In kwTokens
-                        If joined.IndexOf(tk, StringComparison.OrdinalIgnoreCase) < 0 Then
-                            allHit = False
-                            Exit For
-                        End If
-                    Next
-                    If Not allHit Then Continue For
-                End If
+                For Each r In _allRows
+                    If selYear <> "すべて" AndAlso Not String.Equals(ExtractYear(r.ShootDate), selYear, StringComparison.OrdinalIgnoreCase) Then
+                        Continue For
+                    End If
+                    If selCat <> "すべて" AndAlso Not String.Equals(If(r.Category, "").Trim(), selCat, StringComparison.OrdinalIgnoreCase) Then
+                        Continue For
+                    End If
+                    Dim sentText As String = If(String.IsNullOrWhiteSpace(r.SentStatus), "未送付", r.SentStatus.Trim())
+                    If selSent <> "すべて" AndAlso Not String.Equals(sentText, selSent, StringComparison.OrdinalIgnoreCase) Then
+                        Continue For
+                    End If
 
-                matched.Add(r)
-            Next
+                    Dim rowSort As String = BuildDateSortKey(r.ShootDate)
+                    If Not String.IsNullOrWhiteSpace(fromSort) AndAlso String.CompareOrdinal(rowSort, fromSort) < 0 Then
+                        Continue For
+                    End If
+                    If Not String.IsNullOrWhiteSpace(toSort) AndAlso String.CompareOrdinal(rowSort, toSort) > 0 Then
+                        Continue For
+                    End If
+
+                    Dim hasMega As Boolean = Not String.IsNullOrWhiteSpace(r.MegaLink)
+                    Dim hasGiga As Boolean = Not String.IsNullOrWhiteSpace(r.GigaFileLink)
+                    Select Case selLink
+                        Case "リンクあり"
+                            If Not hasMega AndAlso Not hasGiga Then Continue For
+                        Case "MEGAあり"
+                            If Not hasMega Then Continue For
+                        Case "GigaFileあり"
+                            If Not hasGiga Then Continue For
+                        Case "リンクなし"
+                            If hasMega OrElse hasGiga Then Continue For
+                    End Select
+
+                    If kwTokens.Length > 0 Then
+                        Dim vals As String() = BuildRowValues22(r)
+                        Dim joined As String = String.Join(" ", vals)
+                        Dim allHit As Boolean = True
+                        For Each tk In kwTokens
+                            If joined.IndexOf(tk, StringComparison.OrdinalIgnoreCase) < 0 Then
+                                allHit = False
+                                Exit For
+                            End If
+                        Next
+                        If Not allHit Then Continue For
+                    End If
+
+                    matched.Add(r)
+                Next
+            End If
 
             _filteredRows = matched
             Dim forceExpand As Boolean = (kwTokens.Length > 0)
@@ -403,7 +480,7 @@ Namespace Forms
                             Dim pr As LedgerRow = dateRows(idx)
                             Dim branch As String = If(idx = dateRows.Count - 1, "  └─ ", "  ├─ ")
                             Dim cells As String() = BuildRowValues22(pr)
-                            cells(0) = branch & dateLabel
+                            cells(0) = branch & ExcelLedgerService.ResolveTreeFolderLabel(pr, dateLabel)
                             _displayRows.Add(New TreeDisplayRow() With {
                                 .Kind = TreeRowKind.DataRow,
                                 .NodeKey = "R|" & pr.GetUniqueKey() & "|" & idx.ToString(),
@@ -446,7 +523,7 @@ Namespace Forms
                                 ' 1名のみのイベントはイベント階層を1段に統合し全22列を直接表示
                                 Dim onlyRow As LedgerRow = evRows(0)
                                 Dim cells As String() = BuildRowValues22(onlyRow)
-                                cells(0) = evBranch & dateLabel
+                                cells(0) = evBranch & ExcelLedgerService.ResolveTreeFolderLabel(onlyRow, dateLabel)
                                 _displayRows.Add(New TreeDisplayRow() With {
                                     .Kind = TreeRowKind.DataRow,
                                     .NodeKey = "R|" & onlyRow.GetUniqueKey() & "|e" & evIdx.ToString(),
@@ -485,7 +562,7 @@ Namespace Forms
                                         Dim pr As LedgerRow = evRows(pIdx)
                                         Dim pBranch As String = If(pIdx = evRows.Count - 1, "└─ ", "├─ ")
                                         Dim cells As String() = BuildRowValues22(pr)
-                                        cells(0) = pipePrefix & pBranch & dateLabel
+                                        cells(0) = pipePrefix & pBranch & ExcelLedgerService.ResolveTreeFolderLabel(pr, dateLabel)
                                         _displayRows.Add(New TreeDisplayRow() With {
                                             .Kind = TreeRowKind.DataRow,
                                             .NodeKey = "R|" & pr.GetUniqueKey() & "|e" & evIdx.ToString() & "|p" & pIdx.ToString(),
@@ -797,7 +874,7 @@ Namespace Forms
         ' ====================================================================
         ' UI イベントハンドラ
         ' ====================================================================
-        Private Sub FilterControl_Changed(sender As Object, e As EventArgs) Handles txtSearch.TextChanged, cmbYear.SelectedIndexChanged, cmbCategory.SelectedIndexChanged, cmbSent.SelectedIndexChanged, cmbLinkFilter.SelectedIndexChanged
+        Private Sub FilterControl_Changed(sender As Object, e As EventArgs) Handles txtSearch.TextChanged, cmbYear.SelectedIndexChanged, cmbCategory.SelectedIndexChanged, cmbSent.SelectedIndexChanged, cmbLinkFilter.SelectedIndexChanged, dtpDateFrom.ValueChanged, dtpDateTo.ValueChanged
             If _suppressFilterEvents Then Return
             ApplyFilterAndRebuildTree()
         End Sub
@@ -810,6 +887,8 @@ Namespace Forms
                 If cmbCategory.Items.Count > 0 Then cmbCategory.SelectedIndex = 0
                 If cmbSent.Items.Count > 0 Then cmbSent.SelectedIndex = 0
                 If cmbLinkFilter.Items.Count > 0 Then cmbLinkFilter.SelectedIndex = 0
+                dtpDateFrom.Checked = False
+                dtpDateTo.Checked = False
             Finally
                 _suppressFilterEvents = False
             End Try
@@ -844,6 +923,22 @@ Namespace Forms
             Await ReloadLedgerAsync(If(cur IsNot Nothing, cur.NodeKey, ""))
         End Sub
 
+        Private Async Sub btnOpenModelManager_Click(sender As Object, e As EventArgs) Handles btnOpenModelManager.Click
+            Using dlg As New ModelManagerForm(_cfg)
+                dlg.ShowDialog(Me)
+            End Using
+            Dim cur As TreeDisplayRow = GetSelectedDisplayRow()
+            Await ReloadLedgerAsync(If(cur IsNot Nothing, cur.NodeKey, ""))
+        End Sub
+
+        Private Async Sub btnUseDbMode_Click(sender As Object, e As EventArgs) Handles btnUseDbMode.Click
+            If Not _useCustomExcel Then Return
+            _useCustomExcel = False
+            _excelPath = If(_cfg IsNot Nothing, _cfg.ExcelPath, "")
+            _collapsedKeys.Clear()
+            Await ReloadLedgerAsync()
+        End Sub
+
         Private Async Sub btnSelectExcel_Click(sender As Object, e As EventArgs) Handles btnSelectExcel.Click
             Using dlg As New OpenFileDialog()
                 dlg.Title = "参照するExcel管理台帳 (.xlsx) を選択"
@@ -856,6 +951,7 @@ Namespace Forms
                 End If
                 If dlg.ShowDialog(Me) = DialogResult.OK Then
                     _excelPath = dlg.FileName
+                    _useCustomExcel = True
                     _collapsedKeys.Clear()
                     Await ReloadLedgerAsync()
                 End If
@@ -895,7 +991,7 @@ Namespace Forms
             If dr.Kind <> TreeRowKind.DataRow Then
                 ToggleNode(dr)
             ElseIf e.ColumnIndex >= 0 Then
-                Dim val As String = If(dgvLedger.Rows(e.RowIndex).Cells(e.ColumnIndex).Value, "").ToString()
+                Dim val As String = GetCopyableCellText(dgvLedger.Rows(e.RowIndex), e.ColumnIndex)
                 CopyTextWithFeedback(val, dgvLedger.Columns(e.ColumnIndex).HeaderText)
             End If
         End Sub
@@ -1046,9 +1142,21 @@ Namespace Forms
             Await ReloadLedgerAsync(dr.NodeKey)
         End Sub
 
+        Private Shared Function GetCopyableCellText(gridRow As DataGridViewRow, colIndex As Integer) As String
+            If gridRow Is Nothing OrElse colIndex < 0 OrElse colIndex >= gridRow.Cells.Count Then Return ""
+            Dim raw As String = If(gridRow.Cells(colIndex).Value, "").ToString()
+            If colIndex = 0 Then
+                Dim dr As TreeDisplayRow = TryCast(gridRow.Tag, TreeDisplayRow)
+                If dr IsNot Nothing AndAlso dr.Kind = TreeRowKind.DataRow Then
+                    Return Regex.Replace(raw, "^[\s│├└─]+", "")
+                End If
+            End If
+            Return raw
+        End Function
+
         Private Sub btnCopyCell_Click(sender As Object, e As EventArgs) Handles btnCopyCell.Click, mnuCopyCell.Click
             If dgvLedger.CurrentCell Is Nothing Then Return
-            Dim val As String = If(dgvLedger.CurrentCell.Value, "").ToString()
+            Dim val As String = GetCopyableCellText(dgvLedger.CurrentRow, dgvLedger.CurrentCell.ColumnIndex)
             Dim colTitle As String = dgvLedger.Columns(dgvLedger.CurrentCell.ColumnIndex).HeaderText
             CopyTextWithFeedback(val, colTitle)
         End Sub

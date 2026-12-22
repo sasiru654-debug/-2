@@ -8,7 +8,7 @@
 # ==============================================================================
 param(
     [string]$TargetDir = '',
-    [ValidateSet('Both', 'App', 'GigaFile')]
+    [ValidateSet('Both', 'App', 'GigaFile', 'LegacyScanner', 'All')]
     [string]$Target = 'Both',
     [string]$OutputDir = '',
     [switch]$SkipRestore
@@ -53,20 +53,73 @@ function Convert-ToFourPartVersion {
     return ($nums -join '.')
 }
 
+function Format-WindowsProcessArg {
+    param([string]$Arg)
+    if ([string]::IsNullOrEmpty($Arg)) { return '""' }
+    if ($Arg -notmatch '[\s"]') { return $Arg }
+    return '"' + ($Arg -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+
 function Invoke-DotnetStep {
     param(
         [string[]]$Arguments,
         [string]$WorkingDir
     )
-    Push-Location -LiteralPath $WorkingDir
+    $argString = (@($Arguments | ForEach-Object { Format-WindowsProcessArg -Arg ([string]$_) })) -join ' '
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = 'dotnet'
+    $psi.Arguments = $argString
+    $psi.WorkingDirectory = $WorkingDir
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = $utf8NoBom
+    $psi.StandardErrorEncoding = $utf8NoBom
+
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $psi
+    $captured = New-Object 'System.Collections.Generic.List[string]'
     try {
-        & dotnet @Arguments
-        $code = $LASTEXITCODE
-        if ($code -ne 0) {
-            throw "dotnet コマンドが失敗しました (ExitCode=$code): dotnet $($Arguments -join ' ')"
+        [void]$proc.Start()
+        try { $proc.StandardInput.Close() } catch { }
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        while ($true) {
+            $line = $proc.StandardOutput.ReadLine()
+            if ($null -eq $line) { break }
+            if (-not [string]::IsNullOrWhiteSpace($line)) {
+                $captured.Add($line)
+                Write-Host $line
+            }
         }
+        $errText = $errTask.GetAwaiter().GetResult()
+        $proc.WaitForExit()
+        if (-not [string]::IsNullOrWhiteSpace($errText)) {
+            foreach ($errLine in ($errText -split "`r?`n")) {
+                if (-not [string]::IsNullOrWhiteSpace($errLine)) {
+                    $captured.Add($errLine)
+                    Write-Host $errLine
+                }
+            }
+        }
+        $code = $proc.ExitCode
     } finally {
-        Pop-Location
+        try { $proc.Dispose() } catch { }
+    }
+
+    if ($code -ne 0) {
+        $errLines = @($captured | Where-Object { $_ -match '(?i)\berror\b|FAILED|失敗|MSB\d+|NETSDK\d+|BC\d+|CS\d+|NU\d+' })
+        $detail = if ($errLines.Count -gt 0) {
+            ($errLines | Select-Object -Last 10) -join "`r`n"
+        } elseif ($captured.Count -gt 0) {
+            ($captured | Select-Object -Last 12) -join "`r`n"
+        } else {
+            '(dotnet の出力なし)'
+        }
+        throw "dotnet コマンドが失敗しました (ExitCode=$code): dotnet $($Arguments -join ' ')`r`n--- エラー詳細 ---`r`n$detail"
     }
 }
 
@@ -78,7 +131,14 @@ function Build-OneInstaller {
     )
 
     $isGiga = ($Kind -eq 'GigaFile')
-    $projRel = if ($isGiga) { 'src\PhotoTools.GigaFile\PhotoTools.GigaFile.vbproj' } else { 'src\PhotoTools.App\PhotoTools.App.vbproj' }
+    $isLegacy = ($Kind -eq 'LegacyScanner')
+    $projRel = if ($isLegacy) {
+        'src\PhotoTools.LegacyScanner\PhotoTools.LegacyScanner.vbproj'
+    } elseif ($isGiga) {
+        'src\PhotoTools.GigaFile\PhotoTools.GigaFile.vbproj'
+    } else {
+        'src\PhotoTools.App\PhotoTools.App.vbproj'
+    }
     $projFull = Join-Path $RootDir $projRel
     if (-not (Test-Path -LiteralPath $projFull)) {
         throw "対象プロジェクトが見つかりません: $projFull"
@@ -91,10 +151,10 @@ function Build-OneInstaller {
 
     $ver = Get-ProjectVersion -VbprojPath $projFull
     $ver4 = Convert-ToFourPartVersion -Ver $ver
-    $setupBaseName = if ($isGiga) { 'GigaFileUploader_Setup' } else { 'PhotoTools_Setup' }
-    $displayName = if ($isGiga) { 'ギガファイル便アップローダー (PhotoTools)' } else { 'PhotoTools (VB.NET版)' }
-    $appId = if ($isGiga) { 'PhotoTools_GigaFile' } else { 'PhotoTools_Net' }
-    $mainExeName = if ($isGiga) { 'GigaFileUploader.exe' } else { 'PhotoTools.exe' }
+    $setupBaseName = if ($isLegacy) { 'LegacyAccountScanner_Setup' } elseif ($isGiga) { 'GigaFileUploader_Setup' } else { 'PhotoTools_Setup' }
+    $displayName = if ($isLegacy) { '過去フォルダ Xアカウント発掘ツール (PhotoTools)' } elseif ($isGiga) { 'ギガファイル便アップローダー (PhotoTools)' } else { 'PhotoTools (VB.NET版)' }
+    $appId = if ($isLegacy) { 'PhotoTools_LegacyScanner' } elseif ($isGiga) { 'PhotoTools_GigaFile' } else { 'PhotoTools_Net' }
+    $mainExeName = if ($isLegacy) { 'LegacyAccountScanner.exe' } elseif ($isGiga) { 'GigaFileUploader.exe' } else { 'PhotoTools.exe' }
     $defaultFolder = 'PhotoTools'
 
     $workTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("PhotoToolsInstBuild_" + $Kind + "_" + [Guid]::NewGuid().ToString('N'))
@@ -122,9 +182,8 @@ function Build-OneInstaller {
             '-c', 'Release',
             '-r', 'win-x64',
             '--self-contained', 'false',
-            '--no-restore',
             '-p:PublishSingleFile=true',
-            '-p:EnableCompressionInSingleFile=true',
+            '-p:IncludeNativeLibrariesForSelfExtract=true',
             '-p:DebugType=none',
             '-p:DebugSymbols=false',
             '-o', $payloadStage
@@ -173,7 +232,6 @@ function Build-OneInstaller {
             '-c', 'Release',
             '-r', 'win-x64',
             '--self-contained', 'false',
-            '--no-restore',
             '-p:IsInstallerPublish=true',
             "-p:InstallerAssemblyName=$setupBaseName",
             "-p:InstallerVersion=$ver",
@@ -233,11 +291,14 @@ if (-not $SkipRestore) {
 }
 
 $outputs = New-Object System.Collections.ArrayList
-if ($Target -eq 'Both' -or $Target -eq 'App') {
+if ($Target -eq 'All' -or $Target -eq 'Both' -or $Target -eq 'App') {
     [void]$outputs.Add((Build-OneInstaller -RootDir $TargetDir -OutDir $OutputDir -Kind 'App'))
 }
-if ($Target -eq 'Both' -or $Target -eq 'GigaFile') {
+if ($Target -eq 'All' -or $Target -eq 'Both' -or $Target -eq 'GigaFile') {
     [void]$outputs.Add((Build-OneInstaller -RootDir $TargetDir -OutDir $OutputDir -Kind 'GigaFile'))
+}
+if ($Target -eq 'All' -or $Target -eq 'LegacyScanner') {
+    [void]$outputs.Add((Build-OneInstaller -RootDir $TargetDir -OutDir $OutputDir -Kind 'LegacyScanner'))
 }
 
 # .NET 11 Desktop Runtime 未導入PC向けの自動ダウンロード起動ランチャーも同梱

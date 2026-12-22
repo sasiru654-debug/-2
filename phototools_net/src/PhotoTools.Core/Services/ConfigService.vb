@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -170,14 +170,26 @@ Namespace Services
 
             cfg.MegaCmdPath = Pick(flat, New String() {"MegaCmdPath"}, cfg.MegaCmdPath)
             cfg.MegaRemoteRoot = Pick(flat, New String() {"MegaRemoteRoot"}, cfg.MegaRemoteRoot)
+            cfg.MegaImportRemoteRoot = Pick(flat, New String() {"MegaImportRemoteRoot"}, cfg.MegaImportRemoteRoot).Trim()
             cfg.MegaLogPath = Pick(flat, New String() {"MegaLogPath"}, Path.Combine(cfg.DataDir, "logs\mega_debug.log"))
 
             cfg.RenamePattern = Pick(flat, New String() {"RenamePattern"}, "NameAndCharacter")
             cfg.RenameMultiPersonMode = Pick(flat, New String() {"RenameMultiPersonMode"}, "FirstPerson")
             cfg.RenameKeepNumberPrefix = ParseBool(Pick(flat, New String() {"RenameKeepNumberPrefix"}, "False"), False)
+            cfg.RenameUseEventNameForChild = ParseBool(Pick(flat, New String() {"RenameUseEventNameForChild"}, "True"), True)
             cfg.RenameOnEditorSave = ParseBool(Pick(flat, New String() {"RenameOnEditorSave"}, "False"), False)
 
             cfg.AutoMoveFromOutputFolder = ParseBool(Pick(flat, New String() {"AutoMoveFromOutputFolder"}, "False"), False)
+            cfg.ExportIdleFallbackSeconds = ParseIntClamped(Pick(flat, New String() {"ExportIdleFallbackSeconds"}, "90"), 90, 15, 600)
+            cfg.ExportSoundSettleSeconds = ParseIntClamped(Pick(flat, New String() {"ExportSoundSettleSeconds"}, "8"), 8, 3, 60)
+            cfg.ExportPowerCountdownSeconds = ParseIntClamped(Pick(flat, New String() {"ExportPowerCountdownSeconds"}, "60"), 60, 10, 300)
+            cfg.ExportAbortPowerOnUnsorted = ParseBool(Pick(flat, New String() {"ExportAbortPowerOnUnsorted"}, "True"), True)
+
+            cfg.DiscordEnabled = ParseBool(Pick(flat, New String() {"DiscordEnabled"}, "False"), False)
+            cfg.DiscordChannelId = Pick(flat, New String() {"DiscordChannelId"}, "").Trim()
+            cfg.DiscordAllowedUserId = Pick(flat, New String() {"DiscordAllowedUserId"}, "").Trim()
+            cfg.DiscordRemoteTimeoutMinutes = ParseIntClamped(Pick(flat, New String() {"DiscordRemoteTimeoutMinutes"}, "30"), 30, 5, 180)
+            cfg.DiscordClientId = Pick(flat, New String() {"DiscordClientId"}, "").Trim()
 
             Dim retRaw As String = Pick(flat, New String() {"LogRetentionDays"}, "30")
             Dim retDays As Integer = 30
@@ -188,6 +200,15 @@ Namespace Services
             End If
 
             cfg.EnableFolderInfoTip = ParseBool(Pick(flat, New String() {"EnableFolderInfoTip"}, "True"), True)
+
+            cfg.EnableResidentMode = ParseBool(Pick(flat, New String() {"EnableResidentMode"}, "True"), True)
+            cfg.StartWithWindows = ParseBool(Pick(flat, New String() {"StartWithWindows"}, "True"), True)
+            cfg.ShowTrayBalloon = ParseBool(Pick(flat, New String() {"ShowTrayBalloon"}, "True"), True)
+            cfg.WorkingAutoRefreshCooldownSeconds = ParseIntClamped(Pick(flat, New String() {"WorkingAutoRefreshCooldownSeconds"}, "30"), 30, 5, 300)
+
+            cfg.XBrowserType = Pick(flat, New String() {"XBrowserType"}, "Auto").Trim()
+            cfg.XBrowserExePath = Pick(flat, New String() {"XBrowserExePath"}, "").Trim().Trim(""""c)
+            cfg.XBrowserDebugPort = ParseIntClamped(Pick(flat, New String() {"XBrowserDebugPort"}, "9322"), 9322, 1024, 65535)
 
             AppLogger.Configure(cfg.LogDir, cfg.LogRetentionDays)
             Return cfg
@@ -230,22 +251,46 @@ Namespace Services
             sb.AppendLine("[Mega]")
             sb.AppendLine("MegaCmdPath=" & If(cfg.MegaCmdPath, ""))
             sb.AppendLine("MegaRemoteRoot=" & If(cfg.MegaRemoteRoot, "/写真1/現像後"))
+            sb.AppendLine("MegaImportRemoteRoot=" & If(cfg.MegaImportRemoteRoot, ""))
             sb.AppendLine("MegaLogPath=" & If(cfg.MegaLogPath, ""))
             sb.AppendLine()
             sb.AppendLine("[FolderRename]")
             sb.AppendLine("RenamePattern=" & If(String.IsNullOrWhiteSpace(cfg.RenamePattern), "NameAndCharacter", cfg.RenamePattern.Trim()))
             sb.AppendLine("RenameMultiPersonMode=" & If(String.IsNullOrWhiteSpace(cfg.RenameMultiPersonMode), "FirstPerson", cfg.RenameMultiPersonMode.Trim()))
             sb.AppendLine("RenameKeepNumberPrefix=" & If(cfg.RenameKeepNumberPrefix, "True", "False"))
+            sb.AppendLine("RenameUseEventNameForChild=" & If(cfg.RenameUseEventNameForChild, "True", "False"))
             sb.AppendLine("RenameOnEditorSave=" & If(cfg.RenameOnEditorSave, "True", "False"))
             sb.AppendLine()
             sb.AppendLine("[Step3]")
             sb.AppendLine("AutoMoveFromOutputFolder=" & If(cfg.AutoMoveFromOutputFolder, "True", "False"))
+            sb.AppendLine("ExportIdleFallbackSeconds=" & Math.Max(15, Math.Min(600, cfg.ExportIdleFallbackSeconds)).ToString())
+            sb.AppendLine("ExportSoundSettleSeconds=" & Math.Max(3, Math.Min(60, cfg.ExportSoundSettleSeconds)).ToString())
+            sb.AppendLine("ExportPowerCountdownSeconds=" & Math.Max(10, Math.Min(300, cfg.ExportPowerCountdownSeconds)).ToString())
+            sb.AppendLine("ExportAbortPowerOnUnsorted=" & If(cfg.ExportAbortPowerOnUnsorted, "True", "False"))
+            sb.AppendLine()
+            sb.AppendLine("[Discord]")
+            sb.AppendLine("DiscordEnabled=" & If(cfg.DiscordEnabled, "True", "False"))
+            sb.AppendLine("DiscordChannelId=" & If(cfg.DiscordChannelId, "").Trim())
+            sb.AppendLine("DiscordAllowedUserId=" & If(cfg.DiscordAllowedUserId, "").Trim())
+            sb.AppendLine("DiscordRemoteTimeoutMinutes=" & Math.Max(5, Math.Min(180, cfg.DiscordRemoteTimeoutMinutes)).ToString())
+            sb.AppendLine("DiscordClientId=" & If(cfg.DiscordClientId, "").Trim())
             sb.AppendLine()
             sb.AppendLine("[Logging]")
             sb.AppendLine("LogRetentionDays=" & Math.Max(0, Math.Min(3650, cfg.LogRetentionDays)).ToString())
             sb.AppendLine()
             sb.AppendLine("[Explorer]")
             sb.AppendLine("EnableFolderInfoTip=" & If(cfg.EnableFolderInfoTip, "True", "False"))
+            sb.AppendLine()
+            sb.AppendLine("[Resident]")
+            sb.AppendLine("EnableResidentMode=" & If(cfg.EnableResidentMode, "True", "False"))
+            sb.AppendLine("StartWithWindows=" & If(cfg.StartWithWindows, "True", "False"))
+            sb.AppendLine("ShowTrayBalloon=" & If(cfg.ShowTrayBalloon, "True", "False"))
+            sb.AppendLine("WorkingAutoRefreshCooldownSeconds=" & Math.Max(5, Math.Min(300, cfg.WorkingAutoRefreshCooldownSeconds)).ToString())
+            sb.AppendLine()
+            sb.AppendLine("[XBrowser]")
+            sb.AppendLine("XBrowserType=" & If(String.IsNullOrWhiteSpace(cfg.XBrowserType), "Auto", cfg.XBrowserType.Trim()))
+            sb.AppendLine("XBrowserExePath=" & If(cfg.XBrowserExePath, "").Trim())
+            sb.AppendLine("XBrowserDebugPort=" & Math.Max(1024, Math.Min(65535, cfg.XBrowserDebugPort)).ToString())
 
             EncodingHelper.WriteAllTextUtf8BomCrlf(savePath, sb.ToString())
             cfg.IniPath = savePath
@@ -285,25 +330,28 @@ Namespace Services
             Return ResolveDateFromFolderName(folderName).HasValue
         End Function
 
-        Public Shared Function GetArchiveSubPathForDate(targetDate As DateTime, cfg As AppConfig) As String
-            Dim m As Integer = targetDate.Month
+        Public Shared Function GetArchivePeriodLabel(month As Integer, cfg As AppConfig) As String
             Dim qNum As Integer = 1
             If cfg IsNot Nothing Then
-                If cfg.Q1Months.Contains(m) Then
+                If cfg.Q1Months.Contains(month) Then
                     qNum = 1
-                ElseIf cfg.Q2Months.Contains(m) Then
+                ElseIf cfg.Q2Months.Contains(month) Then
                     qNum = 2
-                ElseIf cfg.Q3Months.Contains(m) Then
+                ElseIf cfg.Q3Months.Contains(month) Then
                     qNum = 3
-                ElseIf cfg.Q4Months.Contains(m) Then
+                ElseIf cfg.Q4Months.Contains(month) Then
                     qNum = 4
                 Else
-                    qNum = ((m - 1) \ 3) + 1
+                    qNum = ((Math.Max(1, Math.Min(12, month)) - 1) \ 3) + 1
                 End If
             Else
-                qNum = ((m - 1) \ 3) + 1
+                qNum = ((Math.Max(1, Math.Min(12, month)) - 1) \ 3) + 1
             End If
-            Return String.Format("{0}年\{1}期", targetDate.Year, qNum)
+            Return String.Format("{0}期", qNum)
+        End Function
+
+        Public Shared Function GetArchiveSubPathForDate(targetDate As DateTime, cfg As AppConfig) As String
+            Return String.Format("{0}年\{1}", targetDate.Year, GetArchivePeriodLabel(targetDate.Month, cfg))
         End Function
 
         Private Shared Function Pick(flat As Dictionary(Of String, String), keys As String(), defaultValue As String) As String
@@ -348,6 +396,14 @@ Namespace Services
             If s = "true" OrElse s = "1" OrElse s = "yes" OrElse s = "on" Then Return True
             If s = "false" OrElse s = "0" OrElse s = "no" OrElse s = "off" Then Return False
             Return defaultValue
+        End Function
+
+        Private Shared Function ParseIntClamped(raw As String, defaultValue As Integer, minVal As Integer, maxVal As Integer) As Integer
+            Dim v As Integer = defaultValue
+            If Not String.IsNullOrWhiteSpace(raw) AndAlso Integer.TryParse(raw.Trim(), v) Then
+                Return Math.Max(minVal, Math.Min(maxVal, v))
+            End If
+            Return Math.Max(minVal, Math.Min(maxVal, defaultValue))
         End Function
     End Class
 

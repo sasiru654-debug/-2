@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>PhotoTools.LegacyScanner</RootNamespace>
+    <AssemblyName>LegacyAccountScanner</AssemblyName>
+    <UseWindowsForms>true</UseWindowsForms>
+    <StartupObject>PhotoTools.LegacyScanner.Program</StartupObject>
+    <MyType>WindowsFormsWithCustomSubMain</MyType>
+    <OptionExplicit>On</OptionExplicit>
+    <OptionCompare>Binary</OptionCompare>
+    <OptionStrict>On</OptionStrict>
+    <OptionInfer>On</OptionInfer>
+    <Deterministic>true</Deterministic>
+    <ApplicationIcon>..\PhotoTools.Core\Resources\phototools.ico</ApplicationIcon>
+    <Version>1.5.0.0</Version>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <FileVersion>1.5.0.0</FileVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoTools.Core\PhotoTools.Core.vbproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <PackageReference Include="ZXing.Net.Bindings.Windows.Compatibility" Version="0.16.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Update="Forms\MainScannerForm.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\MainScannerForm.Designer.vb">
+      <DependentUpon>MainScannerForm.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\DecisionPromptDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\DecisionPromptDialog.Designer.vb">
+      <DependentUpon>DecisionPromptDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\ApplyPreviewDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\ApplyPreviewDialog.Designer.vb">
+      <DependentUpon>ApplyPreviewDialog.vb</DependentUpon>
+    </Compile>
+  </ItemGroup>
+
+</Project>

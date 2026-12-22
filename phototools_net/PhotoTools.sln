@@ -13,6 +13,8 @@ Project("{778DAE3C-4631-46EA-AA77-85C1314464D9}") = "PhotoTools.Tests", "tests\P
 EndProject
 Project("{778DAE3C-4631-46EA-AA77-85C1314464D9}") = "PhotoTools.Installer", "src\PhotoTools.Installer\PhotoTools.Installer.vbproj", "{1A2B3C4D-1005-4A11-9005-000000000005}"
 EndProject
+Project("{778DAE3C-4631-46EA-AA77-85C1314464D9}") = "PhotoTools.LegacyScanner", "src\PhotoTools.LegacyScanner\PhotoTools.LegacyScanner.vbproj", "{1A2B3C4D-1006-4A11-9006-000000000006}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -39,6 +41,10 @@ Global
 		{1A2B3C4D-1005-4A11-9005-000000000005}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1A2B3C4D-1005-4A11-9005-000000000005}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{1A2B3C4D-1005-4A11-9005-000000000005}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1A2B3C4D-1006-4A11-9006-000000000006}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1A2B3C4D-1006-4A11-9006-000000000006}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1A2B3C4D-1006-4A11-9006-000000000006}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1A2B3C4D-1006-4A11-9006-000000000006}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

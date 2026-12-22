@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
   CheckCircle2,
   Circle,
   ClipboardCopy,
+  Database,
   Download,
   FileCode2,
   RotateCcw,
   Terminal,
 } from 'lucide-react';
+import SqliteDbPlanSection from './SqliteDbPlanSection';
 
 export type VerificationStatus = 'pending' | 'passed' | 'issue';
 
@@ -458,6 +461,86 @@ const FEATURE_ITEMS: FeatureCheckItem[] = [
     expected:
       '保存時および一括反映時に UTF-16 LE BOM 形式で desktop.ini (InfoTip) が安全に生成され、既存カスタムアイコン設定を壊さずエクスプローラーのホバー表示に即時反映され、ZIP送信やドライブ跨ぎ移動にも影響しないこと。',
   },
+  {
+    id: 'master-28',
+    number: '28',
+    categoryKey: 'master',
+    categoryLabel: '1. PhotoTools Master',
+    title: 'システムトレイ常駐・Windows 起動時自動起動（--tray）・常駐 ON/OFF 即時切替',
+    targetFile: 'phototools_net/src/PhotoTools.App/Infrastructure/AppWindowManager.vb',
+    launchCommand: 'PhotoTools.exe / PhotoTools.exe --tray / 設定画面「OS登録・データ管理」タブ',
+    steps: [
+      'PhotoTools.exe を通常起動したあと、マスター画面の「×」ボタンを押して閉じ、Windows 通知領域（システムトレイ）にアイコンが残ることを確認します。',
+      'トレイアイコンを左クリック（または PhotoTools.exe を再起動）して二重起動せずマスター画面が前面復帰すること、右クリックメニューから各画面の起動・常駐モードON/OFF・自動起動ON/OFF・完全終了ができることを確認します。',
+      '設定画面「OS登録・データ管理」タブの「システムトレイ常駐・Windows 自動起動」枠で常駐OFFや自動起動OFFを切り替えて保存し、再起動なしで即座に反映されること、また PC 再起動時に --tray で静かにトレイ常駐起動することを確認します。',
+    ],
+    expected:
+      'サービス化不要・管理者権限不要（HKCU Run 登録）で PC 起動時にトレイ常駐でき、トレイ右クリックや設定画面からいつでも常駐OFF・自動起動解除・完全終了ができ、将来の常駐機能向けバックグラウンド基盤（ResidentBackgroundHost）も安全に稼働・停止すること。',
+  },
+  {
+    id: 'master-29',
+    number: '29',
+    categoryKey: 'master',
+    categoryLabel: '1. PhotoTools Master',
+    title: '同日フォルダ切替ナビゲーション（前後・ドロップダウン・未保存確認）＆「保存して閉じる」3ボタン構成',
+    targetFile: 'phototools_net/src/PhotoTools.App/Forms/PhotoInfoEditorForm.vb',
+    launchCommand: 'フォルダ右クリック「被写体プロパティ」 / 日次ワークフローから対象フォルダを開く',
+    steps: [
+      '複数の子・孫フォルダがある撮影日のフォルダで被写体プロパティを開き、上部の「◀ 前」「次 ▶」（または Alt+← / Alt+→）およびフォルダ一覧ドロップダウンで同じ撮影日の別フォルダへ切り替えられることを確認します。',
+      'モデル名やコメントを編集した未保存の状態で別フォルダへ移動しようとした際、「はい（保存して移動）／いいえ（保存せず移動）／キャンセル（移動中止）」の確認ダイアログが表示され、キャンセル時はドロップダウン選択も元に戻ることを確認します。',
+      '画面下部の「保存」「保存して閉じる」「閉じる」の3ボタンを確認し、「保存」は画面を開いたまま保存＆一覧ステータス更新、「保存して閉じる」は完了ポップアップなしで保存後にそのまま閉じることを確認します。',
+    ],
+    expected:
+      '現像後・取込元の両ルートを自然順・子孫階層順で統合表示し、未保存確認や別ウィンドウ重複編集ガード付きで安全にフォルダ切替でき、「保存して閉じる」でワンクリック終了できること。',
+  },
+  {
+    id: 'master-30',
+    number: '30',
+    categoryKey: 'master',
+    categoryLabel: '1. PhotoTools Master',
+    title: 'SQLite ローカルDB基盤・初回非破壊移行・1日1回/7世代バックアップ・整合性検証付き復元・ハイブリッド同期',
+    targetFile: 'phototools_net/src/PhotoTools.Core/Services/SqliteDbService.vb',
+    launchCommand: 'PhotoTools.exe 起動 / 設定画面「SQLite DB管理」タブ',
+    steps: [
+      'PhotoTools.exe を起動し、data\\phototools.db と data\\db_backups\\phototools_YYYYMMDD.db が自動生成され、既存の 写真情報.txt・写真管理一覧.xlsx・message_templates.json が削除されず保持されていることを確認します。',
+      '設定画面の「SQLite DB管理」タブを開き、全7テーブルの件数サマリー、手動バックアップ作成、バックアップからの復元（整合性チェック＋現行DB事前退避）、「全ルート再スキャン＆DB同期」「SQLite → Excel台帳へ再同期」が動作することを確認します。',
+      '写真管理一覧.xlsx を Excel で開いてロックした状態で被写体プロパティを保存し、SQLite・写真情報.txt がエラーなく保存され保留フラグが立つこと、Excel を閉じた後の再同期で自動反映されることを確認します。',
+    ],
+    expected:
+      'SQLite (WAL) へ既存資産が非破壊で自動取り込みされ、外付けHDD未接続の過去レコードも削除されず保護され、Excelロック中でも作業が止まらず安全にバックアップ・復元できること。',
+  },
+  {
+    id: 'master-31',
+    number: '31',
+    categoryKey: 'master',
+    categoryLabel: '1. PhotoTools Master',
+    title: 'SQLite 高速横断検索（旧名義・期間フィルタ）・モデル管理＆名寄せ統合・送付履歴ログ自動記録',
+    targetFile: 'phototools_net/src/PhotoTools.App/Forms/ModelManagerForm.vb',
+    launchCommand: 'マスター画面「モデル管理」「台帳ビューア」 / トレイ右クリック「モデル管理を開く」',
+    steps: [
+      'モデル管理画面を開き、モデルごとの総撮影回数・初回/最新撮影日・過去撮影/衣装履歴・個別メモ編集・別名義/旧Xアカウント追加および「別モデルをこのモデルへ名寄せ統合...」が動作することを確認します。',
+      '台帳ツリービューア（既定: SQLite DBモード）で、統合した旧名義・旧Xアカウント・衣装名・期間（開始日〜終了日）で瞬時に横断検索できること、また「Excelを開く」「DBモードへ戻す」切替が動作することを確認します。',
+      'ギガファイル便送信完了時およびメッセージ作成のクリップボードコピー時に delivery_logs へURL・パスワード・期限・日時が自動記録され、モデル管理画面の「送付履歴ログ」タブから確認・コピーできることを確認します。',
+    ],
+    expected:
+      '改名・Xアカウント変更後も名寄せ統合により1名のモデルとして撮影回数と全過去履歴が一元管理され、旧名義でも横断検索でき、送付履歴も漏れなく自動記録されること。',
+  },
+  {
+    id: 'master-32',
+    number: '32',
+    categoryKey: 'master',
+    categoryLabel: '1. PhotoTools Master',
+    title: 'マスター画面 SQLite キャッシュ高速読込・RAW/現像後写真枚数表示・進捗フィルタ（未送付/現像待ち）',
+    targetFile: 'phototools_net/src/PhotoTools.App/Forms/MasterForm.vb',
+    launchCommand: 'PhotoTools.exe マスター画面 タブ1（進捗フィルタ・RAW/現像列・未送付列）',
+    steps: [
+      'マスター画面を起動・ステージ切替し、SQLite キャッシュから一覧が即座に表示され、「RAW / 現像」枚数列と「未送付」件数列が表示されることを確認します。',
+      '進捗フィルタで「すべて」「未送付あり」「現像待ち (RAWあり/現像0)」「フォルダ名ズレあり」を切り替え、一覧が即座に絞り込まれることを確認します。',
+      '「最新の状態に更新」またはタブ3の「全ルート再スキャン＆DB/Excel同期」を実行し、実フォルダ上の追加変更や写真枚数が SQLite と Excel 台帳へ反映されることを確認します。',
+    ],
+    expected:
+      '毎回の全フォルダ再走査待ちなしに一覧が高速表示され、RAW枚数と現像後枚数の差分・未送付件数を一目で把握しながら進捗フィルタで処理待ち案件を即抽出できること。',
+  },
 ];
 
 interface SetupStep {
@@ -484,10 +567,10 @@ const SETUP_STEPS: SetupStep[] = [
   },
   {
     step: '03',
-    title: '自動テストスイート（全18項目）のサンドボックス検証',
+    title: '自動テストスイート（全23項目）のサンドボックス検証',
     command: 'dotnet run --project tests\\PhotoTools.Tests\\PhotoTools.Tests.vbproj',
     detail:
-      '本番データやExcel台帳を一切触らず、一時サンドボックス上で設定・写真情報・22列Excel台帳・Step1〜6（固定現像出力先移動＆Luminar Neo起動補助含む）・desktop.ini フォルダ説明反映・D:\\PhotoTools共存インストーラー・フォルダ一括リネーム・PS互換ログ＆30日自動清掃まで全18テストを一括検証できます。',
+      '本番データやExcel台帳を一切触らず、一時サンドボックス上で設定・写真情報・22列Excel台帳・Step1〜6・desktop.ini・トレイ常駐・同日フォルダ切替・インストーラー・フォルダ一括リネーム・ログ清掃に加え、SQLite全7テーブル・自動バックアップ/整合性検証復元・非破壊移行/オフライン保護・モデル名寄せ/横断検索/送付履歴ログまで全23テストを一括検証できます。',
   },
   {
     step: '04',
@@ -505,7 +588,7 @@ function formatNowTimestamp(): string {
 }
 
 export default function VerificationChecklistTab({ onSelectFile }: VerificationChecklistTabProps) {
-  const [subView, setSubView] = useState<'roadmap' | 'setup'>('roadmap');
+  const [subView, setSubView] = useState<'roadmap' | 'onhold' | 'setup'>('roadmap');
   const [statusFilter, setStatusFilter] = useState<'all' | VerificationStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | FeatureCheckItem['categoryKey']>('all');
   const [records, setRecords] = useState<SavedStateMap>(() => {
@@ -622,6 +705,13 @@ export default function VerificationChecklistTab({ onSelectFile }: VerificationC
       }
       lines.push('');
     }
+    lines.push('================================================================');
+    lines.push('【SQLite ローカルDB化 (v1.3.0 実装完了)】');
+    lines.push('[完了] SQLite ローカルDB化（Phase 1〜3 一括実装済）');
+    lines.push('  - DB: D:\\PhotoTools\\data\\phototools.db (Microsoft.Data.Sqlite v9.0.0 / WAL / 起動時1日1回・直近7世代自動バックアップ)');
+    lines.push('  - 同期: 写真情報.txt・scene.txt ハイブリッド / 撮影台帳.xlsx DB正・保存時自動同期 / 定型文テンプレートDB移行');
+    lines.push('  - テーブル: 全7テーブル (shoots / folders / models / model_aliases / folder_persons / delivery_logs / message_templates)');
+    lines.push('  - UI: ModelManagerForm（名寄せ・履歴・送付ログ）・LedgerViewerForm（SQLite横断検索）・MasterForm（枚数キャッシュ・進捗フィルタ）・SettingsForm（DB管理タブ）');
     return lines.join('\r\n');
   };
 
@@ -671,7 +761,7 @@ export default function VerificationChecklistTab({ onSelectFile }: VerificationC
             </p>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 self-start shrink-0">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 self-start shrink-0">
             <button
               type="button"
               onClick={() => setSubView('roadmap')}
@@ -682,6 +772,18 @@ export default function VerificationChecklistTab({ onSelectFile }: VerificationC
               }`}
             >
               追加機能チェック・メモ ({stats.total}項目)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubView('onhold')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                subView === 'onhold'
+                  ? 'bg-white text-emerald-900 font-semibold shadow-2xs'
+                  : 'text-emerald-800 hover:text-emerald-950'
+              }`}
+            >
+              <Database className="w-3.5 h-3.5 shrink-0" />
+              <span>SQLite DB化仕様 (v1.3.0 完了)</span>
             </button>
             <button
               type="button"
@@ -836,7 +938,38 @@ export default function VerificationChecklistTab({ onSelectFile }: VerificationC
         )}
       </section>
 
-      {subView === 'roadmap' ? (
+      {subView === 'roadmap' && (
+        <section className="bg-emerald-50/70 border border-emerald-300 px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+              <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>v1.3.0 実装完了</span>
+              </span>
+              <span className="text-emerald-400" aria-hidden="true">·</span>
+              <span className="font-semibold text-slate-900">
+                SQLite ローカルDB化（Phase 1〜3 一括反映済）
+              </span>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              全7テーブル・txtハイブリッド＆Excel自動同期・起動時1日1回/7世代バックアップ・モデル管理＆名寄せ・送付履歴自動記録・RAW/現像後枚数キャッシュを実装済みです（項目30〜32で確認可能）。
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSubView('onhold')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap shrink-0 self-start md:self-center transition-colors"
+          >
+            <span>DB仕様書を見る</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </section>
+      )}
+
+      {subView === 'onhold' ? (
+        <SqliteDbPlanSection />
+      ) : subView === 'roadmap' ? (
         filteredItems.length === 0 ? (
           <section className="bg-white border border-slate-200 p-8 text-center space-y-3">
             <p className="text-sm font-medium text-slate-800">

@@ -28,6 +28,7 @@
             Me.chkGigaFileContextMenu = New System.Windows.Forms.CheckBox()
             Me.chkGigaFileShortcuts = New System.Windows.Forms.CheckBox()
             Me.chkProtocol = New System.Windows.Forms.CheckBox()
+            Me.chkWindowsStartup = New System.Windows.Forms.CheckBox()
             Me.lblAutoUpdateNote = New System.Windows.Forms.Label()
             Me.grpDataPreserve = New System.Windows.Forms.GroupBox()
             Me.lblConfigStatus = New System.Windows.Forms.Label()
@@ -75,6 +76,7 @@
             'grpOsLinks
             '
             Me.grpOsLinks.Controls.Add(Me.lblAutoUpdateNote)
+            Me.grpOsLinks.Controls.Add(Me.chkWindowsStartup)
             Me.grpOsLinks.Controls.Add(Me.chkProtocol)
             Me.grpOsLinks.Controls.Add(Me.chkGigaFileShortcuts)
             Me.grpOsLinks.Controls.Add(Me.chkGigaFileContextMenu)
@@ -82,7 +84,7 @@
             Me.grpOsLinks.Controls.Add(Me.chkContextMenu)
             Me.grpOsLinks.Location = New System.Drawing.Point(16, 82)
             Me.grpOsLinks.Name = "grpOsLinks"
-            Me.grpOsLinks.Size = New System.Drawing.Size(552, 212)
+            Me.grpOsLinks.Size = New System.Drawing.Size(552, 240)
             Me.grpOsLinks.TabIndex = 1
             Me.grpOsLinks.TabStop = False
             Me.grpOsLinks.Text = "1. Windows OS 連携・ギガファイル便同時導入（HKCU・管理者権限不要）"
@@ -147,20 +149,32 @@
             Me.chkProtocol.Text = "phototools:// カスタムプロトコルを登録する（Excel台帳リンク起動用）"
             Me.chkProtocol.UseVisualStyleBackColor = True
             '
+            'chkWindowsStartup
+            '
+            Me.chkWindowsStartup.AutoSize = True
+            Me.chkWindowsStartup.Checked = True
+            Me.chkWindowsStartup.CheckState = System.Windows.Forms.CheckState.Checked
+            Me.chkWindowsStartup.Location = New System.Drawing.Point(16, 168)
+            Me.chkWindowsStartup.Name = "chkWindowsStartup"
+            Me.chkWindowsStartup.Size = New System.Drawing.Size(440, 19)
+            Me.chkWindowsStartup.TabIndex = 5
+            Me.chkWindowsStartup.Text = "Windows 起動時にトレイ常駐で自動起動する（設定・トレイからいつでもOFF可）"
+            Me.chkWindowsStartup.UseVisualStyleBackColor = True
+            '
             'lblAutoUpdateNote
             '
             Me.lblAutoUpdateNote.ForeColor = System.Drawing.Color.DimGray
-            Me.lblAutoUpdateNote.Location = New System.Drawing.Point(16, 170)
+            Me.lblAutoUpdateNote.Location = New System.Drawing.Point(16, 198)
             Me.lblAutoUpdateNote.Name = "lblAutoUpdateNote"
             Me.lblAutoUpdateNote.Size = New System.Drawing.Size(520, 34)
-            Me.lblAutoUpdateNote.TabIndex = 5
-            Me.lblAutoUpdateNote.Text = "※ ClickOnce で新バージョンへ更新した際は、有効化した連携・ショートカットの起動先パスを自動で最新化します。いつでも設定画面から変更・全解除できます。"
+            Me.lblAutoUpdateNote.TabIndex = 6
+            Me.lblAutoUpdateNote.Text = "※ 新バージョンへ更新した際は、有効化した連携・ショートカット・自動起動のパスを自動で最新化します。いつでも設定画面から変更・全解除できます。"
             '
             'grpDataPreserve
             '
             Me.grpDataPreserve.Controls.Add(Me.lblDataDirInfo)
             Me.grpDataPreserve.Controls.Add(Me.lblConfigStatus)
-            Me.grpDataPreserve.Location = New System.Drawing.Point(16, 304)
+            Me.grpDataPreserve.Location = New System.Drawing.Point(16, 332)
             Me.grpDataPreserve.Name = "grpDataPreserve"
             Me.grpDataPreserve.Size = New System.Drawing.Size(552, 92)
             Me.grpDataPreserve.TabIndex = 2
@@ -193,7 +207,7 @@
             Me.btnApply.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnApply.Font = New System.Drawing.Font("Yu Gothic UI", 9.5!, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point)
             Me.btnApply.ForeColor = System.Drawing.Color.White
-            Me.btnApply.Location = New System.Drawing.Point(214, 412)
+            Me.btnApply.Location = New System.Drawing.Point(214, 440)
             Me.btnApply.Name = "btnApply"
             Me.btnApply.Size = New System.Drawing.Size(188, 36)
             Me.btnApply.TabIndex = 3
@@ -203,7 +217,7 @@
             'btnSkip
             '
             Me.btnSkip.DialogResult = System.Windows.Forms.DialogResult.Cancel
-            Me.btnSkip.Location = New System.Drawing.Point(410, 412)
+            Me.btnSkip.Location = New System.Drawing.Point(410, 440)
             Me.btnSkip.Name = "btnSkip"
             Me.btnSkip.Size = New System.Drawing.Size(158, 36)
             Me.btnSkip.TabIndex = 4
@@ -216,7 +230,7 @@
             Me.AutoScaleDimensions = New System.Drawing.SizeF(7.0!, 15.0!)
             Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
             Me.CancelButton = Me.btnSkip
-            Me.ClientSize = New System.Drawing.Size(584, 462)
+            Me.ClientSize = New System.Drawing.Size(584, 490)
             Me.Controls.Add(Me.btnSkip)
             Me.Controls.Add(Me.btnApply)
             Me.Controls.Add(Me.grpDataPreserve)
@@ -246,6 +260,7 @@
         Friend WithEvents chkGigaFileContextMenu As System.Windows.Forms.CheckBox
         Friend WithEvents chkGigaFileShortcuts As System.Windows.Forms.CheckBox
         Friend WithEvents chkProtocol As System.Windows.Forms.CheckBox
+        Friend WithEvents chkWindowsStartup As System.Windows.Forms.CheckBox
         Friend WithEvents lblAutoUpdateNote As System.Windows.Forms.Label
         Friend WithEvents grpDataPreserve As System.Windows.Forms.GroupBox
         Friend WithEvents lblConfigStatus As System.Windows.Forms.Label

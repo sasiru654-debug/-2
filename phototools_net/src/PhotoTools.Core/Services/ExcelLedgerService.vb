@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -1035,6 +1035,46 @@ Namespace Services
                 End If
             Next
             Return sum
+        End Function
+
+        ''' <summary>
+        ''' 台帳ツリービューアの末端行（データ行）に表示するフォルダ名ラベルを解決します。
+        ''' 日付フォルダ配下に子・孫フォルダがある場合は日付以降の相対フォルダ名（例: "01_モデルA" / "01_モデルA\衣装2"）、
+        ''' 日付直下や相対パス未設定時は FolderName 列・相対パス末尾・フォールバック値の順で返します。
+        ''' </summary>
+        Public Shared Function ResolveTreeFolderLabel(row As LedgerRow, Optional fallbackLabel As String = "") As String
+            Dim fb As String = If(fallbackLabel, "")
+            If row Is Nothing Then Return fb
+
+            Dim rel As String = If(row.RelativePath, "").Trim().Trim("\"c, "/"c)
+            If Not String.IsNullOrWhiteSpace(rel) Then
+                Dim segs As String() = rel.Split(New Char() {"\"c, "/"c}, StringSplitOptions.RemoveEmptyEntries)
+                If segs.Length > 0 Then
+                    Dim dateIdx As Integer = -1
+                    For i As Integer = 0 To segs.Length - 1
+                        If ConfigService.IsDateFolderName(segs(i)) Then
+                            dateIdx = i
+                            Exit For
+                        End If
+                    Next
+                    If dateIdx >= 0 AndAlso dateIdx < segs.Length - 1 Then
+                        Return String.Join("\", segs.Skip(dateIdx + 1))
+                    End If
+                End If
+            End If
+
+            Dim folderName As String = If(row.FolderName, "").Trim()
+            If Not String.IsNullOrWhiteSpace(folderName) Then
+                Return folderName
+            End If
+
+            If Not String.IsNullOrWhiteSpace(rel) Then
+                Dim leaf As String = Path.GetFileName(rel)
+                If Not String.IsNullOrWhiteSpace(leaf) Then Return leaf
+                Return rel
+            End If
+
+            Return fb
         End Function
     End Class
 

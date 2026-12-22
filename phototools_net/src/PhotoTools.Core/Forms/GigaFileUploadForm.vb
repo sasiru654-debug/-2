@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -6,6 +6,7 @@ Imports System.Collections.Generic
 Imports System.ComponentModel
 Imports System.Diagnostics
 Imports System.IO
+Imports System.Linq
 Imports System.Text
 Imports System.Threading
 Imports System.Threading.Tasks
@@ -42,6 +43,16 @@ Namespace Forms
             End Get
         End Property
 
+        Public ReadOnly Property LastUploadedFolders As List(Of String)
+            Get
+                Return _lastUploadedFolders
+            End Get
+        End Property
+
+        <Browsable(False)>
+        <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
+        Public Property InitialMarkSentChecked As Boolean?
+
         Public ReadOnly Property MarkSentRequested As Boolean
             Get
                 Return chkMarkSent IsNot Nothing AndAlso chkMarkSent.Checked
@@ -70,9 +81,24 @@ Namespace Forms
             End Try
             Dim defaultIdx As Integer = Array.IndexOf(_retentionValues, 100)
             cmbRetention.SelectedIndex = If(defaultIdx >= 0 AndAlso defaultIdx < cmbRetention.Items.Count, defaultIdx, cmbRetention.Items.Count - 1) ' 100日
+            If InitialMarkSentChecked.HasValue AndAlso chkMarkSent IsNot Nothing Then
+                chkMarkSent.Checked = InitialMarkSentChecked.Value
+            End If
             For Each p In _initialPaths
                 AddTargetPath(p)
             Next
+            Me.KeyPreview = True
+            AddHandler Me.KeyDown, Sub(s, ev)
+                                       If ev.KeyCode = Keys.F1 AndAlso Not ev.Alt AndAlso Not ev.Control AndAlso Not ev.Shift Then
+                                           ev.Handled = True
+                                           ev.SuppressKeyPress = True
+                                           Try
+                                               Dim vText As String = GitHubUpdateService.FormatVersionShort(ClickOnceUpdateService.GetCurrentRunningVersion())
+                                               HelpContentService.OpenFullManualInBrowser(vText)
+                                           Catch
+                                           End Try
+                                       End If
+                                   End Sub
         End Sub
 
         Private Sub AddTargetPath(pathStr As String)
@@ -222,6 +248,7 @@ Namespace Forms
             _cts = New CancellationTokenSource()
 
             Dim completedSuccessfully As Boolean = False
+            Dim busyScope As IDisposable = MegaBackgroundQueueService.BeginBusyScope()
             Try
                 Dim rawTargets As New List(Of String)()
                 For Each item In lstTargets.Items
@@ -355,6 +382,9 @@ Namespace Forms
                 If _cts IsNot Nothing Then
                     _cts.Dispose()
                     _cts = Nothing
+                End If
+                If busyScope IsNot Nothing Then
+                    busyScope.Dispose()
                 End If
             End Try
         End Sub

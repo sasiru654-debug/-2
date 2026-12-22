@@ -31,6 +31,7 @@
             Me.txtInstallDir = New System.Windows.Forms.TextBox()
             Me.btnBrowseDir = New System.Windows.Forms.Button()
             Me.chkUnlockDir = New System.Windows.Forms.CheckBox()
+            Me.chkCleanupLegacyPs = New System.Windows.Forms.CheckBox()
             Me.grpOptions = New System.Windows.Forms.GroupBox()
             Me.chkDesktopShortcut = New System.Windows.Forms.CheckBox()
             Me.chkStartMenuShortcut = New System.Windows.Forms.CheckBox()
@@ -40,6 +41,7 @@
             Me.chkGigaContextMenu = New System.Windows.Forms.CheckBox()
             Me.chkGigaShortcuts = New System.Windows.Forms.CheckBox()
             Me.chkProtocol = New System.Windows.Forms.CheckBox()
+            Me.chkWindowsStartup = New System.Windows.Forms.CheckBox()
             Me.lblProgressStatus = New System.Windows.Forms.Label()
             Me.prgInstall = New System.Windows.Forms.ProgressBar()
             Me.txtLog = New System.Windows.Forms.TextBox()
@@ -116,12 +118,13 @@
             Me.grpLocation.BackColor = System.Drawing.Color.White
             Me.grpLocation.Location = New System.Drawing.Point(16, 178)
             Me.grpLocation.Name = "grpLocation"
-            Me.grpLocation.Size = New System.Drawing.Size(628, 86)
+            Me.grpLocation.Size = New System.Drawing.Size(628, 108)
             Me.grpLocation.Text = "インストール先フォルダ（既定: D:\PhotoTools / 管理者権限不要）"
             Me.grpLocation.Controls.Add(Me.lblInstallDir)
             Me.grpLocation.Controls.Add(Me.txtInstallDir)
             Me.grpLocation.Controls.Add(Me.btnBrowseDir)
             Me.grpLocation.Controls.Add(Me.chkUnlockDir)
+            Me.grpLocation.Controls.Add(Me.chkCleanupLegacyPs)
 
             ' lblInstallDir
             Me.lblInstallDir.AutoSize = True
@@ -148,11 +151,20 @@
             Me.chkUnlockDir.Text = "既導入フォルダを変更する（通常アップデートでは変更不要）"
             Me.chkUnlockDir.Visible = False
 
+            ' chkCleanupLegacyPs
+            Me.chkCleanupLegacyPs.AutoSize = True
+            Me.chkCleanupLegacyPs.Checked = True
+            Me.chkCleanupLegacyPs.ForeColor = System.Drawing.Color.FromArgb(180, 83, 9)
+            Me.chkCleanupLegacyPs.Location = New System.Drawing.Point(78, 78)
+            Me.chkCleanupLegacyPs.Name = "chkCleanupLegacyPs"
+            Me.chkCleanupLegacyPs.Text = "旧PowerShell版の不要ファイルを削除する（settings.ini・data等は保護）"
+            Me.chkCleanupLegacyPs.Visible = False
+
             ' grpOptions
             Me.grpOptions.BackColor = System.Drawing.Color.White
-            Me.grpOptions.Location = New System.Drawing.Point(16, 272)
+            Me.grpOptions.Location = New System.Drawing.Point(16, 294)
             Me.grpOptions.Name = "grpOptions"
-            Me.grpOptions.Size = New System.Drawing.Size(628, 166)
+            Me.grpOptions.Size = New System.Drawing.Size(628, 194)
             Me.grpOptions.Text = "ショートカット ＆ Windows OS連携オプション"
             Me.grpOptions.Controls.Add(Me.chkDesktopShortcut)
             Me.grpOptions.Controls.Add(Me.chkStartMenuShortcut)
@@ -162,6 +174,7 @@
             Me.grpOptions.Controls.Add(Me.chkGigaContextMenu)
             Me.grpOptions.Controls.Add(Me.chkGigaShortcuts)
             Me.grpOptions.Controls.Add(Me.chkProtocol)
+            Me.grpOptions.Controls.Add(Me.chkWindowsStartup)
 
             ' chkDesktopShortcut
             Me.chkDesktopShortcut.AutoSize = True
@@ -221,15 +234,22 @@
             Me.chkProtocol.Name = "chkProtocol"
             Me.chkProtocol.Text = "phototools:// カスタムプロトコル（Excel台帳リンク連携）"
 
+            ' chkWindowsStartup
+            Me.chkWindowsStartup.AutoSize = True
+            Me.chkWindowsStartup.Checked = True
+            Me.chkWindowsStartup.Location = New System.Drawing.Point(16, 164)
+            Me.chkWindowsStartup.Name = "chkWindowsStartup"
+            Me.chkWindowsStartup.Text = "Windows 起動時にトレイ常駐で自動起動する（設定・トレイからいつでもOFF切替可）"
+
             ' lblProgressStatus
             Me.lblProgressStatus.AutoSize = True
             Me.lblProgressStatus.ForeColor = System.Drawing.Color.FromArgb(51, 65, 85)
-            Me.lblProgressStatus.Location = New System.Drawing.Point(16, 448)
+            Me.lblProgressStatus.Location = New System.Drawing.Point(16, 498)
             Me.lblProgressStatus.Name = "lblProgressStatus"
             Me.lblProgressStatus.Text = "待機中 — 「インストール開始」をクリックすると処理が始まります。"
 
             ' prgInstall
-            Me.prgInstall.Location = New System.Drawing.Point(16, 468)
+            Me.prgInstall.Location = New System.Drawing.Point(16, 518)
             Me.prgInstall.Name = "prgInstall"
             Me.prgInstall.Size = New System.Drawing.Size(628, 18)
 
@@ -237,7 +257,7 @@
             Me.txtLog.BackColor = System.Drawing.Color.FromArgb(15, 23, 42)
             Me.txtLog.Font = New System.Drawing.Font("Consolas", 8.5!)
             Me.txtLog.ForeColor = System.Drawing.Color.FromArgb(226, 232, 240)
-            Me.txtLog.Location = New System.Drawing.Point(16, 492)
+            Me.txtLog.Location = New System.Drawing.Point(16, 542)
             Me.txtLog.Multiline = True
             Me.txtLog.Name = "txtLog"
             Me.txtLog.ReadOnly = True
@@ -247,7 +267,7 @@
             ' chkLaunchAfter
             Me.chkLaunchAfter.AutoSize = True
             Me.chkLaunchAfter.Checked = True
-            Me.chkLaunchAfter.Location = New System.Drawing.Point(18, 614)
+            Me.chkLaunchAfter.Location = New System.Drawing.Point(18, 664)
             Me.chkLaunchAfter.Name = "chkLaunchAfter"
             Me.chkLaunchAfter.Text = "完了後にアプリを起動する"
 
@@ -256,13 +276,13 @@
             Me.btnAction.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnAction.Font = New System.Drawing.Font("Yu Gothic UI", 10.0!, System.Drawing.FontStyle.Bold)
             Me.btnAction.ForeColor = System.Drawing.Color.White
-            Me.btnAction.Location = New System.Drawing.Point(338, 606)
+            Me.btnAction.Location = New System.Drawing.Point(338, 656)
             Me.btnAction.Name = "btnAction"
             Me.btnAction.Size = New System.Drawing.Size(196, 38)
             Me.btnAction.Text = "インストール開始"
 
             ' btnClose
-            Me.btnClose.Location = New System.Drawing.Point(542, 606)
+            Me.btnClose.Location = New System.Drawing.Point(542, 656)
             Me.btnClose.Name = "btnClose"
             Me.btnClose.Size = New System.Drawing.Size(102, 38)
             Me.btnClose.Text = "閉じる"
@@ -271,7 +291,7 @@
             Me.AutoScaleDimensions = New System.Drawing.SizeF(7.0!, 15.0!)
             Me.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font
             Me.BackColor = System.Drawing.Color.FromArgb(248, 250, 252)
-            Me.ClientSize = New System.Drawing.Size(660, 658)
+            Me.ClientSize = New System.Drawing.Size(660, 708)
             Me.Controls.Add(Me.btnClose)
             Me.Controls.Add(Me.btnAction)
             Me.Controls.Add(Me.chkLaunchAfter)
@@ -312,6 +332,7 @@
         Friend WithEvents txtInstallDir As System.Windows.Forms.TextBox
         Friend WithEvents btnBrowseDir As System.Windows.Forms.Button
         Friend WithEvents chkUnlockDir As System.Windows.Forms.CheckBox
+        Friend WithEvents chkCleanupLegacyPs As System.Windows.Forms.CheckBox
         Friend WithEvents grpOptions As System.Windows.Forms.GroupBox
         Friend WithEvents chkDesktopShortcut As System.Windows.Forms.CheckBox
         Friend WithEvents chkStartMenuShortcut As System.Windows.Forms.CheckBox
@@ -321,6 +342,7 @@
         Friend WithEvents chkGigaContextMenu As System.Windows.Forms.CheckBox
         Friend WithEvents chkGigaShortcuts As System.Windows.Forms.CheckBox
         Friend WithEvents chkProtocol As System.Windows.Forms.CheckBox
+        Friend WithEvents chkWindowsStartup As System.Windows.Forms.CheckBox
         Friend WithEvents lblProgressStatus As System.Windows.Forms.Label
         Friend WithEvents prgInstall As System.Windows.Forms.ProgressBar
         Friend WithEvents txtLog As System.Windows.Forms.TextBox

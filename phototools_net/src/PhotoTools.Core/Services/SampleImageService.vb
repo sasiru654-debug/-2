@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -64,8 +64,6 @@ Namespace Services
         Private Shared ReadOnly RawExtensions As HashSet(Of String) = New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {
             ".cr3", ".cr2", ".crw", ".arw", ".nef", ".nrw", ".dng", ".raf", ".orf", ".rw2", ".pef", ".srw"
         }
-
-        Private Shared ReadOnly NaturalTokenRegex As Regex = New Regex("(\d+|\D+)", RegexOptions.Compiled)
 
         Private Sub New()
         End Sub
@@ -209,13 +207,25 @@ Namespace Services
         ''' <summary>
         ''' ファイルをロックせずメモリ経由で画像を読み込み、EXIF Orientation を補正した縮小 Bitmap を返す。
         ''' </summary>
-        Public Shared Function LoadOrientedPreviewBitmap(filePath As String, Optional maxEdgePx As Integer = 900) As SampleImageLoadResult
+        Public Shared Function LoadOrientedPreviewBitmap(filePath As String, Optional maxEdgePx As Integer = 900, Optional fastMode As Boolean = False) As SampleImageLoadResult
             If String.IsNullOrWhiteSpace(filePath) OrElse Not File.Exists(filePath) Then Return Nothing
 
-            Dim fi As New FileInfo(filePath)
-            Dim bytes As Byte() = File.ReadAllBytes(filePath)
+            Dim ext As String = Path.GetExtension(filePath)
+            If Not String.IsNullOrEmpty(ext) AndAlso RawExtensions.Contains(ext) Then
+                Dim shellBmp As Bitmap = TryLoadShellThumbnailBitmap(filePath, Math.Max(256, maxEdgePx), cacheOnly:=False)
+                If shellBmp Is Nothing Then Return Nothing
+                Return New SampleImageLoadResult() With {
+                    .Bitmap = shellBmp,
+                    .OriginalWidth = shellBmp.Width,
+                    .OriginalHeight = shellBmp.Height,
+                    .FileSizeBytes = 0
+                }
+            End If
+
+            Dim bytes As Byte() = ReadAllBytesNonLocking(filePath)
+            If bytes Is Nothing OrElse bytes.Length = 0 Then Return Nothing
             Using ms As New MemoryStream(bytes)
-                Using src As Image = Image.FromStream(ms, True, True)
+                Using src As Image = Image.FromStream(ms, False, False)
                     ApplyExifOrientation(src)
 
                     Dim origW As Integer = src.Width
@@ -231,10 +241,17 @@ Namespace Services
 
                     Dim bmp As New Bitmap(targetW, targetH, PixelFormat.Format32bppArgb)
                     Using g As Graphics = Graphics.FromImage(bmp)
-                        g.CompositingQuality = CompositingQuality.HighQuality
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic
-                        g.SmoothingMode = SmoothingMode.HighQuality
-                        g.PixelOffsetMode = PixelOffsetMode.HighQuality
+                        If fastMode Then
+                            g.CompositingQuality = CompositingQuality.HighSpeed
+                            g.InterpolationMode = InterpolationMode.Bilinear
+                            g.SmoothingMode = SmoothingMode.HighSpeed
+                            g.PixelOffsetMode = PixelOffsetMode.HighSpeed
+                        Else
+                            g.CompositingQuality = CompositingQuality.HighQuality
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic
+                            g.SmoothingMode = SmoothingMode.HighQuality
+                            g.PixelOffsetMode = PixelOffsetMode.HighQuality
+                        End If
                         g.DrawImage(src, New Rectangle(0, 0, targetW, targetH))
                     End Using
 
@@ -242,7 +259,7 @@ Namespace Services
                         .Bitmap = bmp,
                         .OriginalWidth = origW,
                         .OriginalHeight = origH,
-                        .FileSizeBytes = fi.Length
+                        .FileSizeBytes = bytes.LongLength
                     }
                 End Using
             End Using
@@ -283,6 +300,47 @@ Namespace Services
         End Class
 
         ''' <summary>
+        ''' 仕分け一覧向けの最速サムネイル生成（サイズ/解像度取得を省略し、キャッシュヒット時はファイルを開かない）。
+        ''' RAW専用ショットは Windows Shell サムネイルのみ使用し、GDI+ への大容量全読込を行わない。
+        ''' </summary>
+        Public Shared Function CreateFastThumbnailForSort(filePath As String, thumbWidth As Integer, thumbHeight As Integer) As Bitmap
+            If String.IsNullOrWhiteSpace(filePath) Then Return Nothing
+            Dim w As Integer = Math.Max(32, thumbWidth)
+            Dim h As Integer = Math.Max(32, thumbHeight)
+            Dim ext As String = Path.GetExtension(filePath)
+            Dim isRaw As Boolean = (Not String.IsNullOrEmpty(ext) AndAlso RawExtensions.Contains(ext))
+
+            ' Tier 1: Windows Explorer サムネイルキャッシュ参照（元ファイルを開かず超高速）
+            Dim cachedThumb As Bitmap = TryRenderShellThumbnail(filePath, w, h, cacheOnly:=True)
+            If cachedThumb IsNot Nothing Then Return cachedThumb
+
+            If isRaw Then
+                ' RAW専用ショットはシェルサムネイル取得（RAWコーデック導入環境対応）のみ試み、GDI+フォールバックしない
+                Return TryRenderShellThumbnail(filePath, w, h, cacheOnly:=False)
+            End If
+
+            ' Tier 2: JPEG EXIF 埋込サムネイル（先頭128KBのみ読込・1〜2ms）
+            If String.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) OrElse
+               String.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase) Then
+                Dim hdr As FastImageHeaderInfo = ReadFastImageHeaderInfo(filePath)
+                Dim exifThumb As Bitmap = TryRenderExifEmbeddedThumbnail(hdr, w, h)
+                If exifThumb IsNot Nothing Then Return exifThumb
+            End If
+
+            ' Tier 3: 非ロック高速 GDI+ デコード
+            If Not File.Exists(filePath) Then Return Nothing
+            Dim bytes As Byte() = ReadAllBytesNonLocking(filePath)
+            If bytes Is Nothing OrElse bytes.Length = 0 Then Return Nothing
+            Using ms As New MemoryStream(bytes)
+                Using src As Image = Image.FromStream(ms, False, False)
+                    ApplyExifOrientation(src)
+                    If src.Width <= 0 OrElse src.Height <= 0 Then Return Nothing
+                    Return RenderLetterboxedFromImage(src, w, h)
+                End Using
+            End Using
+        End Function
+
+        ''' <summary>
         ''' 非ロック・EXIF向き補正済みで、アスペクト比を維持して中央配置したサムネイル Bitmap を高速生成する。
         ''' 1) Windows Explorer キャッシュ (非ロック・0.5ms) -> 2) JPEG EXIF 埋込サムネイル (非ロック・1〜2ms) -> 3) 高速 GDI+ フォールバック
         ''' </summary>
@@ -297,6 +355,13 @@ Namespace Services
             Dim fi As New FileInfo(filePath)
             fileSizeBytes = fi.Length
 
+            Dim ext As String = fi.Extension
+            If Not String.IsNullOrEmpty(ext) AndAlso RawExtensions.Contains(ext) Then
+                Dim cachedRaw As Bitmap = TryRenderShellThumbnail(filePath, w, h, cacheOnly:=True)
+                If cachedRaw IsNot Nothing Then Return cachedRaw
+                Return TryRenderShellThumbnail(filePath, w, h, cacheOnly:=False)
+            End If
+
             Dim hdr As FastImageHeaderInfo = ReadFastImageHeaderInfo(filePath)
             If hdr IsNot Nothing AndAlso hdr.OrientedWidth > 0 AndAlso hdr.OrientedHeight > 0 Then
                 origWidth = hdr.OrientedWidth
@@ -307,40 +372,14 @@ Namespace Services
 
             ' Tier 1: Windows Explorer サムネイルキャッシュのみ参照（元ファイルを開かないため非ロック・超高速）
             If isLargeSource Then
-                Dim shellThumb As Bitmap = TryLoadShellCachedThumbnail(filePath, Math.Max(w, h))
-                If shellThumb IsNot Nothing Then
-                    Try
-                        Return RenderLetterboxedFromImage(shellThumb, w, h)
-                    Finally
-                        shellThumb.Dispose()
-                    End Try
-                End If
+                Dim shellThumb As Bitmap = TryRenderShellThumbnail(filePath, w, h, cacheOnly:=True)
+                If shellThumb IsNot Nothing Then Return shellThumb
             End If
 
             ' Tier 2: JPEG EXIF 埋込サムネイルを先頭128KBのみから直接デコード（非ロック・1〜2ms）
-            If isLargeSource AndAlso hdr IsNot Nothing AndAlso hdr.ExifThumbBytes IsNot Nothing AndAlso hdr.ExifThumbBytes.Length > 128 Then
-                Try
-                    Using msThumb As New MemoryStream(hdr.ExifThumbBytes)
-                        Using thumbImg As Image = Image.FromStream(msThumb, False, False)
-                            If Math.Max(thumbImg.Width, thumbImg.Height) >= 80 Then
-                                If hdr.ExifOrientation >= 2 AndAlso hdr.ExifOrientation <= 8 Then
-                                    Dim needRotate As Boolean = True
-                                    If hdr.RawWidth > 0 AndAlso hdr.RawHeight > 0 AndAlso hdr.RawWidth <> hdr.RawHeight AndAlso thumbImg.Width <> thumbImg.Height Then
-                                        Dim rawLandscape As Boolean = (hdr.RawWidth > hdr.RawHeight)
-                                        Dim thumbLandscape As Boolean = (thumbImg.Width > thumbImg.Height)
-                                        needRotate = (rawLandscape = thumbLandscape)
-                                    End If
-                                    If needRotate Then
-                                        ApplyOrientationValue(thumbImg, hdr.ExifOrientation)
-                                    End If
-                                End If
-                                Return RenderLetterboxedFromImage(thumbImg, w, h)
-                            End If
-                        End Using
-                    End Using
-                Catch
-                    ' EXIF サムネイル破損時は Tier 3 へフォールバック
-                End Try
+            If isLargeSource Then
+                Dim exifThumb As Bitmap = TryRenderExifEmbeddedThumbnail(hdr, w, h)
+                If exifThumb IsNot Nothing Then Return exifThumb
             End If
 
             ' Tier 3: 非ロック高速 GDI+ デコード（Bilinear + HighSpeed）
@@ -355,6 +394,33 @@ Namespace Services
                     Return RenderLetterboxedFromImage(src, w, h)
                 End Using
             End Using
+        End Function
+
+        Private Shared Function TryRenderExifEmbeddedThumbnail(hdr As FastImageHeaderInfo, w As Integer, h As Integer) As Bitmap
+            If hdr Is Nothing OrElse hdr.ExifThumbBytes Is Nothing OrElse hdr.ExifThumbBytes.Length <= 128 Then Return Nothing
+            Try
+                Using msThumb As New MemoryStream(hdr.ExifThumbBytes)
+                    Using thumbImg As Image = Image.FromStream(msThumb, False, False)
+                        If Math.Max(thumbImg.Width, thumbImg.Height) >= 80 Then
+                            If hdr.ExifOrientation >= 2 AndAlso hdr.ExifOrientation <= 8 Then
+                                Dim needRotate As Boolean = True
+                                If hdr.RawWidth > 0 AndAlso hdr.RawHeight > 0 AndAlso hdr.RawWidth <> hdr.RawHeight AndAlso thumbImg.Width <> thumbImg.Height Then
+                                    Dim rawLandscape As Boolean = (hdr.RawWidth > hdr.RawHeight)
+                                    Dim thumbLandscape As Boolean = (thumbImg.Width > thumbImg.Height)
+                                    needRotate = (rawLandscape = thumbLandscape)
+                                End If
+                                If needRotate Then
+                                    ApplyOrientationValue(thumbImg, hdr.ExifOrientation)
+                                End If
+                            End If
+                            Return RenderLetterboxedFromImage(thumbImg, w, h)
+                        End If
+                    End Using
+                End Using
+            Catch
+                ' EXIF サムネイル破損時は上位でフォールバック
+            End Try
+            Return Nothing
         End Function
 
         Private Shared Function ReadAllBytesNonLocking(filePath As String) As Byte()
@@ -374,7 +440,7 @@ Namespace Services
             End Using
         End Function
 
-        Private Shared Function TryLoadShellCachedThumbnail(filePath As String, maxEdge As Integer) As Bitmap
+        Private Shared Function TryRenderShellThumbnail(filePath As String, w As Integer, h As Integer, cacheOnly As Boolean) As Bitmap
             Dim factory As IShellItemImageFactory = Nothing
             Dim hBmp As IntPtr = IntPtr.Zero
             Try
@@ -382,9 +448,47 @@ Namespace Services
                 Dim hr As Integer = SHCreateItemFromParsingName(filePath, IntPtr.Zero, iid, factory)
                 If hr <> 0 OrElse factory Is Nothing Then Return Nothing
 
-                Dim reqSize As Integer = Math.Max(128, Math.Min(256, maxEdge))
+                Dim reqSize As Integer = Math.Max(128, Math.Min(256, Math.Max(w, h)))
                 Dim sz As New NativeSize() With {.Width = reqSize, .Height = reqSize}
-                Dim flags As Integer = SiigbfInCacheOnly Or SiigbfThumbnailOnly Or SiigbfBiggerSizeOk
+                Dim flags As Integer = SiigbfThumbnailOnly Or SiigbfBiggerSizeOk
+                If cacheOnly Then flags = flags Or SiigbfInCacheOnly
+                hr = factory.GetImage(sz, flags, hBmp)
+                If hr <> 0 OrElse hBmp = IntPtr.Zero Then Return Nothing
+
+                Using fromH As Bitmap = Image.FromHbitmap(hBmp)
+                    If fromH.Width < 32 OrElse fromH.Height < 32 Then Return Nothing
+                    Return RenderLetterboxedFromImage(fromH, w, h)
+                End Using
+            Catch
+                Return Nothing
+            Finally
+                If hBmp <> IntPtr.Zero Then
+                    Try
+                        DeleteObject(hBmp)
+                    Catch
+                    End Try
+                End If
+                If factory IsNot Nothing Then
+                    Try
+                        Marshal.ReleaseComObject(factory)
+                    Catch
+                    End Try
+                End If
+            End Try
+        End Function
+
+        Private Shared Function TryLoadShellThumbnailBitmap(filePath As String, maxEdge As Integer, cacheOnly As Boolean) As Bitmap
+            Dim factory As IShellItemImageFactory = Nothing
+            Dim hBmp As IntPtr = IntPtr.Zero
+            Try
+                Dim iid As Guid = ShellItemImageFactoryGuid
+                Dim hr As Integer = SHCreateItemFromParsingName(filePath, IntPtr.Zero, iid, factory)
+                If hr <> 0 OrElse factory Is Nothing Then Return Nothing
+
+                Dim reqSize As Integer = Math.Max(128, Math.Min(1024, maxEdge))
+                Dim sz As New NativeSize() With {.Width = reqSize, .Height = reqSize}
+                Dim flags As Integer = SiigbfThumbnailOnly Or SiigbfBiggerSizeOk
+                If cacheOnly Then flags = flags Or SiigbfInCacheOnly
                 hr = factory.GetImage(sz, flags, hBmp)
                 If hr <> 0 OrElse hBmp = IntPtr.Zero Then Return Nothing
 
@@ -712,24 +816,7 @@ Namespace Services
         End Function
 
         Private Shared Function CompareNaturalPaths(a As String, b As String) As Integer
-            Dim nameA As String = If(a, "")
-            Dim nameB As String = If(b, "")
-            Dim ma As MatchCollection = NaturalTokenRegex.Matches(nameA)
-            Dim mb As MatchCollection = NaturalTokenRegex.Matches(nameB)
-            Dim len As Integer = Math.Min(ma.Count, mb.Count)
-            For i As Integer = 0 To len - 1
-                Dim ta As String = ma(i).Value
-                Dim tb As String = mb(i).Value
-                Dim na As Long
-                Dim nb As Long
-                If Long.TryParse(ta, na) AndAlso Long.TryParse(tb, nb) Then
-                    Dim cmpNum As Integer = na.CompareTo(nb)
-                    If cmpNum <> 0 Then Return cmpNum
-                End If
-                Dim cmpStr As Integer = StringComparer.OrdinalIgnoreCase.Compare(ta, tb)
-                If cmpStr <> 0 Then Return cmpStr
-            Next
-            Return ma.Count.CompareTo(mb.Count)
+            Return ImportSortService.NaturalCompareStrings(a, b)
         End Function
 
     End Class

@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -8,6 +8,7 @@ Imports System.Diagnostics
 Imports System.Drawing
 Imports System.IO
 Imports System.Linq
+Imports System.Threading
 Imports System.Windows.Forms
 Imports PhotoTools.App.Infrastructure
 Imports PhotoTools.Core.Forms
@@ -35,6 +36,9 @@ Namespace Forms
         Private _rootBoldFont As Font
         Private _isUpdatingSceneUi As Boolean = False
         Private _selectedChildSceneRel As String = ""
+        Private _mnuCtxCopyImportMega As ToolStripMenuItem
+        Private _pnlMegaStatusBar As Panel
+        Private _lblMegaStatusBar As Label
 
         Public Sub New()
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
@@ -49,6 +53,10 @@ Namespace Forms
         End Sub
 
         Private Sub DailyWorkflowForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+            InitializeExtraWorkflowUi()
+            AddHandler MegaBackgroundQueueService.StatusChanged, AddressOf OnMegaQueueStatusChanged
+            UpdateMegaQueueStatusLabel(MegaBackgroundQueueService.GetCurrentStatus())
+
             cmbCategory.SelectedIndex = 0
             UpdateSceneCategoryLabel()
             LoadSceneHistoryToCombo()
@@ -57,6 +65,90 @@ Namespace Forms
             AppWindowManager.UpdateWorkflowRegistrationKey(Me)
             LoadScene()
             ReloadTree()
+            EnqueueCurrentDateDevFoldersForMega()
+        End Sub
+
+        Private Sub InitializeExtraWorkflowUi()
+            If ctxTreeMenu IsNot Nothing AndAlso _mnuCtxCopyImportMega Is Nothing Then
+                _mnuCtxCopyImportMega = New ToolStripMenuItem("取込後MEGAリンク取得（コピーのみ・非保存）")
+                AddHandler _mnuCtxCopyImportMega.Click, AddressOf OnCtxCopyImportMegaClick
+                Dim insertIdx As Integer = ctxTreeMenu.Items.IndexOf(mnuCtxComposeMessage)
+                If insertIdx >= 0 Then
+                    ctxTreeMenu.Items.Insert(insertIdx + 1, _mnuCtxCopyImportMega)
+                Else
+                    ctxTreeMenu.Items.Add(_mnuCtxCopyImportMega)
+                End If
+            End If
+
+            If _pnlMegaStatusBar Is Nothing Then
+                _pnlMegaStatusBar = New Panel() With {
+                    .Dock = DockStyle.Bottom,
+                    .Height = 26,
+                    .BackColor = Color.FromArgb(241, 245, 249),
+                    .Padding = New Padding(12, 0, 12, 0)
+                }
+                _lblMegaStatusBar = New Label() With {
+                    .Dock = DockStyle.Fill,
+                    .AutoSize = False,
+                    .AutoEllipsis = True,
+                    .TextAlign = ContentAlignment.MiddleLeft,
+                    .ForeColor = Color.FromArgb(71, 85, 105),
+                    .Font = New Font("Yu Gothic UI", 8.5F),
+                    .Text = ""
+                }
+                _pnlMegaStatusBar.Controls.Add(_lblMegaStatusBar)
+                Me.Controls.Add(_pnlMegaStatusBar)
+                _pnlMegaStatusBar.BringToFront()
+
+                ' grpTree の下端が下部ステータスバーに重ならないよう DPI に応じて確実に余白を確保
+                If grpTree IsNot Nothing Then
+                    Dim maxTreeBottom As Integer = Me.ClientSize.Height - _pnlMegaStatusBar.Height - 10
+                    If grpTree.Bottom > maxTreeBottom Then
+                        grpTree.Height = Math.Max(180, maxTreeBottom - grpTree.Top)
+                    End If
+                End If
+            End If
+
+            HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicWorkflow)
+            If pnlHeader IsNot Nothing AndAlso btnOpenMaster IsNot Nothing AndAlso pnlHeader.Controls("btnContextHelp") Is Nothing Then
+                If lblDateBadge IsNot Nothing Then
+                    lblDateBadge.Left = Math.Max(290, lblDateBadge.Left - 92)
+                End If
+                Dim btnHelp As Button = HelpCenterForm.CreateContextHelpButton(Me, HelpContentService.TopicWorkflow, "? ヘルプ", 84, 30, darkTheme:=True)
+                btnHelp.Name = "btnContextHelp"
+                btnHelp.Anchor = AnchorStyles.Top Or AnchorStyles.Right
+                btnHelp.Location = New System.Drawing.Point(btnOpenMaster.Left - 92, btnOpenMaster.Top)
+                pnlHeader.Controls.Add(btnHelp)
+            End If
+        End Sub
+
+        Private Sub OnMegaQueueStatusChanged(snapshot As MegaQueueStatusSnapshot)
+            If IsDisposed OrElse Disposing OrElse Not IsHandleCreated Then Return
+            Try
+                BeginInvoke(New Action(Sub() UpdateMegaQueueStatusLabel(snapshot)))
+            Catch
+            End Try
+        End Sub
+
+        Private Sub UpdateMegaQueueStatusLabel(snapshot As MegaQueueStatusSnapshot)
+            If _lblMegaStatusBar Is Nothing OrElse IsDisposed Then Return
+            Dim text As String = If(snapshot IsNot Nothing, snapshot.SummaryText, "")
+            _lblMegaStatusBar.Text = If(String.IsNullOrWhiteSpace(text), "MEGA自動取得: 待機中（実ファイルありの未取得フォルダを余裕時に自動補完）", text)
+        End Sub
+
+        Private Sub EnqueueCurrentDateDevFoldersForMega()
+            If _pair Is Nothing OrElse _cfg Is Nothing Then Return
+            Dim devDir As String = _pair.DevFolder
+            Dim cfgRef As AppConfig = _cfg
+            If String.IsNullOrWhiteSpace(devDir) Then Return
+            System.Threading.Tasks.Task.Run(Sub()
+                                                Try
+                                                    If Directory.Exists(devDir) Then
+                                                        MegaBackgroundQueueService.EnqueueDateFolderLeafChildren(devDir, cfgRef)
+                                                    End If
+                                                Catch
+                                                End Try
+                                            End Sub)
         End Sub
 
         Public Function GetNavigationDateKey() As String
@@ -92,6 +184,7 @@ Namespace Forms
         End Sub
 
         Private Sub DailyWorkflowForm_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
+            RemoveHandler MegaBackgroundQueueService.StatusChanged, AddressOf OnMegaQueueStatusChanged
             ' _rootBoldFont は Designer.vb の Dispose 内で TreeView 破棄後に安全に解放する
         End Sub
 
@@ -169,19 +262,20 @@ Namespace Forms
                 Case "Archive"
                     _currentStage = PhotoStage.Archive
                     btnStep5.Enabled = False
-                    btnStep5.Text = "Step6: 長期アーカイブ済"
+                    btnStep5.Text = "Step7: 長期アーカイブ済"
                 Case "Completed"
                     _currentStage = PhotoStage.Completed
                     btnStep5.Enabled = (hasDev OrElse hasRaw OrElse hasImport)
-                    btnStep5.Text = "Step6: 長期アーカイブへ移動"
+                    btnStep5.Text = "Step7: 長期アーカイブへ移動"
                 Case Else
                     _currentStage = PhotoStage.Working
                     btnStep5.Enabled = (hasImport OrElse hasRaw)
-                    btnStep5.Text = "Step6: 作業完了後(G:)へ移動"
+                    btnStep5.Text = "Step7: 作業完了後(G:)へ移動"
             End Select
 
             Dim isNotArchive As Boolean = (_currentStage <> PhotoStage.Archive)
             btnStep1.Enabled = isNotArchive AndAlso (hasImport OrElse Not String.IsNullOrWhiteSpace(_cfg.ImportRoot1))
+            btnImportSort.Enabled = isNotArchive AndAlso hasImport
             btnStep2.Enabled = isNotArchive AndAlso hasImport
             btnLaunchLuminarNeo.Enabled = (hasRaw OrElse hasImport)
             btnStep3.Enabled = isNotArchive AndAlso hasDev
@@ -789,19 +883,188 @@ Namespace Forms
             End Try
         End Sub
 
+        Private Sub OpenImportSortDialog()
+            If _pair Is Nothing OrElse String.IsNullOrWhiteSpace(_pair.ImportFolder) OrElse Not Directory.Exists(_pair.ImportFolder) Then
+                MessageBox.Show(Me, "取込元フォルダが見つかりません: " & If(_pair IsNot Nothing, _pair.ImportFolder, ""), "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            Try
+                AppLogger.Write("DailyWorkflowForm", "Step2 写真仕分け支援画面を開きました: " & _pair.ImportFolder, "INFO")
+                Using dlg As New ImportSortDialog(_pair.ImportFolder, _cfg, _pair.RawFolder)
+                    dlg.ShowDialog(Me)
+                    If dlg.HasCommittedFileChanges Then
+                        ReloadTree()
+                    End If
+                End Using
+            Catch ex As Exception
+                ErrorReportDialog.ShowError(Me, "Step 2 (写真仕分け支援) エラー", "DailyWorkflowForm", ex, "OpenImportSortDialog")
+            End Try
+        End Sub
+
+        Private Sub btnImportSort_Click(sender As Object, e As EventArgs) Handles btnImportSort.Click
+            OpenImportSortDialog()
+        End Sub
+
+        Private Function ShowEmptyFoldersConfirmDialog(emptyRelPaths As List(Of String), ByRef selectedToDelete As List(Of String)) As DialogResult
+            selectedToDelete = New List(Of String)()
+            Using dlg As New Form()
+                dlg.Text = "Step 3: 空フォルダの扱い確認"
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog
+                dlg.StartPosition = FormStartPosition.CenterParent
+                dlg.MaximizeBox = False
+                dlg.MinimizeBox = False
+                dlg.ShowInTaskbar = False
+                dlg.ClientSize = New Size(520, 356)
+                dlg.Font = New Font("Yu Gothic UI", 9.0!, FontStyle.Regular, GraphicsUnit.Point)
+
+                Dim lblMsg As New Label() With {
+                    .Text = String.Format(
+                        "取込元フォルダ内に空のフォルダが {0}件 見つかりました。{1}RAW移動・構成複製の前に削除するフォルダにチェックを入れて操作を選んでください。",
+                        emptyRelPaths.Count, Environment.NewLine),
+                    .Location = New Point(14, 12),
+                    .Size = New Size(492, 40)
+                }
+
+                Dim clb As New CheckedListBox() With {
+                    .Location = New Point(14, 58),
+                    .Size = New Size(492, 214),
+                    .CheckOnClick = True,
+                    .IntegralHeight = False
+                }
+                For Each rel In emptyRelPaths
+                    clb.Items.Add(rel, True)
+                Next
+
+                Dim btnCheckAll As New Button() With {
+                    .Text = "すべて選択",
+                    .Location = New Point(14, 278),
+                    .Size = New Size(86, 26)
+                }
+                Dim btnUncheckAll As New Button() With {
+                    .Text = "すべて解除",
+                    .Location = New Point(106, 278),
+                    .Size = New Size(86, 26)
+                }
+                AddHandler btnCheckAll.Click, Sub()
+                                                  For i As Integer = 0 To clb.Items.Count - 1
+                                                      clb.SetItemChecked(i, True)
+                                                  Next
+                                              End Sub
+                AddHandler btnUncheckAll.Click, Sub()
+                                                    For i As Integer = 0 To clb.Items.Count - 1
+                                                        clb.SetItemChecked(i, False)
+                                                    Next
+                                                End Sub
+
+                Dim btnDeleteAndRun As New Button() With {
+                    .Text = String.Format("選択した空フォルダを削除して実行 ({0}件)", emptyRelPaths.Count),
+                    .DialogResult = DialogResult.Yes,
+                    .Location = New Point(14, 312),
+                    .Size = New Size(244, 32),
+                    .BackColor = Color.FromArgb(37, 99, 235),
+                    .ForeColor = Color.White,
+                    .FlatStyle = FlatStyle.Flat
+                }
+                btnDeleteAndRun.FlatAppearance.BorderSize = 0
+
+                Dim updateDeleteButtonText As Action(Of Integer) =
+                    Sub(cnt As Integer)
+                        If cnt > 0 Then
+                            btnDeleteAndRun.Text = String.Format("選択した空フォルダを削除して実行 ({0}件)", cnt)
+                        Else
+                            btnDeleteAndRun.Text = "空フォルダを削除せず実行 (0件)"
+                        End If
+                    End Sub
+
+                AddHandler clb.ItemCheck, Sub(s As Object, ev As ItemCheckEventArgs)
+                                              Dim delta As Integer = If(ev.NewValue = ev.CurrentValue, 0, If(ev.NewValue = CheckState.Checked, 1, -1))
+                                              Dim nextCnt As Integer = Math.Max(0, clb.CheckedItems.Count + delta)
+                                              updateDeleteButtonText(nextCnt)
+                                          End Sub
+
+                Dim btnKeepAndRun As New Button() With {
+                    .Text = "削除せずそのまま実行",
+                    .DialogResult = DialogResult.No,
+                    .Location = New Point(264, 312),
+                    .Size = New Size(148, 32)
+                }
+
+                Dim btnCancel As New Button() With {
+                    .Text = "キャンセル",
+                    .DialogResult = DialogResult.Cancel,
+                    .Location = New Point(418, 312),
+                    .Size = New Size(88, 32)
+                }
+
+                dlg.Controls.Add(lblMsg)
+                dlg.Controls.Add(clb)
+                dlg.Controls.Add(btnCheckAll)
+                dlg.Controls.Add(btnUncheckAll)
+                dlg.Controls.Add(btnDeleteAndRun)
+                dlg.Controls.Add(btnKeepAndRun)
+                dlg.Controls.Add(btnCancel)
+                dlg.AcceptButton = btnDeleteAndRun
+                dlg.CancelButton = btnCancel
+
+                Dim dr As DialogResult = dlg.ShowDialog(Me)
+                If dr = DialogResult.Yes Then
+                    For Each item In clb.CheckedItems
+                        Dim rel As String = TryCast(item, String)
+                        If Not String.IsNullOrWhiteSpace(rel) Then
+                            selectedToDelete.Add(rel)
+                        End If
+                    Next
+                End If
+                Return dr
+            End Using
+        End Function
+
         Private Sub btnStep2_Click(sender As Object, e As EventArgs) Handles btnStep2.Click
             If _pair Is Nothing OrElse String.IsNullOrWhiteSpace(_pair.ImportFolder) OrElse Not Directory.Exists(_pair.ImportFolder) Then
                 MessageBox.Show(Me, "取込元フォルダが見つかりません: " & If(_pair IsNot Nothing, _pair.ImportFolder, ""), "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
             End If
             Try
-                AppLogger.Write("DailyWorkflowForm", "Step2 実行開始: " & _pair.ImportFolder, "INFO")
+                Dim deletedEmptyCount As Integer = 0
+                Dim emptyFolders As List(Of String) = WorkflowStepsService.FindEmptySubFoldersForStep2(_pair.ImportFolder, _pair.RawFolder, _pair.DevFolder)
+                If emptyFolders.Count > 0 Then
+                    Dim toDelete As List(Of String) = Nothing
+                    Dim choice As DialogResult = ShowEmptyFoldersConfirmDialog(emptyFolders, toDelete)
+                    If choice = DialogResult.Cancel Then
+                        Return
+                    End If
+                    If choice = DialogResult.Yes AndAlso toDelete IsNot Nothing AndAlso toDelete.Count > 0 Then
+                        Dim delErrors As New List(Of String)()
+                        deletedEmptyCount = WorkflowStepsService.DeleteEmptySubFoldersForStep2(_pair.ImportFolder, _pair.RawFolder, _pair.DevFolder, toDelete, delErrors)
+                        AppLogger.Write("DailyWorkflowForm", String.Format("Step3 空フォルダ削除: {0}件 (エラー={1})", deletedEmptyCount, delErrors.Count), "INFO")
+                        If delErrors.Count > 0 Then
+                            Dim errText As String = String.Join(Environment.NewLine, delErrors.Take(8).Select(Function(x) "・" & x))
+                            Dim contAns As DialogResult = MessageBox.Show(
+                                Me,
+                                "一部の空フォルダを削除できませんでした（使用中などの可能性があります）:" & Environment.NewLine &
+                                errText & Environment.NewLine & Environment.NewLine &
+                                "このまま RAW移動・構成複製を続行しますか？",
+                                "空フォルダ削除の警告",
+                                MessageBoxButtons.YesNo,
+                                MessageBoxIcon.Warning)
+                            If contAns <> DialogResult.Yes Then
+                                ReloadTree()
+                                Return
+                            End If
+                        End If
+                    End If
+                End If
+
+                AppLogger.Write("DailyWorkflowForm", "Step3 実行開始: " & _pair.ImportFolder, "INFO")
                 Dim res As Tuple(Of Integer, Integer) = WorkflowStepsService.ExecuteStep2DistributeRawAndCloneStructure(_pair.ImportFolder, _pair.RawFolder, _pair.DevFolder, _cfg)
-                AppLogger.Write("DailyWorkflowForm", String.Format("Step2 完了: RAW移動={0}, 構成複製={1}", res.Item1, res.Item2), "INFO")
+                AppLogger.Write("DailyWorkflowForm", String.Format("Step3 完了: 空フォルダ削除={0}, RAW移動={1}, 構成複製={2}", deletedEmptyCount, res.Item1, res.Item2), "INFO")
                 ReloadTree()
-                MessageBox.Show(Me, String.Format("RAW移動: {0}ファイル / 構成複製: {1}フォルダ", res.Item1, res.Item2), "Step 2 完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                Dim summaryMsg As String = If(deletedEmptyCount > 0,
+                                              String.Format("空フォルダ削除: {0}件 / RAW移動: {1}ファイル / 構成複製: {2}フォルダ", deletedEmptyCount, res.Item1, res.Item2),
+                                              String.Format("RAW移動: {0}ファイル / 構成複製: {1}フォルダ", res.Item1, res.Item2))
+                MessageBox.Show(Me, summaryMsg, "Step 3 完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
             Catch ex As Exception
-                ErrorReportDialog.ShowError(Me, "Step 2 エラー", "DailyWorkflowForm", ex, "btnStep2_Click")
+                ErrorReportDialog.ShowError(Me, "Step 3 エラー", "DailyWorkflowForm", ex, "btnStep2_Click")
             End Try
         End Sub
 
@@ -833,54 +1096,91 @@ Namespace Forms
                                             "")
                 MessageBox.Show(
                     Me,
-                    String.Format("Step 3: Luminar Neo を起動しました。{0}対象フォルダ ({1}): {2}{3}",
+                    String.Format("Step 4: Luminar Neo を起動しました。{0}対象フォルダ ({1}): {2}{3}",
                                   Environment.NewLine, res.TargetSourceKind, res.TargetFolder, clipNote),
-                    "Step 3: Luminar Neo 起動",
+                    "Step 4: Luminar Neo 起動",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information)
             Catch ex As Exception
-                ErrorReportDialog.ShowError(Me, "Step 3 (Luminar Neo) 起動エラー", "DailyWorkflowForm", ex, "btnLaunchLuminarNeo_Click")
+                ErrorReportDialog.ShowError(Me, "Step 4 (Luminar Neo) 起動エラー", "DailyWorkflowForm", ex, "btnLaunchLuminarNeo_Click")
             End Try
         End Sub
 
         Private Sub btnStep3_Click(sender As Object, e As EventArgs) Handles btnStep3.Click
             If _pair Is Nothing Then Return
             Try
-                AppLogger.Write("DailyWorkflowForm", "Step4 監視画面を開きました: " & _pair.DevFolder, "INFO")
+                AppLogger.Write("DailyWorkflowForm", "Step5 監視画面を開きました: " & _pair.DevFolder, "INFO")
                 Using dlg As New Step3MonitorDialog(_pair.DevFolder, _pair.RawFolder, _cfg)
                     dlg.ShowDialog(Me)
                 End Using
                 ReloadTree()
             Catch ex As Exception
-                ErrorReportDialog.ShowError(Me, "Step 4 エラー", "DailyWorkflowForm", ex, "btnStep3_Click")
+                ErrorReportDialog.ShowError(Me, "Step 5 エラー", "DailyWorkflowForm", ex, "btnStep3_Click")
             End Try
         End Sub
 
         Private Sub btnStep4_Click(sender As Object, e As EventArgs) Handles btnStep4.Click
             If _pair Is Nothing Then Return
             Try
-                AppLogger.Write("DailyWorkflowForm", "Step5 比較画面を開きました: " & _pair.DevFolder, "INFO")
+                AppLogger.Write("DailyWorkflowForm", "Step6 比較画面を開きました: " & _pair.DevFolder, "INFO")
                 Using dlg As New Step4CompareDialog(_pair.ImportFolder, _pair.DevFolder, _cfg)
                     dlg.ShowDialog(Me)
                 End Using
             Catch ex As Exception
-                ErrorReportDialog.ShowError(Me, "Step 5 エラー", "DailyWorkflowForm", ex, "btnStep4_Click")
+                ErrorReportDialog.ShowError(Me, "Step 6 エラー", "DailyWorkflowForm", ex, "btnStep4_Click")
             End Try
         End Sub
 
         Private Sub btnStep5_Click(sender As Object, e As EventArgs) Handles btnStep5.Click
             If _pair Is Nothing OrElse _currentStage = PhotoStage.Archive Then Return
-            Dim ans As DialogResult = MessageBox.Show(Me, "この日付フォルダを次のアーカイブ段階へ移動し、Excel台帳を更新しますか？", "Step 6 確認", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+            If AppWindowManager.IsDateMoving(_pair.DateFolderName) Then
+                Dim activeDlg As ArchiveMoveProgressDialog = AppWindowManager.FindActiveMoveDialogForDate(_pair.DateFolderName)
+                MessageBox.Show(Me, "この日付フォルダは現在アーカイブ移動を実行中です。", "アーカイブ移動中", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                If activeDlg IsNot Nothing AndAlso Not activeDlg.IsDisposed Then
+                    AppWindowManager.BringFormToFront(activeDlg)
+                End If
+                Return
+            End If
+
+            Dim nextStageLabel As String = If(_currentStage = PhotoStage.Working, "作業完了後 (G:)", "長期アーカイブ (J:/L:)")
+            Dim ans As DialogResult = MessageBox.Show(Me,
+                                                      String.Format("この日付フォルダ（{0}）を「{1}」へ移動し、SQLite DB・Excel台帳を更新しますか？{2}（移動は別ウィンドウで実行され、移動中も他画面を操作できます）",
+                                                                    _pair.DateFolderName, nextStageLabel, Environment.NewLine),
+                                                      "Step 7 確認", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
             If ans <> DialogResult.Yes Then Return
             Try
-                AppLogger.Write("DailyWorkflowForm", String.Format("Step6 段階移動開始: Date={0}, CurrentStage={1}", _pair.DateFolderName, _currentStage.ToString()), "INFO")
-                Dim moved As Integer = WorkflowStepsService.ExecuteStep5AdvanceStage(_pair.DateFolderName, _currentStage, _pair.ImportFolder, _pair.RawFolder, _pair.DevFolder, _cfg)
-                AppLogger.Write("DailyWorkflowForm", String.Format("Step6 段階移動完了: Date={0}, MovedRoots={1}", _pair.DateFolderName, moved), "INFO")
-                AppWindowManager.NotifyStageChanged()
-                MessageBox.Show(Me, String.Format("移動完了しました（{0}ルート）。", moved), "Step 6 完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
-                Close()
+                Dim dateFolderName As String = _pair.DateFolderName
+                Dim stageSnapshot As PhotoStage = _currentStage
+                Dim impPath As String = _pair.ImportFolder
+                Dim rawPath As String = _pair.RawFolder
+                Dim devPath As String = _pair.DevFolder
+                Dim cfgSnapshot As AppConfig = _cfg
+
+                AppLogger.Write("DailyWorkflowForm", String.Format("Step7 バックグラウンド段階移動開始: Date={0}, CurrentStage={1}", dateFolderName, stageSnapshot.ToString()), "INFO")
+                AppWindowManager.StartBackgroundArchiveMove(
+                    String.Format("Step 7: アーカイブ移動（{0} へ）", nextStageLabel),
+                    String.Format("対象: {0}  →  {1}", dateFolderName, nextStageLabel),
+                    New String() {dateFolderName},
+                    Function(logCb, progCb, cancelCb) WorkflowStepsService.ExecuteStep5AdvanceStage(
+                        dateFolderName, stageSnapshot, impPath, rawPath, devPath, cfgSnapshot, logCb, progCb, cancelCb),
+                    Nothing,
+                    Nothing,
+                    Sub(completedDlg)
+                        If completedDlg.LastError IsNot Nothing Then
+                            AppLogger.WriteError("DailyWorkflowForm", completedDlg.LastError, "Step7.BackgroundMove")
+                        ElseIf completedDlg.WasCancelled Then
+                            AppLogger.Write("DailyWorkflowForm", String.Format("Step7 段階移動を中止しました: Date={0}", dateFolderName), "WARN")
+                        Else
+                            Dim filesCnt As Integer = If(completedDlg.LastProgress IsNot Nothing, completedDlg.LastProgress.TotalFiles, 0)
+                            AppLogger.Write("DailyWorkflowForm", String.Format("Step7 段階移動完了: Date={0}, MovedRoots={1}, Files={2}", dateFolderName, completedDlg.MovedCount, filesCnt), "INFO")
+                        End If
+                    End Sub)
+
+                ' 移動対象となるこの日付のワークフロー画面・プロパティ画面のみ閉じ、他画面の操作を継続可能にする
+                AppWindowManager.CloseOpenEditorsAndWorkflowsForDates(New String() {dateFolderName})
+                If Not IsDisposed Then Close()
             Catch ex As Exception
-                ErrorReportDialog.ShowError(Me, "Step 6 エラー", "DailyWorkflowForm", ex, "btnStep5_Click")
+                ErrorReportDialog.ShowError(Me, "Step 7 エラー", "DailyWorkflowForm", ex, "btnStep5_Click")
             End Try
         End Sub
 
@@ -966,6 +1266,30 @@ Namespace Forms
             Catch ex As Exception
                 AppLogger.WriteError("DailyWorkflowForm", ex, "SendSelectedToGigaFile")
                 MessageBox.Show(Me, "ギガファイル便画面の表示中にエラーが発生しました: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            End Try
+        End Sub
+
+        Private Sub SendSelectedToPicolin()
+            Dim meta As TreeNodeMeta = GetSelectedNodeMeta()
+            Dim pathStr As String = If(meta IsNot Nothing, meta.FolderPath, ResolvePreferredSubFolderPath(""))
+            If String.IsNullOrWhiteSpace(pathStr) OrElse Not Directory.Exists(pathStr) Then
+                MessageBox.Show(Me, "Picolin 連携を行うフォルダをツリーから選択してください。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            Try
+                Using dlg As New PicolinAssistDialog(_cfg, New String() {pathStr})
+                    dlg.OnOpenMessageComposer =
+                        Sub(folders As List(Of String), linkType As String, pw As String, exp As String)
+                            Using compDlg As New MessageComposerForm(folders, _cfg, linkType, pw, exp)
+                                compDlg.ShowDialog(dlg)
+                            End Using
+                        End Sub
+                    dlg.ShowDialog(Me)
+                End Using
+                ReloadTree(If(meta IsNot Nothing, meta.RelSubPath, ""))
+            Catch ex As Exception
+                AppLogger.WriteError("DailyWorkflowForm", ex, "SendSelectedToPicolin")
+                MessageBox.Show(Me, "Picolin 連携画面の表示中にエラーが発生しました: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
             End Try
         End Sub
 
@@ -1073,12 +1397,81 @@ Namespace Forms
             End Try
         End Sub
 
+        Private Async Sub OnCtxCopyImportMegaClick(sender As Object, e As EventArgs)
+            Dim meta As TreeNodeMeta = GetSelectedNodeMeta()
+            Dim relSub As String = If(meta IsNot Nothing, If(meta.RelSubPath, "").Trim().Trim("\"c, "/"c), "")
+            Dim importDir As String = ""
+            If _pair IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(_pair.ImportFolder) Then
+                importDir = If(String.IsNullOrWhiteSpace(relSub), _pair.ImportFolder, Path.Combine(_pair.ImportFolder, relSub))
+            End If
+            If String.IsNullOrWhiteSpace(importDir) OrElse Not Directory.Exists(importDir) Then
+                MessageBox.Show(Me, "選択フォルダに対応する取込後（Import）フォルダが見つかりません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            If Not MegaService.HasRealDataFiles(importDir) Then
+                MessageBox.Show(Me, String.Format("取込後フォルダ「{0}」に実ファイルが存在しません。", Path.GetFileName(importDir)), "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+
+            Cursor = Cursors.WaitCursor
+            If _lblMegaStatusBar IsNot Nothing Then
+                _lblMegaStatusBar.Text = String.Format("取込後MEGAリンク取得中（非保存・コピー専用）: {0}", Path.GetFileName(importDir))
+            End If
+            Try
+                Dim res As MegaExportResult = Nothing
+                Using MegaBackgroundQueueService.BeginBusyScope()
+                    Using cts As New CancellationTokenSource(TimeSpan.FromSeconds(65))
+                        res = Await MegaService.GetOrCreateImportShareLinkAsync(importDir, _cfg, Nothing, cts.Token)
+                    End Using
+                End Using
+
+                If res IsNot Nothing AndAlso res.Success AndAlso Not String.IsNullOrWhiteSpace(res.ShareUrl) Then
+                    Clipboard.SetText(res.ShareUrl.Trim())
+                    MessageBox.Show(Me,
+                        "取込後フォルダのMEGAリンクを取得し、クリップボードへコピーしました。" & ControlChars.CrLf &
+                        "※写真情報.txt・DB・台帳には保存していません。" & ControlChars.CrLf & ControlChars.CrLf &
+                        res.ShareUrl,
+                        "取込後MEGAリンクコピー完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                Else
+                    Dim diag As String = If(res IsNot Nothing, res.Diagnostics, "詳細不明")
+                    MessageBox.Show(Me,
+                        "取込後フォルダのMEGAリンクを取得できませんでした。" & ControlChars.CrLf &
+                        "（設定画面の「取込後MEGAリモート」もご確認ください）" & ControlChars.CrLf & ControlChars.CrLf &
+                        diag,
+                        "MEGA取得失敗", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                End If
+            Catch ex As Exception
+                AppLogger.WriteError("DailyWorkflowForm", ex, "OnCtxCopyImportMegaClick")
+                MessageBox.Show(Me, "取込後MEGAリンクの取得中にエラーが発生しました: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            Finally
+                Cursor = Cursors.Default
+                UpdateMegaQueueStatusLabel(MegaBackgroundQueueService.GetCurrentStatus())
+            End Try
+        End Sub
+
         Private Sub CollectRealFoldersRecursive(node As TreeNode, folderList As List(Of String), seen As HashSet(Of String))
             If node Is Nothing Then Return
             Dim meta As TreeNodeMeta = TryCast(node.Tag, TreeNodeMeta)
+
+            ' 子・孫フォルダが存在する場合は原則リーフ（子、孫があれば孫）を優先して収集する
+            Dim hasChildFolderNode As Boolean = False
+            For Each child As TreeNode In node.Nodes
+                Dim childMeta As TreeNodeMeta = TryCast(child.Tag, TreeNodeMeta)
+                If childMeta IsNot Nothing AndAlso Not childMeta.IsPersonNode Then
+                    hasChildFolderNode = True
+                    Exit For
+                End If
+            Next
+
             If meta IsNot Nothing AndAlso Not meta.IsPersonNode AndAlso Not String.IsNullOrWhiteSpace(meta.FolderPath) Then
-                If Not meta.IsDateRoot OrElse Not String.IsNullOrWhiteSpace(FindExistingPhotoInfoTxt("")) Then
-                    If seen.Add(meta.FolderPath) Then folderList.Add(meta.FolderPath)
+                Dim shouldInclude As Boolean
+                If meta.IsDateRoot Then
+                    shouldInclude = (Not hasChildFolderNode) OrElse Not String.IsNullOrWhiteSpace(FindExistingPhotoInfoTxt(""))
+                Else
+                    shouldInclude = (Not hasChildFolderNode) OrElse Not String.IsNullOrWhiteSpace(FindExistingPhotoInfoTxt(meta.RelSubPath))
+                End If
+                If shouldInclude AndAlso seen.Add(meta.FolderPath) Then
+                    folderList.Add(meta.FolderPath)
                 End If
             End If
             For Each child As TreeNode In node.Nodes
@@ -1107,6 +1500,7 @@ Namespace Forms
                     dlg.ShowDialog(Me)
                 End Using
                 ReloadTree()
+                EnqueueCurrentDateDevFoldersForMega()
             Catch ex As Exception
                 AppLogger.WriteError("DailyWorkflowForm", ex, "OpenMessageComposerForDate")
                 MessageBox.Show(Me, "メッセージ作成画面の実行中にエラーが発生しました: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
@@ -1152,6 +1546,10 @@ Namespace Forms
             SendSelectedToGigaFile()
         End Sub
 
+        Private Sub btnSendPicolin_Click(sender As Object, e As EventArgs) Handles btnSendPicolin.Click
+            SendSelectedToPicolin()
+        End Sub
+
         Private Sub btnComposeMessage_Click(sender As Object, e As EventArgs) Handles btnComposeMessage.Click
             OpenMessageComposerForDate()
         End Sub
@@ -1180,8 +1578,16 @@ Namespace Forms
             OpenSelectedPhotoGallery()
         End Sub
 
+        Private Sub mnuCtxImportSort_Click(sender As Object, e As EventArgs) Handles mnuCtxImportSort.Click
+            OpenImportSortDialog()
+        End Sub
+
         Private Sub mnuCtxSendGiga_Click(sender As Object, e As EventArgs) Handles mnuCtxSendGiga.Click
             SendSelectedToGigaFile()
+        End Sub
+
+        Private Sub mnuCtxSendPicolin_Click(sender As Object, e As EventArgs) Handles mnuCtxSendPicolin.Click
+            SendSelectedToPicolin()
         End Sub
 
         Private Sub mnuCtxComposeMessage_Click(sender As Object, e As EventArgs) Handles mnuCtxComposeMessage.Click
@@ -1211,24 +1617,6 @@ Namespace Forms
                 AppLogger.WriteError("DailyWorkflowForm", ex, "btnOpenMaster_Click")
                 MessageBox.Show(Me, "マスター管理画面の起動中にエラーが発生しました: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
             End Try
-        End Sub
-
-        Private Sub btnOpenPsDaily_Click(sender As Object, e As EventArgs) Handles btnOpenPsDaily.Click
-            Dim targetDir As String = ""
-            If _pair IsNot Nothing Then
-                If Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso Directory.Exists(_pair.DevFolder) Then
-                    targetDir = _pair.DevFolder
-                ElseIf Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso Directory.Exists(_pair.ImportFolder) Then
-                    targetDir = _pair.ImportFolder
-                ElseIf Not String.IsNullOrWhiteSpace(_pair.RawFolder) AndAlso Directory.Exists(_pair.RawFolder) Then
-                    targetDir = _pair.RawFolder
-                End If
-            End If
-            If String.IsNullOrWhiteSpace(targetDir) AndAlso Not String.IsNullOrWhiteSpace(_initialPath) AndAlso Directory.Exists(_initialPath) Then
-                targetDir = _initialPath
-            End If
-
-            PsLauncherService.LaunchWithInteractiveFallback(Me, PsLaunchTarget.DailyWorkflow, _cfg, targetDir)
         End Sub
 
     End Class

@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -18,6 +18,13 @@ Namespace Forms
 
     Public Class PhotoThumbnailGalleryDialog
 
+        Public Class GalleryFolderTarget
+            Public Property DisplayLabel As String = ""
+            Public Property Pair As FolderPair
+            Public Property FallbackFolder As String = ""
+            Public Property TitleSuffix As String = ""
+        End Class
+
         Private Class ThumbBatchItem
             Public Property Index As Integer
             Public Property Bitmap As Bitmap
@@ -26,9 +33,17 @@ Namespace Forms
             Public Property FileSizeBytes As Long
         End Class
 
-        Private ReadOnly _pair As FolderPair
-        Private ReadOnly _fallbackFolder As String
-        Private ReadOnly _titleSuffix As String
+        Private _pair As FolderPair
+        Private _fallbackFolder As String
+        Private _titleSuffix As String
+        Private ReadOnly _folderTargets As New List(Of GalleryFolderTarget)()
+        Private _currentFolderIndex As Integer = 0
+        Private _pnlFolderNav As Panel
+        Private _lblFolderNav As Label
+        Private _cmbFolderTarget As ComboBox
+        Private _btnPrevFolder As Button
+        Private _btnNextFolder As Button
+        Private _suppressFolderChange As Boolean = False
         Private _dualSources As DualSampleSourceCollection
         Private _activeSourceKey As String
         Private _selectedIndex As Integer
@@ -59,6 +74,33 @@ Namespace Forms
             InitCommon()
         End Sub
 
+        Public Sub New(folders As IEnumerable(Of GalleryFolderTarget), Optional initialFolderIndex As Integer = 0, Optional initialSourceKey As String = "Dev")
+            If folders IsNot Nothing Then
+                For Each f In folders
+                    If f IsNot Nothing Then _folderTargets.Add(f)
+                Next
+            End If
+            _activeSourceKey = If(initialSourceKey, "Dev")
+            _selectedIndex = 0
+            If _folderTargets.Count > 0 Then
+                _currentFolderIndex = Math.Max(0, Math.Min(_folderTargets.Count - 1, initialFolderIndex))
+                ApplyFolderTarget(_folderTargets(_currentFolderIndex))
+            Else
+                _pair = Nothing
+                _fallbackFolder = ""
+                _titleSuffix = ""
+            End If
+            InitializeComponent()
+            InitCommon()
+        End Sub
+
+        Private Sub ApplyFolderTarget(target As GalleryFolderTarget)
+            If target Is Nothing Then Return
+            _pair = target.Pair
+            _fallbackFolder = If(target.FallbackFolder, "")
+            _titleSuffix = If(Not String.IsNullOrWhiteSpace(target.TitleSuffix), target.TitleSuffix, If(target.DisplayLabel, ""))
+        End Sub
+
         Private Sub InitCommon()
             Try
                 Dim appIcon As System.Drawing.Icon = OsRegistrationService.TryLoadEmbeddedIcon(OsRegistrationService.PhotoToolsIconFileName)
@@ -72,6 +114,10 @@ Namespace Forms
             Catch
             End Try
 
+            If _folderTargets.Count > 1 Then
+                BuildMultiFolderNavBar()
+            End If
+
             pnlBody.BringToFront()
             lblEmptyState.BringToFront()
 
@@ -82,6 +128,108 @@ Namespace Forms
             cmbThumbSize.Items.Add("大 (240×180)")
             cmbThumbSize.SelectedIndex = 1
             _suppressSizeChange = False
+        End Sub
+
+        Private Sub BuildMultiFolderNavBar()
+            _pnlFolderNav = New Panel() With {
+                .Dock = DockStyle.Top,
+                .Height = 38,
+                .BackColor = Color.FromArgb(30, 41, 59),
+                .Padding = New Padding(10, 6, 10, 4)
+            }
+
+            _lblFolderNav = New Label() With {
+                .AutoSize = True,
+                .ForeColor = Color.FromArgb(226, 232, 240),
+                .Font = New Font("Yu Gothic UI", 9.0F, FontStyle.Bold),
+                .Location = New Point(12, 10),
+                .Text = "確認フォルダ:"
+            }
+
+            _cmbFolderTarget = New ComboBox() With {
+                .DropDownStyle = ComboBoxStyle.DropDownList,
+                .Font = New Font("Yu Gothic UI", 9.0F),
+                .Location = New Point(142, 7),
+                .Size = New Size(420, 24),
+                .Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
+            }
+
+            _btnPrevFolder = New Button() With {
+                .Text = "◀ 前フォルダ",
+                .FlatStyle = FlatStyle.Flat,
+                .BackColor = Color.FromArgb(51, 65, 85),
+                .ForeColor = Color.White,
+                .Font = New Font("Yu Gothic UI", 8.5F),
+                .Size = New Size(96, 25),
+                .Location = New Point(572, 6),
+                .Anchor = AnchorStyles.Top Or AnchorStyles.Right,
+                .Cursor = Cursors.Hand
+            }
+            _btnPrevFolder.FlatAppearance.BorderColor = Color.FromArgb(100, 116, 139)
+
+            _btnNextFolder = New Button() With {
+                .Text = "次フォルダ ▶",
+                .FlatStyle = FlatStyle.Flat,
+                .BackColor = Color.FromArgb(51, 65, 85),
+                .ForeColor = Color.White,
+                .Font = New Font("Yu Gothic UI", 8.5F),
+                .Size = New Size(96, 25),
+                .Location = New Point(674, 6),
+                .Anchor = AnchorStyles.Top Or AnchorStyles.Right,
+                .Cursor = Cursors.Hand
+            }
+            _btnNextFolder.FlatAppearance.BorderColor = Color.FromArgb(100, 116, 139)
+
+            _suppressFolderChange = True
+            For i As Integer = 0 To _folderTargets.Count - 1
+                Dim lbl As String = If(String.IsNullOrWhiteSpace(_folderTargets(i).DisplayLabel),
+                                       Path.GetFileName(If(_folderTargets(i).FallbackFolder, "").TrimEnd("\"c, "/"c)),
+                                       _folderTargets(i).DisplayLabel)
+                _cmbFolderTarget.Items.Add(String.Format("[{0}/{1}] {2}", i + 1, _folderTargets.Count, lbl))
+            Next
+            If _currentFolderIndex >= 0 AndAlso _currentFolderIndex < _cmbFolderTarget.Items.Count Then
+                _cmbFolderTarget.SelectedIndex = _currentFolderIndex
+            End If
+            _suppressFolderChange = False
+
+            AddHandler _cmbFolderTarget.SelectedIndexChanged, AddressOf OnFolderTargetSelectedChanged
+            AddHandler _btnPrevFolder.Click, Sub(s, ev) SwitchToFolderIndex(_currentFolderIndex - 1)
+            AddHandler _btnNextFolder.Click, Sub(s, ev) SwitchToFolderIndex(_currentFolderIndex + 1)
+
+            _pnlFolderNav.Controls.Add(_lblFolderNav)
+            _pnlFolderNav.Controls.Add(_cmbFolderTarget)
+            _pnlFolderNav.Controls.Add(_btnPrevFolder)
+            _pnlFolderNav.Controls.Add(_btnNextFolder)
+            Me.Controls.Add(_pnlFolderNav)
+            _pnlFolderNav.BringToFront()
+            UpdateFolderNavState()
+        End Sub
+
+        Private Sub UpdateFolderNavState()
+            If _folderTargets.Count <= 1 OrElse _lblFolderNav Is Nothing Then Return
+            _lblFolderNav.Text = String.Format("確認フォルダ ({0}/{1}):", _currentFolderIndex + 1, _folderTargets.Count)
+            If _btnPrevFolder IsNot Nothing Then _btnPrevFolder.Enabled = (_currentFolderIndex > 0)
+            If _btnNextFolder IsNot Nothing Then _btnNextFolder.Enabled = (_currentFolderIndex < _folderTargets.Count - 1)
+        End Sub
+
+        Private Sub OnFolderTargetSelectedChanged(sender As Object, e As EventArgs)
+            If _suppressFolderChange OrElse _cmbFolderTarget Is Nothing Then Return
+            SwitchToFolderIndex(_cmbFolderTarget.SelectedIndex)
+        End Sub
+
+        Private Sub SwitchToFolderIndex(newIndex As Integer)
+            If _folderTargets.Count <= 1 Then Return
+            If newIndex < 0 OrElse newIndex >= _folderTargets.Count OrElse newIndex = _currentFolderIndex Then Return
+            _currentFolderIndex = newIndex
+            ApplyFolderTarget(_folderTargets(_currentFolderIndex))
+            _selectedIndex = 0
+            If _cmbFolderTarget IsNot Nothing AndAlso _cmbFolderTarget.SelectedIndex <> _currentFolderIndex Then
+                _suppressFolderChange = True
+                _cmbFolderTarget.SelectedIndex = _currentFolderIndex
+                _suppressFolderChange = False
+            End If
+            UpdateFolderNavState()
+            ReloadSourcesAsync(preserveSource:=True)
         End Sub
 
         Public Function GetSelectedSourceKey() As String

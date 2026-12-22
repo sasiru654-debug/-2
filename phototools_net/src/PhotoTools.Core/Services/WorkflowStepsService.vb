@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -34,7 +34,7 @@ Namespace Services
             Return created
         End Function
 
-        ''' <summary>Step 2: 取込元から RAW ファイルを RAW 保存先へ移動し、フォルダ構成を RAW・現像後へ複製</summary>
+        ''' <summary>Step 2/3: 取込元から RAW ファイルを RAW 保存先へ移動し、フォルダ構成を RAW・現像後へ複製</summary>
         Public Shared Function ExecuteStep2DistributeRawAndCloneStructure(importDateFolder As String, rawDateFolder As String, devDateFolder As String, cfg As AppConfig) As Tuple(Of Integer, Integer)
             Dim movedRawCount As Integer = 0
             Dim createdDirs As Integer = 0
@@ -79,6 +79,131 @@ Namespace Services
             Return Tuple.Create(movedRawCount, createdDirs)
         End Function
 
+        ''' <summary>
+        ''' RAW移動・複製前に、取込元配下でファイルが1件も含まれない空サブフォルダ一覧（相対パス）を検出する。
+        ''' 既にRAW側または現像後側にファイルが存在するフォルダは誤削除防止のため除外する。
+        ''' </summary>
+        Public Shared Function FindEmptySubFoldersForStep2(importDateFolder As String,
+                                                           rawDateFolder As String,
+                                                           devDateFolder As String) As List(Of String)
+            Dim result As New List(Of String)()
+            If String.IsNullOrWhiteSpace(importDateFolder) OrElse Not Directory.Exists(importDateFolder) Then
+                Return result
+            End If
+
+            Dim normImp As String = ConfigService.NormalizeDirPath(importDateFolder)
+            Dim normRaw As String = ConfigService.NormalizeDirPath(rawDateFolder)
+            Dim normDev As String = ConfigService.NormalizeDirPath(devDateFolder)
+
+            Dim subDirs As String()
+            Try
+                subDirs = Directory.GetDirectories(normImp, "*", SearchOption.AllDirectories)
+            Catch
+                Return result
+            End Try
+
+            For Each subDir In subDirs
+                Try
+                    Dim di As New DirectoryInfo(subDir)
+                    If (di.Attributes And FileAttributes.Hidden) = FileAttributes.Hidden Then Continue For
+                    If (di.Attributes And FileAttributes.System) = FileAttributes.System Then Continue For
+                Catch
+                    Continue For
+                End Try
+
+                Dim rel As String = If(subDir.Length > normImp.Length, subDir.Substring(normImp.Length).TrimStart("\"c, "/"c), "")
+                If String.IsNullOrWhiteSpace(rel) Then Continue For
+
+                If Not IsDirectoryTreeEmptyOfFiles(subDir) Then Continue For
+
+                If Not String.IsNullOrWhiteSpace(normRaw) Then
+                    Dim rawSub As String = Path.Combine(normRaw, rel)
+                    If Directory.Exists(rawSub) AndAlso Not IsDirectoryTreeEmptyOfFiles(rawSub) Then Continue For
+                End If
+
+                If Not String.IsNullOrWhiteSpace(normDev) Then
+                    Dim devSub As String = Path.Combine(normDev, rel)
+                    If Directory.Exists(devSub) AndAlso Not IsDirectoryTreeEmptyOfFiles(devSub) Then Continue For
+                End If
+
+                result.Add(rel)
+            Next
+
+            result.Sort(AddressOf ImportSortService.NaturalCompareStrings)
+            Return result
+        End Function
+
+        Private Shared Function IsDirectoryTreeEmptyOfFiles(dirPath As String) As Boolean
+            If String.IsNullOrWhiteSpace(dirPath) OrElse Not Directory.Exists(dirPath) Then Return True
+            Try
+                Return Not Directory.EnumerateFiles(dirPath, "*", SearchOption.AllDirectories).Any()
+            Catch
+                Return False
+            End Try
+        End Function
+
+        ''' <summary>
+        ''' 確認済みの空サブフォルダを深い階層から安全に削除する（取込元に加え、RAW・現像後に同名の空フォルダがあれば併せて整理）。
+        ''' ファイルまたは未選択の子フォルダが残っている場合は安全のため削除しない。
+        ''' </summary>
+        Public Shared Function DeleteEmptySubFoldersForStep2(importDateFolder As String,
+                                                             rawDateFolder As String,
+                                                             devDateFolder As String,
+                                                             emptyRelPaths As IEnumerable(Of String),
+                                                             Optional ByRef errors As List(Of String) = Nothing) As Integer
+            If errors Is Nothing Then errors = New List(Of String)()
+            If String.IsNullOrWhiteSpace(importDateFolder) OrElse emptyRelPaths Is Nothing Then Return 0
+
+            Dim normImp As String = ConfigService.NormalizeDirPath(importDateFolder)
+            Dim normRaw As String = ConfigService.NormalizeDirPath(rawDateFolder)
+            Dim normDev As String = ConfigService.NormalizeDirPath(devDateFolder)
+
+            Dim uniqueRels As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+            For Each rawRel In emptyRelPaths
+                Dim cleanRel As String = If(rawRel, "").Trim().Trim("\"c, "/"c)
+                If Not String.IsNullOrWhiteSpace(cleanRel) Then
+                    uniqueRels.Add(cleanRel)
+                End If
+            Next
+
+            Dim sortedDeepFirst As List(Of String) = uniqueRels.
+                OrderByDescending(Function(r) r.Length).
+                ThenBy(Function(r) r, StringComparer.OrdinalIgnoreCase).
+                ToList()
+
+            Dim deletedCount As Integer = 0
+            For Each rel In sortedDeepFirst
+                Dim impDir As String = Path.Combine(normImp, rel)
+                If Directory.Exists(impDir) Then
+                    Try
+                        If Not Directory.EnumerateFileSystemEntries(impDir).Any() Then
+                            Directory.Delete(impDir, False)
+                            deletedCount += 1
+                        End If
+                    Catch ex As Exception
+                        errors.Add(String.Format("{0}: {1}", rel, ex.Message))
+                        Continue For
+                    End Try
+                End If
+
+                ' RAW・現像後側に既に同名の完全空フォルダが存在していれば併せて整理
+                For Each otherRoot In New String() {normRaw, normDev}
+                    If String.IsNullOrWhiteSpace(otherRoot) OrElse Not Directory.Exists(otherRoot) Then Continue For
+                    Dim otherDir As String = Path.Combine(otherRoot, rel)
+                    If Directory.Exists(otherDir) Then
+                        Try
+                            If Not Directory.EnumerateFileSystemEntries(otherDir).Any() Then
+                                Directory.Delete(otherDir, False)
+                            End If
+                        Catch
+                        End Try
+                    End If
+                Next
+            Next
+
+            Return deletedCount
+        End Function
+
         ''' <summary>Step 3: 現像後直下に出力された画像を RAW フォルダ構成に照合して自動振分（メタデータTXT除外・上書き制御・保留理由記録）</summary>
         Public Shared Function ExecuteStep3SweepOnce(devDateFolder As String, rawDateFolder As String, cfg As AppConfig, allowOverwrite As Boolean, fileCache As Dictionary(Of String, String)) As Step3SweepResult
             Dim res As New Step3SweepResult()
@@ -107,6 +232,13 @@ Namespace Services
                 If Not cfg.IsImageExtension(ext) Then Continue For
 
                 Dim ticks As Long = File.GetLastWriteTimeUtc(imgFile).Ticks
+
+                ' 現像ソフト書き出し中（ロック中）のファイルは破損防止のため保留し、書き込み完了後に再処理
+                If IsFileWriteLocked(imgFile) Then
+                    AddHoldWithDedup(res, imgFile, fileName, "書き出し中・使用中のため待機（書き込み完了後に再試行）", ticks, fileCache)
+                    Continue For
+                End If
+
                 Dim core As String = CanonNameNormalizer.GetCoreImageName(fileName)
                 Dim targetRelSub As String = Nothing
 
@@ -130,10 +262,19 @@ Namespace Services
                     If File.Exists(dstFile) Then File.Delete(dstFile)
                     File.Move(imgFile, dstFile)
                     res.MovedCount += 1
+                    res.ProcessedItems.Add(New Step3ProcessedItem() With {
+                        .FileName = fileName,
+                        .SourceStage = Step3FlowStage.DevRoot,
+                        .TargetStage = Step3FlowStage.SortedSubFolder,
+                        .TargetSubFolder = targetRelSub,
+                        .ProcessedAt = DateTime.Now
+                    })
                     res.Logs.Add(String.Format("[振分完了] {0} -> {1}", fileName, targetRelSub))
                     If fileCache IsNot Nothing Then fileCache.Remove(imgFile)
+                Catch ex As IOException
+                    AddHoldWithDedup(res, imgFile, fileName, "書き出し中またはロック中のため待機: " & ex.Message, ticks, fileCache, Step3FlowStage.DevRoot)
                 Catch ex As Exception
-                    AddHoldWithDedup(res, imgFile, fileName, "移動エラー: " & ex.Message, ticks, fileCache)
+                    AddHoldWithDedup(res, imgFile, fileName, "移動エラー: " & ex.Message, ticks, fileCache, Step3FlowStage.DevRoot)
                 End Try
             Next
 
@@ -177,25 +318,32 @@ Namespace Services
 
                 ' 現像ソフト書き出し中（ロック中）のファイルは破損防止のため次回サイクルへ先送り
                 If IsFileWriteLocked(imgFile) Then
-                    AddHoldWithDedup(res, imgFile, fileName, "[出力先移動] 書き出し中・使用中のため待機（次回再試行）", ticks, fileCache)
+                    AddHoldWithDedup(res, imgFile, fileName, "[出力先移動] 書き出し中・使用中のため待機（次回再試行）", ticks, fileCache, Step3FlowStage.FixedOutput)
                     Continue For
                 End If
 
                 Dim dstFile As String = Path.Combine(devDateFolder, fileName)
                 If File.Exists(dstFile) AndAlso Not allowOverwrite Then
-                    AddHoldWithDedup(res, imgFile, fileName, "[出力先移動] 現像後フォルダ直下に同名ファイルが存在するためスキップ（上書きオフ）", ticks, fileCache)
+                    AddHoldWithDedup(res, imgFile, fileName, "[出力先移動] 現像後フォルダ直下に同名ファイルが存在するためスキップ（上書きオフ）", ticks, fileCache, Step3FlowStage.FixedOutput)
                     Continue For
                 End If
 
                 Try
                     File.Move(imgFile, dstFile, overwrite:=True)
                     res.MovedToDevCount += 1
+                    res.ProcessedItems.Add(New Step3ProcessedItem() With {
+                        .FileName = fileName,
+                        .SourceStage = Step3FlowStage.FixedOutput,
+                        .TargetStage = Step3FlowStage.DevRoot,
+                        .TargetSubFolder = "",
+                        .ProcessedAt = DateTime.Now
+                    })
                     res.Logs.Add(String.Format("[出力先移動] {0} -> 現像後直下", fileName))
                     If fileCache IsNot Nothing Then fileCache.Remove(imgFile)
                 Catch ex As IOException
-                    AddHoldWithDedup(res, imgFile, fileName, "[出力先移動] 書き出し中またはロック中のため待機: " & ex.Message, ticks, fileCache)
+                    AddHoldWithDedup(res, imgFile, fileName, "[出力先移動] 書き出し中またはロック中のため待機: " & ex.Message, ticks, fileCache, Step3FlowStage.FixedOutput)
                 Catch ex As Exception
-                    AddHoldWithDedup(res, imgFile, fileName, "[出力先移動] 移動エラー: " & ex.Message, ticks, fileCache)
+                    AddHoldWithDedup(res, imgFile, fileName, "[出力先移動] 移動エラー: " & ex.Message, ticks, fileCache, Step3FlowStage.FixedOutput)
                 End Try
             Next
 
@@ -216,12 +364,14 @@ Namespace Services
                 Dim moveRes As Step3SweepResult = ExecuteStep3MoveFromOutputFolder(cfg.DevelopOutputFolder, devDateFolder, cfg, allowOverwrite, fileCache)
                 combined.MovedToDevCount += moveRes.MovedToDevCount
                 combined.HoldItems.AddRange(moveRes.HoldItems)
+                combined.ProcessedItems.AddRange(moveRes.ProcessedItems)
                 combined.Logs.AddRange(moveRes.Logs)
             End If
 
             Dim sortRes As Step3SweepResult = ExecuteStep3SweepOnce(devDateFolder, rawDateFolder, cfg, allowOverwrite, fileCache)
             combined.MovedCount += sortRes.MovedCount
             combined.HoldItems.AddRange(sortRes.HoldItems)
+            combined.ProcessedItems.AddRange(sortRes.ProcessedItems)
             combined.Logs.AddRange(sortRes.Logs)
             Return combined
         End Function
@@ -240,11 +390,18 @@ Namespace Services
             End Try
         End Function
 
-        Private Shared Sub AddHoldWithDedup(res As Step3SweepResult, fullPath As String, fileName As String, reason As String, ticks As Long, fileCache As Dictionary(Of String, String))
+        Private Shared Sub AddHoldWithDedup(res As Step3SweepResult,
+                                            fullPath As String,
+                                            fileName As String,
+                                            reason As String,
+                                            ticks As Long,
+                                            fileCache As Dictionary(Of String, String),
+                                            Optional sourceStage As Step3FlowStage = Step3FlowStage.DevRoot)
             res.HoldItems.Add(New Step3HoldItem() With {
                 .FilePath = fullPath,
                 .FileName = fileName,
                 .Reason = reason,
+                .SourceStage = sourceStage,
                 .LastWriteTicks = ticks,
                 .DetectedAt = DateTime.Now
             })
@@ -485,7 +642,15 @@ Namespace Services
         End Function
 
         ''' <summary>Step 5: 作業用→作業完了後→長期アーカイブの2段階移動（既アーカイブ時はブロック）</summary>
-        Public Shared Function ExecuteStep5AdvanceStage(dateKey As String, currentStage As PhotoStage, importDateFolder As String, rawDateFolder As String, devDateFolder As String, cfg As AppConfig) As Integer
+        Public Shared Function ExecuteStep5AdvanceStage(dateKey As String,
+                                                        currentStage As PhotoStage,
+                                                        importDateFolder As String,
+                                                        rawDateFolder As String,
+                                                        devDateFolder As String,
+                                                        cfg As AppConfig,
+                                                        Optional progressLog As Action(Of String) = Nothing,
+                                                        Optional progressCallback As Action(Of ArchiveMoveProgressInfo) = Nothing,
+                                                        Optional cancelCheck As Func(Of Boolean) = Nothing) As Integer
             If currentStage = PhotoStage.Archive Then
                 Throw New InvalidOperationException("既に長期アーカイブ段階のため、これ以上のアーカイブ移動はできません。")
             End If
@@ -497,7 +662,7 @@ Namespace Services
                 .RawPath = rawDateFolder,
                 .DevPath = devDateFolder
             }
-            Return MasterStageService.MoveDateRecord(rec, nextStage, cfg)
+            Return MasterStageService.MoveDateRecord(rec, nextStage, cfg, progressLog, progressCallback, cancelCheck)
         End Function
 
         ''' <summary>子フォルダ名の3ルート一括リネーム同期＆台帳追従</summary>

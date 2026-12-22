@@ -5,16 +5,19 @@ import SystemSpecTab from './components/SystemSpecTab';
 import SettingsCustomizerTab from './components/SettingsCustomizerTab';
 import FileExplorerTab, { type PackageEdition, type PackageFile } from './components/FileExplorerTab';
 import VerificationChecklistTab from './components/VerificationChecklistTab';
+import ManualViewerTab from './components/ManualViewerTab';
 
-type ActiveTab = 'verify' | 'report' | 'spec' | 'settings' | 'files';
+type ActiveTab = 'manual' | 'verify' | 'report' | 'spec' | 'settings' | 'files';
 
 interface FilesApiResponse {
   edition?: PackageEdition;
+  appVersion?: string;
   files: PackageFile[];
   defaultSettingsIni: string;
 }
 
 const NAV_TABS: Array<{ id: ActiveTab; label: string }> = [
+  { id: 'manual', label: '説明書・ヘルプ' },
   { id: 'verify', label: '機能確認・メモ' },
   { id: 'report', label: '修復レポート' },
   { id: 'spec', label: '全体仕様・図解' },
@@ -23,7 +26,7 @@ const NAV_TABS: Array<{ id: ActiveTab; label: string }> = [
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('verify');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('manual');
   const [edition, setEdition] = useState<PackageEdition>('vbnet');
   const [psFiles, setPsFiles] = useState<PackageFile[]>([]);
   const [vbnetFiles, setVbnetFiles] = useState<PackageFile[]>([]);
@@ -37,6 +40,7 @@ export default function App() {
   const [selectedLegacyPath, setSelectedLegacyPath] = useState('README.txt');
   const [isLoading, setIsLoading] = useState(true);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [vbnetVersion, setVbnetVersion] = useState('1.5.0.0');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
 
@@ -69,6 +73,7 @@ export default function App() {
 
         setPsFiles(psData.files);
         setVbnetFiles(vbData.files);
+        if (vbData.appVersion) setVbnetVersion(vbData.appVersion);
         setGigafileFiles(gigaData.files);
         setLegacyFiles(legacyData.files);
         setDefaultSettingsIni(psData.defaultSettingsIni);
@@ -141,12 +146,16 @@ export default function App() {
         if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
           throw new Error('サーバーから有効なZIPデータを受信できませんでした。ページを再読み込みして再度お試しください。');
         }
+        const headerVer = res.headers.get('X-PhotoTools-Version')?.trim() || vbnetVersion;
+        if (ed === 'vbnet' && headerVer) {
+          setVbnetVersion(headerVer);
+        }
         const blob = new Blob([buffer], { type: 'application/zip' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         const downloadName =
           ed === 'vbnet'
-            ? 'PhotoTools_Net.zip'
+            ? `PhotoTools_Net_v${headerVer}.zip`
             : ed === 'gigafile'
               ? 'GigaFileUploader_CrossOS.zip'
               : ed === 'legacy'
@@ -163,7 +172,7 @@ export default function App() {
         }, 60000);
         setNoticeMessage(
           ed === 'vbnet'
-            ? 'PhotoTools_Net.zip のダウンロードを開始しました（標準版 / D:\\PhotoTools 統合導入・動作/エラーログ対応）。'
+            ? `${downloadName} のダウンロードを開始しました（標準版 v${headerVer} / D:\\PhotoTools 統合導入対応）。`
             : ed === 'gigafile'
               ? 'GigaFileUploader_CrossOS.zip のダウンロードを開始しました（Mac / Linux / Windows 単体配布版・実行権限付き）。'
               : ed === 'legacy'
@@ -177,7 +186,7 @@ export default function App() {
         setIsDownloading(false);
       }
     },
-    [edition, settingsIni]
+    [edition, settingsIni, vbnetVersion]
   );
 
   const isSettingsCustomized = settingsIni.trim() !== defaultSettingsIni.trim();
@@ -287,7 +296,7 @@ export default function App() {
                 {isDownloading
                   ? 'ZIP作成中...'
                   : edition === 'vbnet'
-                    ? 'VB.NET版 ZIP'
+                    ? `VB.NET版 ZIP (v${vbnetVersion})`
                     : edition === 'gigafile'
                       ? 'ギガ便単体 ZIP'
                       : edition === 'legacy'
@@ -323,6 +332,7 @@ export default function App() {
           </div>
         ) : (
           <>
+            {activeTab === 'manual' && <ManualViewerTab />}
             {activeTab === 'verify' && (
               <VerificationChecklistTab onSelectFile={handleSelectFileFromReport} />
             )}

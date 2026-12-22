@@ -1,4 +1,4 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
 
 Imports System
@@ -17,21 +17,40 @@ Namespace Forms
 
         Private ReadOnly _imagePaths As List(Of String)
         Private ReadOnly _sourceLabel As String
+        Private ReadOnly _onDeleteRequested As Func(Of Integer, Boolean)
+        Private _btnDeleteCurrent As Button = Nothing
         Private _currentIndex As Integer
         Private _loadGeneration As Integer = 0
 
         Public Sub New()
             _imagePaths = New List(Of String)()
             _sourceLabel = ""
+            _onDeleteRequested = Nothing
             _currentIndex = 0
             InitializeComponent()
         End Sub
 
-        Public Sub New(imagePaths As IList(Of String), initialIndex As Integer, sourceLabel As String)
+        Public Sub New(imagePaths As IList(Of String), initialIndex As Integer, sourceLabel As String, Optional onDeleteRequested As Func(Of Integer, Boolean) = Nothing)
             _imagePaths = If(imagePaths IsNot Nothing, New List(Of String)(imagePaths), New List(Of String)())
             _sourceLabel = If(sourceLabel, "")
+            _onDeleteRequested = onDeleteRequested
             _currentIndex = If(_imagePaths.Count > 0, Math.Max(0, Math.Min(initialIndex, _imagePaths.Count - 1)), 0)
             InitializeComponent()
+            If _onDeleteRequested IsNot Nothing Then
+                _btnDeleteCurrent = New Button() With {
+                    .BackColor = Color.FromArgb(185, 28, 28),
+                    .FlatStyle = FlatStyle.Flat,
+                    .Font = New Font("Yu Gothic UI", 9.0!, FontStyle.Bold, GraphicsUnit.Point),
+                    .ForeColor = Color.White,
+                    .Location = New Point(288, 11),
+                    .Name = "btnDeleteCurrent",
+                    .Size = New Size(138, 34),
+                    .Text = "削除予定 (Del)",
+                    .UseVisualStyleBackColor = False
+                }
+                AddHandler _btnDeleteCurrent.Click, AddressOf btnDeleteCurrent_Click
+                pnlBottom.Controls.Add(_btnDeleteCurrent)
+            End If
             Try
                 Dim appIcon As System.Drawing.Icon = OsRegistrationService.TryLoadEmbeddedIcon(OsRegistrationService.PhotoToolsIconFileName)
                 If appIcon IsNot Nothing Then Me.Icon = appIcon
@@ -156,18 +175,56 @@ Namespace Forms
             Close()
         End Sub
 
-        Private Sub SampleImageViewerDialog_KeyDown(sender As Object, e As KeyEventArgs) Handles MyBase.KeyDown
-            If e.KeyCode = Keys.Escape Then
-                Close()
-                e.Handled = True
-            ElseIf e.KeyCode = Keys.Left Then
-                NavigateDelta(-1)
-                e.Handled = True
-            ElseIf e.KeyCode = Keys.Right Then
+        Private Sub btnDeleteCurrent_Click(sender As Object, e As EventArgs)
+            TriggerDeleteCurrent()
+        End Sub
+
+        Private Sub TriggerDeleteCurrent()
+            If _onDeleteRequested Is Nothing Then Return
+            If _imagePaths.Count = 0 OrElse _currentIndex < 0 OrElse _currentIndex >= _imagePaths.Count Then Return
+
+            Dim removed As Boolean = _onDeleteRequested(_currentIndex)
+            If removed Then
+                _imagePaths.RemoveAt(_currentIndex)
+                If _imagePaths.Count = 0 Then
+                    Close()
+                    Return
+                End If
+                If _currentIndex >= _imagePaths.Count Then
+                    _currentIndex = _imagePaths.Count - 1
+                End If
+                Dim multi As Boolean = (_imagePaths.Count > 1)
+                btnPrev.Enabled = multi
+                btnNext.Enabled = multi
+                ShowCurrentImageAsync()
+            ElseIf _imagePaths.Count > 1 Then
                 NavigateDelta(1)
-                e.Handled = True
             End If
         End Sub
+
+        Protected Overrides Function ProcessCmdKey(ByRef msg As Message, keyData As Keys) As Boolean
+            Dim keyCode As Keys = keyData And Keys.KeyCode
+            Dim hasMod As Boolean = ((keyData And (Keys.Control Or Keys.Alt)) <> Keys.None)
+            If Not hasMod Then
+                Select Case keyCode
+                    Case Keys.Escape
+                        Close()
+                        Return True
+                    Case Keys.Left
+                        NavigateDelta(-1)
+                        Return True
+                    Case Keys.Right
+                        NavigateDelta(1)
+                        Return True
+                    Case Keys.Delete
+                        If _onDeleteRequested IsNot Nothing Then
+                            TriggerDeleteCurrent()
+                            Return True
+                        End If
+                End Select
+            End If
+            Return MyBase.ProcessCmdKey(msg, keyData)
+        End Function
 
         Private Sub SampleImageViewerDialog_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
             _loadGeneration += 1
