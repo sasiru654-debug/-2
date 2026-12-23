@@ -19,6 +19,7 @@ Namespace Services
         Public Property SourceDirectory As String = ""
         Public Property ImagePaths As List(Of String) = New List(Of String)()
         Public Property RawFileCount As Integer = 0
+        Public Property IsRawFallback As Boolean = False
     End Class
 
     Public Class SampleImageLoadResult
@@ -68,8 +69,15 @@ Namespace Services
         Private Sub New()
         End Sub
 
+        Public Shared Function IsRawFile(filePath As String) As Boolean
+            If String.IsNullOrWhiteSpace(filePath) Then Return False
+            Dim ext As String = Path.GetExtension(filePath)
+            Return (Not String.IsNullOrEmpty(ext)) AndAlso RawExtensions.Contains(ext)
+        End Function
+
         ''' <summary>
         ''' 現像後・取込元の両フォルダを同時にスキャンし、切替表示可能なコレクションを返す。
+        ''' JPEG等の通常画像が存在する場合はそれらのみを対象とし、通常画像が無い場合のみ RAW を表示対象にする。
         ''' </summary>
         Public Shared Function ResolveBothSources(pair As FolderPair, Optional fallbackFolder As String = "") As DualSampleSourceCollection
             Dim res As New DualSampleSourceCollection()
@@ -82,12 +90,14 @@ Namespace Services
             If Not String.IsNullOrWhiteSpace(devDir) AndAlso Directory.Exists(devDir) Then
                 res.DevExists = True
                 Dim devRaw As Integer = 0
-                Dim devImgs As List(Of String) = CollectImagesInDirectory(devDir, devRaw)
+                Dim devIsRaw As Boolean = False
+                Dim devImgs As List(Of String) = CollectImagesInDirectory(devDir, devRaw, devIsRaw)
                 res.DevCollection = New SampleImageCollection() With {
                     .SourceLabel = "現像後",
                     .SourceDirectory = devDir,
                     .ImagePaths = devImgs,
-                    .RawFileCount = devRaw
+                    .RawFileCount = devRaw,
+                    .IsRawFallback = devIsRaw
                 }
             End If
 
@@ -95,12 +105,14 @@ Namespace Services
                Not String.Equals(impDir, devDir, StringComparison.OrdinalIgnoreCase) Then
                 res.ImportExists = True
                 Dim impRaw As Integer = 0
-                Dim impImgs As List(Of String) = CollectImagesInDirectory(impDir, impRaw)
+                Dim impIsRaw As Boolean = False
+                Dim impImgs As List(Of String) = CollectImagesInDirectory(impDir, impRaw, impIsRaw)
                 res.ImportCollection = New SampleImageCollection() With {
                     .SourceLabel = "取込元",
                     .SourceDirectory = impDir,
                     .ImagePaths = impImgs,
-                    .RawFileCount = impRaw
+                    .RawFileCount = impRaw,
+                    .IsRawFallback = impIsRaw
                 }
             End If
 
@@ -117,17 +129,26 @@ Namespace Services
 
             If Not String.IsNullOrWhiteSpace(extraDir) Then
                 Dim fbRaw As Integer = 0
-                Dim fbImgs As List(Of String) = CollectImagesInDirectory(extraDir, fbRaw)
+                Dim fbIsRaw As Boolean = False
+                Dim fbImgs As List(Of String) = CollectImagesInDirectory(extraDir, fbRaw, fbIsRaw)
                 res.FallbackCollection = New SampleImageCollection() With {
                     .SourceLabel = "対象フォルダ",
                     .SourceDirectory = extraDir,
                     .ImagePaths = fbImgs,
-                    .RawFileCount = fbRaw
+                    .RawFileCount = fbRaw,
+                    .IsRawFallback = fbIsRaw
                 }
             End If
 
-            ' 既定表示ソース: 現像後優先 → 取込元 → 対象フォルダ
-            If res.DevCollection.ImagePaths.Count > 0 Then
+            ' 既定表示ソース: 通常画像あり（現像後 → 取込元 → 対象フォルダ）を最優先し、
+            ' いずれにも通常画像が無い場合のみ RAW フォールバック（現像後 → 取込元 → 対象フォルダ）を選択
+            If res.DevCollection.ImagePaths.Count > 0 AndAlso Not res.DevCollection.IsRawFallback Then
+                res.DefaultSourceKey = "Dev"
+            ElseIf res.ImportCollection.ImagePaths.Count > 0 AndAlso Not res.ImportCollection.IsRawFallback Then
+                res.DefaultSourceKey = "Import"
+            ElseIf res.FallbackCollection.ImagePaths.Count > 0 AndAlso Not res.FallbackCollection.IsRawFallback Then
+                res.DefaultSourceKey = "Fallback"
+            ElseIf res.DevCollection.ImagePaths.Count > 0 Then
                 res.DefaultSourceKey = "Dev"
             ElseIf res.ImportCollection.ImagePaths.Count > 0 Then
                 res.DefaultSourceKey = "Import"
@@ -163,20 +184,22 @@ Namespace Services
             Return best
         End Function
 
-        Private Shared Function CollectImagesInDirectory(dirPath As String, ByRef rawCount As Integer) As List(Of String)
+        Private Shared Function CollectImagesInDirectory(dirPath As String, ByRef rawCount As Integer, ByRef isRawFallback As Boolean) As List(Of String)
             rawCount = 0
-            Dim result As New List(Of String)()
-            If String.IsNullOrWhiteSpace(dirPath) OrElse Not Directory.Exists(dirPath) Then Return result
+            isRawFallback = False
+            Dim previewList As New List(Of String)()
+            Dim rawList As New List(Of String)()
+            If String.IsNullOrWhiteSpace(dirPath) OrElse Not Directory.Exists(dirPath) Then Return previewList
 
             Try
-                ScanSingleDir(dirPath, result, rawCount)
-                If result.Count = 0 Then
+                ScanSingleDir(dirPath, previewList, rawList)
+                If previewList.Count = 0 Then
                     For Each subDir In Directory.EnumerateDirectories(dirPath)
                         Try
                             Dim di As New DirectoryInfo(subDir)
                             If (di.Attributes And FileAttributes.Hidden) = FileAttributes.Hidden Then Continue For
                             If (di.Attributes And FileAttributes.System) = FileAttributes.System Then Continue For
-                            ScanSingleDir(subDir, result, rawCount)
+                            ScanSingleDir(subDir, previewList, rawList)
                         Catch
                             ' アクセス不可サブフォルダは無視
                         End Try
@@ -186,47 +209,75 @@ Namespace Services
                 ' ディレクトリ列挙失敗時は空返却
             End Try
 
-            If result.Count > 1 Then
-                result.Sort(AddressOf CompareNaturalPaths)
+            rawCount = rawList.Count
+            If previewList.Count > 0 Then
+                If previewList.Count > 1 Then
+                    previewList.Sort(AddressOf CompareNaturalPaths)
+                End If
+                Return previewList
             End If
-            Return result
+
+            If rawList.Count > 0 Then
+                isRawFallback = True
+                If rawList.Count > 1 Then
+                    rawList.Sort(AddressOf CompareNaturalPaths)
+                End If
+                Return rawList
+            End If
+
+            Return previewList
         End Function
 
-        Private Shared Sub ScanSingleDir(dirPath As String, previewList As List(Of String), ByRef rawCount As Integer)
+        Private Shared Sub ScanSingleDir(dirPath As String, previewList As List(Of String), rawList As List(Of String))
             For Each f In Directory.EnumerateFiles(dirPath)
                 Dim ext As String = Path.GetExtension(f)
                 If String.IsNullOrEmpty(ext) Then Continue For
                 If PreviewExtensions.Contains(ext) Then
                     previewList.Add(f)
                 ElseIf RawExtensions.Contains(ext) Then
-                    rawCount += 1
+                    rawList.Add(f)
                 End If
             Next
         End Sub
 
         ''' <summary>
         ''' ファイルをロックせずメモリ経由で画像を読み込み、EXIF Orientation を補正した縮小 Bitmap を返す。
+        ''' RAW ファイルは内蔵プレビュー JPEG を優先抽出し、取得不可時のみ Windows Shell サムネイルへフォールバックする。
         ''' </summary>
         Public Shared Function LoadOrientedPreviewBitmap(filePath As String, Optional maxEdgePx As Integer = 900, Optional fastMode As Boolean = False) As SampleImageLoadResult
             If String.IsNullOrWhiteSpace(filePath) OrElse Not File.Exists(filePath) Then Return Nothing
 
             Dim ext As String = Path.GetExtension(filePath)
             If Not String.IsNullOrEmpty(ext) AndAlso RawExtensions.Contains(ext) Then
+                Dim rawFileLen As Long = 0
+                Try
+                    rawFileLen = New FileInfo(filePath).Length
+                Catch
+                End Try
+
+                Dim embeddedRes As SampleImageLoadResult = TryLoadEmbeddedRawPreviewBitmap(filePath, maxEdgePx, fastMode, rawFileLen)
+                If embeddedRes IsNot Nothing Then Return embeddedRes
+
                 Dim shellBmp As Bitmap = TryLoadShellThumbnailBitmap(filePath, Math.Max(256, maxEdgePx), cacheOnly:=False)
                 If shellBmp Is Nothing Then Return Nothing
                 Return New SampleImageLoadResult() With {
                     .Bitmap = shellBmp,
                     .OriginalWidth = shellBmp.Width,
                     .OriginalHeight = shellBmp.Height,
-                    .FileSizeBytes = 0
+                    .FileSizeBytes = rawFileLen
                 }
             End If
 
             Dim bytes As Byte() = ReadAllBytesNonLocking(filePath)
             If bytes Is Nothing OrElse bytes.Length = 0 Then Return Nothing
+            Return DecodeAndResizeImageBytes(bytes, 1, maxEdgePx, fastMode, bytes.LongLength)
+        End Function
+
+        Private Shared Function DecodeAndResizeImageBytes(bytes As Byte(), outerOrientation As Integer, maxEdgePx As Integer, fastMode As Boolean, fileSizeBytes As Long) As SampleImageLoadResult
+            If bytes Is Nothing OrElse bytes.Length = 0 Then Return Nothing
             Using ms As New MemoryStream(bytes)
                 Using src As Image = Image.FromStream(ms, False, False)
-                    ApplyExifOrientation(src)
+                    ApplyExifOrOuterOrientation(src, outerOrientation)
 
                     Dim origW As Integer = src.Width
                     Dim origH As Integer = src.Height
@@ -259,7 +310,7 @@ Namespace Services
                         .Bitmap = bmp,
                         .OriginalWidth = origW,
                         .OriginalHeight = origH,
-                        .FileSizeBytes = bytes.LongLength
+                        .FileSizeBytes = fileSizeBytes
                     }
                 End Using
             End Using
@@ -315,7 +366,12 @@ Namespace Services
             If cachedThumb IsNot Nothing Then Return cachedThumb
 
             If isRaw Then
-                ' RAW専用ショットはシェルサムネイル取得（RAWコーデック導入環境対応）のみ試み、GDI+フォールバックしない
+                ' RAW はまずファイル内の埋込 JPEG プレビューを高速抽出（Windows RAW拡張機能なしでも表示可能）
+                Dim rawOw As Integer = 0
+                Dim rawOh As Integer = 0
+                Dim embeddedRawThumb As Bitmap = TryRenderEmbeddedRawThumbnail(filePath, w, h, rawOw, rawOh)
+                If embeddedRawThumb IsNot Nothing Then Return embeddedRawThumb
+                ' 取得できない形式のみ Windows Shell サムネイルへフォールバック
                 Return TryRenderShellThumbnail(filePath, w, h, cacheOnly:=False)
             End If
 
@@ -342,7 +398,7 @@ Namespace Services
 
         ''' <summary>
         ''' 非ロック・EXIF向き補正済みで、アスペクト比を維持して中央配置したサムネイル Bitmap を高速生成する。
-        ''' 1) Windows Explorer キャッシュ (非ロック・0.5ms) -> 2) JPEG EXIF 埋込サムネイル (非ロック・1〜2ms) -> 3) 高速 GDI+ フォールバック
+        ''' 1) Windows Explorer キャッシュ (非ロック・0.5ms) -> 2) RAW埋込JPEG / JPEG EXIF埋込サムネイル -> 3) 高速 GDI+ / Shell フォールバック
         ''' </summary>
         Public Shared Function CreateLetterboxedThumbnail(filePath As String, thumbWidth As Integer, thumbHeight As Integer, Optional ByRef origWidth As Integer = 0, Optional ByRef origHeight As Integer = 0, Optional ByRef fileSizeBytes As Long = 0) As Bitmap
             origWidth = 0
@@ -359,6 +415,10 @@ Namespace Services
             If Not String.IsNullOrEmpty(ext) AndAlso RawExtensions.Contains(ext) Then
                 Dim cachedRaw As Bitmap = TryRenderShellThumbnail(filePath, w, h, cacheOnly:=True)
                 If cachedRaw IsNot Nothing Then Return cachedRaw
+
+                Dim embeddedRaw As Bitmap = TryRenderEmbeddedRawThumbnail(filePath, w, h, origWidth, origHeight)
+                If embeddedRaw IsNot Nothing Then Return embeddedRaw
+
                 Return TryRenderShellThumbnail(filePath, w, h, cacheOnly:=False)
             End If
 
@@ -777,33 +837,491 @@ Namespace Services
             Return canvas
         End Function
 
-        Private Shared Sub ApplyExifOrientation(img As Image)
+        Private Const MinRawEmbeddedJpegBytes As Integer = 1024
+        Private Const MaxRawEmbeddedJpegBytes As Integer = 24 * 1024 * 1024
+
+        Private Structure EmbeddedJpegCandidate
+            Public Offset As Long
+            Public Length As Integer
+        End Structure
+
+        Private Class RawPreviewExtractResult
+            Public Property JpegBytes As Byte() = Nothing
+            Public Property OuterOrientation As Integer = 1
+        End Class
+
+        Private Shared Function TryLoadEmbeddedRawPreviewBitmap(filePath As String, maxEdgePx As Integer, fastMode As Boolean, fileSizeBytes As Long) As SampleImageLoadResult
+            Try
+                Dim extracted As RawPreviewExtractResult = TryExtractRawEmbeddedJpeg(filePath, preferLarge:=True)
+                If extracted Is Nothing OrElse extracted.JpegBytes Is Nothing OrElse extracted.JpegBytes.Length < MinRawEmbeddedJpegBytes Then
+                    Return Nothing
+                End If
+                Return DecodeAndResizeImageBytes(extracted.JpegBytes, extracted.OuterOrientation, maxEdgePx, fastMode, fileSizeBytes)
+            Catch
+                Return Nothing
+            End Try
+        End Function
+
+        Private Shared Function TryRenderEmbeddedRawThumbnail(filePath As String, w As Integer, h As Integer, ByRef origWidth As Integer, ByRef origHeight As Integer) As Bitmap
+            Try
+                Dim extracted As RawPreviewExtractResult = TryExtractRawEmbeddedJpeg(filePath, preferLarge:=False)
+                If extracted Is Nothing OrElse extracted.JpegBytes Is Nothing OrElse extracted.JpegBytes.Length < MinRawEmbeddedJpegBytes Then
+                    Return Nothing
+                End If
+                Using ms As New MemoryStream(extracted.JpegBytes)
+                    Using src As Image = Image.FromStream(ms, False, False)
+                        ApplyExifOrOuterOrientation(src, extracted.OuterOrientation)
+                        If src.Width <= 0 OrElse src.Height <= 0 Then Return Nothing
+                        origWidth = src.Width
+                        origHeight = src.Height
+                        Return RenderLetterboxedFromImage(src, w, h)
+                    End Using
+                End Using
+            Catch
+                Return Nothing
+            End Try
+        End Function
+
+        ''' <summary>
+        ''' 主要カメラ RAW（TIFF系 ARW/CR2/NEF/DNG/ORF/RW2/PEF/SRW、Fujifilm RAF、Canon CR3 等）から
+        ''' 内蔵プレビュー JPEG を非ロック・最小読込で抽出する。
+        ''' </summary>
+        Private Shared Function TryExtractRawEmbeddedJpeg(filePath As String, preferLarge As Boolean) As RawPreviewExtractResult
+            Using fs As New FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite Or FileShare.Delete)
+                Dim fileLen As Long = fs.Length
+                If fileLen < 64 Then Return Nothing
+
+                Dim head As Byte() = ReadStreamAt(fs, 0, CInt(Math.Min(64L, fileLen)))
+                If head Is Nothing OrElse head.Length < 16 Then Return Nothing
+
+                Dim candidates As New List(Of EmbeddedJpegCandidate)()
+                Dim outerOrient As Integer = 1
+
+                ' 1) Fujifilm RAF ("FUJIFILMCCD-RAW ")
+                If fileLen >= 96 AndAlso head(0) = &H46 AndAlso head(1) = &H55 AndAlso head(2) = &H4A AndAlso head(3) = &H49 AndAlso
+                   head(4) = &H46 AndAlso head(5) = &H49 AndAlso head(6) = &H4C AndAlso head(7) = &H4D Then
+                    Dim rafHdr As Byte() = ReadStreamAt(fs, 84, 8)
+                    If rafHdr IsNot Nothing AndAlso rafHdr.Length = 8 Then
+                        Dim jOff As Long = ReadUInt32BEAsLong(rafHdr, 0)
+                        Dim jLenLong As Long = ReadUInt32BEAsLong(rafHdr, 4)
+                        AddValidatedCandidate(fs, fileLen, jOff, jLenLong, candidates)
+                    End If
+
+                ' 2) Canon CR3 (ISO BMFF / ftyp)
+                ElseIf head(4) = &H66 AndAlso head(5) = &H74 AndAlso head(6) = &H79 AndAlso head(7) = &H70 Then
+                    ScanIsoBmffBoxes(fs, 0, fileLen, 0, candidates, outerOrient)
+
+                ' 3) TIFF 系 RAW (CR2 / ARW / NEF / NRW / DNG / ORF / RW2 / PEF / SRW)
+                Else
+                    Dim isTiffLE As Boolean = (head(0) = &H49 AndAlso head(1) = &H49) AndAlso
+                                              ((head(2) = &H2A AndAlso head(3) = &H0) OrElse
+                                               (head(2) = &H52 AndAlso head(3) = &H4F) OrElse
+                                               (head(2) = &H52 AndAlso head(3) = &H53) OrElse
+                                               (head(2) = &H55 AndAlso head(3) = &H0))
+                    Dim isTiffBE As Boolean = (head(0) = &H4D AndAlso head(1) = &H4D AndAlso head(2) = &H0 AndAlso head(3) = &H2A)
+                    If isTiffLE OrElse isTiffBE Then
+                        Dim firstIfdOff As Long = If(isTiffLE, ReadUInt32LEAsLong(head, 4), ReadUInt32BEAsLong(head, 4))
+                        Dim visited As New HashSet(Of Long)()
+                        ParseTiffIfdChainFromStream(fs, 0, fileLen, firstIfdOff, isTiffLE, 0, visited, candidates, outerOrient)
+                    End If
+                End If
+
+                ' 4) 構造解析で候補が見つからない場合は先頭領域から JPEG マーカー走査でフォールバック
+                If candidates.Count = 0 Then
+                    Dim scanLimit As Integer = If(preferLarge, 8 * 1024 * 1024, 3 * 1024 * 1024)
+                    ScanForEmbeddedJpegsInPrefix(fs, fileLen, scanLimit, candidates)
+                End If
+
+                If candidates.Count = 0 Then Return Nothing
+
+                Dim chosen As EmbeddedJpegCandidate = PickBestJpegCandidate(candidates, preferLarge)
+                Dim jpegBytes As Byte() = ReadStreamAt(fs, chosen.Offset, chosen.Length)
+                If jpegBytes Is Nothing OrElse jpegBytes.Length < MinRawEmbeddedJpegBytes Then Return Nothing
+                If jpegBytes(0) <> &HFF OrElse jpegBytes(1) <> &HD8 Then Return Nothing
+
+                Return New RawPreviewExtractResult() With {
+                    .JpegBytes = jpegBytes,
+                    .OuterOrientation = outerOrient
+                }
+            End Using
+        End Function
+
+        Private Shared Function PickBestJpegCandidate(candidates As List(Of EmbeddedJpegCandidate), preferLarge As Boolean) As EmbeddedJpegCandidate
+            Dim best As EmbeddedJpegCandidate = candidates(0)
+            If preferLarge Then
+                For i As Integer = 1 To candidates.Count - 1
+                    If candidates(i).Length > best.Length Then
+                        best = candidates(i)
+                    End If
+                Next
+                Return best
+            End If
+
+            ' サムネイル用途: 16KB 以上の候補があればその中で最小（高速かつ鮮明）、無ければ最大候補を採用
+            Const IdealThumbMinBytes As Integer = 16384
+            Dim hasIdeal As Boolean = False
+            Dim idealBest As EmbeddedJpegCandidate = candidates(0)
+            Dim largest As EmbeddedJpegCandidate = candidates(0)
+
+            For i As Integer = 0 To candidates.Count - 1
+                Dim c As EmbeddedJpegCandidate = candidates(i)
+                If c.Length > largest.Length Then largest = c
+                If c.Length >= IdealThumbMinBytes Then
+                    If Not hasIdeal OrElse c.Length < idealBest.Length Then
+                        idealBest = c
+                        hasIdeal = True
+                    End If
+                End If
+            Next
+
+            Return If(hasIdeal, idealBest, largest)
+        End Function
+
+        Private Shared Sub AddValidatedCandidate(fs As FileStream, fileLen As Long, offset As Long, lengthLong As Long, candidates As List(Of EmbeddedJpegCandidate))
+            If offset < 0 OrElse lengthLong < MinRawEmbeddedJpegBytes OrElse lengthLong > MaxRawEmbeddedJpegBytes Then Return
+            If offset + lengthLong > fileLen Then Return
+            Dim sig As Byte() = ReadStreamAt(fs, offset, 3)
+            If sig Is Nothing OrElse sig.Length < 3 Then Return
+            If sig(0) <> &HFF OrElse sig(1) <> &HD8 OrElse sig(2) <> &HFF Then Return
+
+            Dim lenInt As Integer = CInt(lengthLong)
+            For i As Integer = 0 To candidates.Count - 1
+                If candidates(i).Offset = offset AndAlso candidates(i).Length = lenInt Then Return
+            Next
+            candidates.Add(New EmbeddedJpegCandidate() With {.Offset = offset, .Length = lenInt})
+        End Sub
+
+        Private Shared Sub ParseTiffIfdChainFromStream(fs As FileStream, tiffBase As Long, sectionEnd As Long, startRelOffset As Long, littleEndian As Boolean, depth As Integer, visited As HashSet(Of Long), candidates As List(Of EmbeddedJpegCandidate), ByRef outerOrient As Integer)
+            If depth > 3 Then Return
+            Dim relOff As Long = startRelOffset
+            Dim ifdIdx As Integer = 0
+
+            While relOff >= 8 AndAlso ifdIdx < 16
+                Dim absPos As Long = tiffBase + relOff
+                If absPos + 2 > sectionEnd Then Exit While
+                If visited.Contains(absPos) Then Exit While
+                visited.Add(absPos)
+
+                Dim cntBuf As Byte() = ReadStreamAt(fs, absPos, 2)
+                If cntBuf Is Nothing Then Exit While
+                Dim entryCount As Integer = ReadTiffUInt16(cntBuf, 0, littleEndian)
+                If entryCount <= 0 OrElse entryCount > 512 Then Exit While
+
+                Dim entriesBytesLen As Integer = entryCount * 12
+                If absPos + 2 + entriesBytesLen > sectionEnd Then Exit While
+                Dim entriesBuf As Byte() = ReadStreamAt(fs, absPos + 2, entriesBytesLen)
+                If entriesBuf Is Nothing Then Exit While
+
+                Dim jpegOffset As Long = -1
+                Dim jpegLen As Long = 0
+                Dim compression As Long = 0
+                Dim stripOffset As Long = -1
+                Dim stripLen As Long = 0
+                Dim stripCount As Long = 0
+                Dim subIfdOffsets As New List(Of Long)()
+
+                For i As Integer = 0 To entryCount - 1
+                    Dim p As Integer = i * 12
+                    Dim tag As Integer = ReadTiffUInt16(entriesBuf, p, littleEndian)
+                    Dim fieldType As Integer = ReadTiffUInt16(entriesBuf, p + 2, littleEndian)
+                    Dim countVal As Long = ReadTiffUInt32AsLong(entriesBuf, p + 4, littleEndian)
+
+                    Select Case tag
+                        Case &H112 ' Orientation
+                            If depth = 0 AndAlso ifdIdx = 0 AndAlso outerOrient = 1 Then
+                                Dim orient As Long = ReadTiffSingleIntValue(entriesBuf, p, fieldType, littleEndian)
+                                If orient >= 1 AndAlso orient <= 8 Then outerOrient = CInt(orient)
+                            End If
+                        Case &H103 ' Compression
+                            compression = ReadTiffSingleIntValue(entriesBuf, p, fieldType, littleEndian)
+                        Case &H201 ' JPEGInterchangeFormat
+                            jpegOffset = ReadTiffSingleIntValue(entriesBuf, p, fieldType, littleEndian)
+                        Case &H202 ' JPEGInterchangeFormatLength
+                            jpegLen = ReadTiffSingleIntValue(entriesBuf, p, fieldType, littleEndian)
+                        Case &H111 ' StripOffsets
+                            stripCount = countVal
+                            If countVal = 1 Then
+                                stripOffset = ReadTiffSingleIntValue(entriesBuf, p, fieldType, littleEndian)
+                            End If
+                        Case &H117 ' StripByteCounts
+                            If countVal = 1 Then
+                                stripLen = ReadTiffSingleIntValue(entriesBuf, p, fieldType, littleEndian)
+                            End If
+                        Case &H2E ' Panasonic RW2 JpgFromRaw
+                            If countVal >= MinRawEmbeddedJpegBytes AndAlso countVal <= MaxRawEmbeddedJpegBytes Then
+                                Dim rw2Off As Long = ReadTiffUInt32AsLong(entriesBuf, p + 8, littleEndian)
+                                AddValidatedCandidate(fs, sectionEnd, tiffBase + rw2Off, countVal, candidates)
+                            End If
+                        Case &H14A ' SubIFDs
+                            If countVal = 1 Then
+                                Dim subOff As Long = ReadTiffUInt32AsLong(entriesBuf, p + 8, littleEndian)
+                                If subOff >= 8 Then subIfdOffsets.Add(subOff)
+                            ElseIf countVal > 1 AndAlso countVal <= 8 Then
+                                Dim arrRel As Long = ReadTiffUInt32AsLong(entriesBuf, p + 8, littleEndian)
+                                Dim arrBuf As Byte() = ReadStreamAt(fs, tiffBase + arrRel, CInt(countVal) * 4)
+                                If arrBuf IsNot Nothing Then
+                                    For sIdx As Integer = 0 To CInt(countVal) - 1
+                                        Dim subOff As Long = ReadTiffUInt32AsLong(arrBuf, sIdx * 4, littleEndian)
+                                        If subOff >= 8 Then subIfdOffsets.Add(subOff)
+                                    Next
+                                End If
+                            End If
+                    End Select
+                Next
+
+                If jpegOffset >= 0 AndAlso jpegLen >= MinRawEmbeddedJpegBytes Then
+                    AddValidatedCandidate(fs, sectionEnd, tiffBase + jpegOffset, jpegLen, candidates)
+                End If
+                If (compression = 6 OrElse compression = 7) AndAlso stripCount = 1 AndAlso stripOffset >= 0 AndAlso stripLen >= MinRawEmbeddedJpegBytes Then
+                    AddValidatedCandidate(fs, sectionEnd, tiffBase + stripOffset, stripLen, candidates)
+                End If
+
+                For Each subOff In subIfdOffsets
+                    ParseTiffIfdChainFromStream(fs, tiffBase, sectionEnd, subOff, littleEndian, depth + 1, visited, candidates, outerOrient)
+                Next
+
+                Dim nextBuf As Byte() = ReadStreamAt(fs, absPos + 2 + entriesBytesLen, 4)
+                If nextBuf Is Nothing Then Exit While
+                relOff = ReadTiffUInt32AsLong(nextBuf, 0, littleEndian)
+                ifdIdx += 1
+            End While
+        End Sub
+
+        Private Shared Sub ScanIsoBmffBoxes(fs As FileStream, startPos As Long, endPos As Long, depth As Integer, candidates As List(Of EmbeddedJpegCandidate), ByRef outerOrient As Integer)
+            If depth > 6 Then Return
+            Dim pos As Long = startPos
+            Dim guard As Integer = 0
+
+            While pos + 8 <= endPos AndAlso guard < 128
+                guard += 1
+                Dim hdr As Byte() = ReadStreamAt(fs, pos, 8)
+                If hdr Is Nothing Then Exit While
+
+                Dim boxSize As Long = ReadUInt32BEAsLong(hdr, 0)
+                Dim boxType As String = System.Text.Encoding.ASCII.GetString(hdr, 4, 4)
+                Dim headerSize As Long = 8
+
+                If boxSize = 1 Then
+                    If pos + 16 > endPos Then Exit While
+                    Dim extHdr As Byte() = ReadStreamAt(fs, pos + 8, 8)
+                    If extHdr Is Nothing Then Exit While
+                    boxSize = ReadInt64BE(extHdr, 0)
+                    headerSize = 16
+                ElseIf boxSize = 0 Then
+                    boxSize = endPos - pos
+                End If
+
+                If boxSize < headerSize OrElse pos + boxSize > endPos Then Exit While
+
+                Dim payloadStart As Long = pos + headerSize
+                Dim boxEnd As Long = pos + boxSize
+                Dim payloadLen As Long = boxEnd - payloadStart
+
+                If String.Equals(boxType, "moov", StringComparison.Ordinal) OrElse
+                   String.Equals(boxType, "trak", StringComparison.Ordinal) OrElse
+                   String.Equals(boxType, "mdia", StringComparison.Ordinal) Then
+                    ScanIsoBmffBoxes(fs, payloadStart, boxEnd, depth + 1, candidates, outerOrient)
+
+                ElseIf String.Equals(boxType, "uuid", StringComparison.Ordinal) AndAlso payloadLen > 24 Then
+                    ' Canon CR3 uuid ボックス内（16バイト UUID の後ろに子ボックスまたは PRVW プレビューが格納される）
+                    Dim uuidStart As Long = payloadStart + 16
+                    Dim probeLen As Integer = CInt(Math.Min(64L, boxEnd - uuidStart))
+                    Dim probe As Byte() = ReadStreamAt(fs, uuidStart, probeLen)
+                    If probe IsNot Nothing Then
+                        Dim prvwPos As Integer = FindAsciiTag(probe, "PRVW")
+                        If prvwPos >= 4 AndAlso prvwPos + 4 <= probe.Length Then
+                            Dim prvwStart As Long = uuidStart + prvwPos - 4
+                            ScanIsoBmffBoxes(fs, prvwStart, boxEnd, depth + 1, candidates, outerOrient)
+                        Else
+                            ScanIsoBmffBoxes(fs, uuidStart, boxEnd, depth + 1, candidates, outerOrient)
+                        End If
+                    End If
+
+                ElseIf String.Equals(boxType, "PRVW", StringComparison.Ordinal) OrElse
+                       String.Equals(boxType, "THMB", StringComparison.Ordinal) Then
+                    ' PRVW / THMB ペイロード先頭付近にある JPEG SOI (FF D8 FF) を検出
+                    Dim probeLen As Integer = CInt(Math.Min(64L, payloadLen))
+                    Dim probe As Byte() = ReadStreamAt(fs, payloadStart, probeLen)
+                    If probe IsNot Nothing Then
+                        For idx As Integer = 0 To probe.Length - 3
+                            If probe(idx) = &HFF AndAlso probe(idx + 1) = &HD8 AndAlso probe(idx + 2) = &HFF Then
+                                AddValidatedCandidate(fs, endPos, payloadStart + idx, payloadLen - idx, candidates)
+                                Exit For
+                            End If
+                        Next
+                    End If
+
+                ElseIf String.Equals(boxType, "CMT1", StringComparison.Ordinal) AndAlso outerOrient = 1 AndAlso payloadLen >= 16 Then
+                    ' Canon CR3 IFD0 (TIFF 形式) から Orientation を取得
+                    Dim cmtHead As Byte() = ReadStreamAt(fs, payloadStart, 8)
+                    If cmtHead IsNot Nothing Then
+                        Dim le As Boolean = (cmtHead(0) = &H49 AndAlso cmtHead(1) = &H49)
+                        Dim be As Boolean = (cmtHead(0) = &H4D AndAlso cmtHead(1) = &H4D)
+                        If le OrElse be Then
+                            Dim ifd0 As Long = If(le, ReadUInt32LEAsLong(cmtHead, 4), ReadUInt32BEAsLong(cmtHead, 4))
+                            Dim visited As New HashSet(Of Long)()
+                            Dim dummy As New List(Of EmbeddedJpegCandidate)()
+                            ParseTiffIfdChainFromStream(fs, payloadStart, boxEnd, ifd0, le, 0, visited, dummy, outerOrient)
+                        End If
+                    End If
+                End If
+
+                pos = boxEnd
+            End While
+        End Sub
+
+        Private Shared Function FindAsciiTag(buf As Byte(), tag As String) As Integer
+            If buf Is Nothing OrElse String.IsNullOrEmpty(tag) OrElse buf.Length < tag.Length Then Return -1
+            Dim tb As Byte() = System.Text.Encoding.ASCII.GetBytes(tag)
+            For i As Integer = 0 To buf.Length - tb.Length
+                Dim matched As Boolean = True
+                For j As Integer = 0 To tb.Length - 1
+                    If buf(i + j) <> tb(j) Then
+                        matched = False
+                        Exit For
+                    End If
+                Next
+                If matched Then Return i
+            Next
+            Return -1
+        End Function
+
+        Private Shared Sub ScanForEmbeddedJpegsInPrefix(fs As FileStream, fileLen As Long, maxScanBytes As Integer, candidates As List(Of EmbeddedJpegCandidate))
+            Dim toRead As Integer = CInt(Math.Min(CLng(maxScanBytes), fileLen))
+            If toRead < MinRawEmbeddedJpegBytes Then Return
+            Dim buf As Byte() = ReadStreamAt(fs, 0, toRead)
+            If buf Is Nothing Then Return
+
+            Dim i As Integer = 0
+            While i < buf.Length - 4
+                If buf(i) = &HFF AndAlso buf(i + 1) = &HD8 AndAlso buf(i + 2) = &HFF Then
+                    Dim nextMarker As Byte = buf(i + 3)
+                    If nextMarker = &HE0 OrElse nextMarker = &HE1 OrElse nextMarker = &HDB OrElse nextMarker = &HC0 OrElse nextMarker = &HC4 Then
+                        Dim jpegEnd As Integer = FindCompleteJpegEnd(buf, i)
+                        If jpegEnd > i Then
+                            Dim len As Integer = jpegEnd - i
+                            If len >= MinRawEmbeddedJpegBytes AndAlso len <= MaxRawEmbeddedJpegBytes Then
+                                candidates.Add(New EmbeddedJpegCandidate() With {.Offset = CLng(i), .Length = len})
+                                i = jpegEnd
+                                Continue While
+                            End If
+                        End If
+                    End If
+                End If
+                i += 1
+            End While
+        End Sub
+
+        Private Shared Function FindCompleteJpegEnd(buf As Byte(), startIdx As Integer) As Integer
+            Dim pos As Integer = startIdx + 2
+            Dim sawSos As Boolean = False
+
+            While pos + 1 < buf.Length
+                If Not sawSos Then
+                    If buf(pos) <> &HFF Then Return -1
+                    While pos < buf.Length AndAlso buf(pos) = &HFF
+                        pos += 1
+                    End While
+                    If pos >= buf.Length Then Return -1
+                    Dim marker As Byte = buf(pos)
+                    pos += 1
+                    If marker = &HD9 Then Return pos
+                    If marker = &H0 OrElse marker = &H1 OrElse (marker >= &HD0 AndAlso marker <= &HD8) Then Continue While
+                    If pos + 2 > buf.Length Then Return -1
+                    Dim segLen As Integer = ReadUInt16BE(buf, pos)
+                    If segLen < 2 OrElse pos + segLen > buf.Length Then Return -1
+                    pos += segLen
+                    If marker = &HDA Then
+                        sawSos = True
+                    End If
+                Else
+                    If buf(pos) = &HFF Then
+                        Dim nextB As Byte = buf(pos + 1)
+                        If nextB = &HD9 Then
+                            Return pos + 2
+                        ElseIf nextB = &H0 OrElse (nextB >= &HD0 AndAlso nextB <= &HD7) Then
+                            pos += 1
+                        End If
+                    End If
+                    pos += 1
+                End If
+            End While
+            Return -1
+        End Function
+
+        Private Shared Function ReadStreamAt(fs As FileStream, offset As Long, count As Integer) As Byte()
+            If offset < 0 OrElse count <= 0 OrElse offset + count > fs.Length Then Return Nothing
+            fs.Seek(offset, SeekOrigin.Begin)
+            Dim buf(count - 1) As Byte
+            Dim totalRead As Integer = 0
+            While totalRead < count
+                Dim n As Integer = fs.Read(buf, totalRead, count - totalRead)
+                If n <= 0 Then Return Nothing
+                totalRead += n
+            End While
+            Return buf
+        End Function
+
+        Private Shared Function ReadUInt32LEAsLong(buf As Byte(), offset As Integer) As Long
+            Return CLng(buf(offset)) Or (CLng(buf(offset + 1)) << 8) Or (CLng(buf(offset + 2)) << 16) Or (CLng(buf(offset + 3)) << 24)
+        End Function
+
+        Private Shared Function ReadUInt32BEAsLong(buf As Byte(), offset As Integer) As Long
+            Return (CLng(buf(offset)) << 24) Or (CLng(buf(offset + 1)) << 16) Or (CLng(buf(offset + 2)) << 8) Or CLng(buf(offset + 3))
+        End Function
+
+        Private Shared Function ReadInt64BE(buf As Byte(), offset As Integer) As Long
+            Dim hi As Long = ReadUInt32BEAsLong(buf, offset)
+            Dim lo As Long = ReadUInt32BEAsLong(buf, offset + 4)
+            Return (hi << 32) Or lo
+        End Function
+
+        Private Shared Function ReadTiffUInt32AsLong(buf As Byte(), offset As Integer, littleEndian As Boolean) As Long
+            Return If(littleEndian, ReadUInt32LEAsLong(buf, offset), ReadUInt32BEAsLong(buf, offset))
+        End Function
+
+        Private Shared Function ReadTiffSingleIntValue(entriesBuf As Byte(), entryPos As Integer, fieldType As Integer, littleEndian As Boolean) As Long
+            If fieldType = 3 Then ' SHORT
+                Return CLng(ReadTiffUInt16(entriesBuf, entryPos + 8, littleEndian))
+            ElseIf fieldType = 4 Then ' LONG
+                Return ReadTiffUInt32AsLong(entriesBuf, entryPos + 8, littleEndian)
+            End If
+            Return ReadTiffUInt32AsLong(entriesBuf, entryPos + 8, littleEndian)
+        End Function
+
+        Private Shared Sub ApplyExifOrOuterOrientation(img As Image, outerOrientation As Integer)
+            Dim innerOrient As Integer = GetExifOrientationValue(img)
+            If innerOrient >= 2 AndAlso innerOrient <= 8 Then
+                ApplyOrientationValue(img, innerOrient)
+                Return
+            End If
+            If outerOrientation >= 2 AndAlso outerOrientation <= 8 Then
+                If (outerOrientation >= 5 AndAlso outerOrientation <= 8 AndAlso img.Width >= img.Height) OrElse
+                   (outerOrientation >= 2 AndAlso outerOrientation <= 4) Then
+                    ApplyOrientationValue(img, outerOrientation)
+                End If
+            End If
+        End Sub
+
+        Private Shared Function GetExifOrientationValue(img As Image) As Integer
             Const OrientationTagId As Integer = &H112
             Try
-                If img Is Nothing OrElse img.PropertyIdList Is Nothing Then Return
-                If Array.IndexOf(img.PropertyIdList, OrientationTagId) < 0 Then Return
+                If img Is Nothing OrElse img.PropertyIdList Is Nothing Then Return 1
+                If Array.IndexOf(img.PropertyIdList, OrientationTagId) < 0 Then Return 1
                 Dim prop As PropertyItem = img.GetPropertyItem(OrientationTagId)
-                If prop Is Nothing OrElse prop.Value Is Nothing OrElse prop.Value.Length < 2 Then Return
-                Dim orientation As UShort = BitConverter.ToUInt16(prop.Value, 0)
-                Select Case orientation
-                    Case 2
-                        img.RotateFlip(RotateFlipType.RotateNoneFlipX)
-                    Case 3
-                        img.RotateFlip(RotateFlipType.Rotate180FlipNone)
-                    Case 4
-                        img.RotateFlip(RotateFlipType.Rotate180FlipX)
-                    Case 5
-                        img.RotateFlip(RotateFlipType.Rotate90FlipX)
-                    Case 6
-                        img.RotateFlip(RotateFlipType.Rotate90FlipNone)
-                    Case 7
-                        img.RotateFlip(RotateFlipType.Rotate270FlipX)
-                    Case 8
-                        img.RotateFlip(RotateFlipType.Rotate270FlipNone)
-                End Select
+                If prop Is Nothing OrElse prop.Value Is Nothing OrElse prop.Value.Length < 2 Then Return 1
+                Dim orientation As Integer = CInt(BitConverter.ToUInt16(prop.Value, 0))
+                If orientation >= 1 AndAlso orientation <= 8 Then Return orientation
             Catch
-                ' EXIF 読取失敗時はそのまま表示
             End Try
+            Return 1
+        End Function
+
+        Private Shared Sub ApplyExifOrientation(img As Image)
+            Dim orientation As Integer = GetExifOrientationValue(img)
+            If orientation >= 2 AndAlso orientation <= 8 Then
+                ApplyOrientationValue(img, orientation)
+            End If
         End Sub
 
         Public Shared Function FormatFileSize(bytes As Long) As String

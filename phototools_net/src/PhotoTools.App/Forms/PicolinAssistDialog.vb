@@ -3,6 +3,7 @@ Option Explicit On
 
 Imports System
 Imports System.Collections.Generic
+Imports System.ComponentModel
 Imports System.Drawing
 Imports System.IO
 Imports System.Linq
@@ -67,7 +68,9 @@ Namespace Forms
         Private ReadOnly btnOpenComposer As New Button()
         Private ReadOnly btnClose As New Button()
 
+        <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
         Public Property OnOpenMessageComposer As Action(Of List(Of String), String, String, String)
+        <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
         Public Property ShowOpenComposerButton As Boolean = True
 
         Public ReadOnly Property SavedAny As Boolean

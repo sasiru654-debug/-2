@@ -1474,17 +1474,23 @@ Namespace Forms
             End If
             _sampleIndex = nextIdx
 
-            btnSampleSourceSwitch.Text = String.Format("{0} {1}枚{2}", srcLabel, _sampleCollection.ImagePaths.Count, switchMark)
-            If String.Equals(srcLabel, "現像後", StringComparison.Ordinal) Then
-                btnSampleSourceSwitch.BackColor = Color.FromArgb(15, 118, 110)
+            If _sampleCollection.IsRawFallback Then
+                btnSampleSourceSwitch.Text = String.Format("{0} RAW {1}枚{2}", srcLabel, _sampleCollection.ImagePaths.Count, switchMark)
+                btnSampleSourceSwitch.BackColor = Color.FromArgb(180, 83, 9)
                 btnSampleSourceSwitch.ForeColor = Color.White
             Else
-                btnSampleSourceSwitch.BackColor = Color.FromArgb(37, 99, 235)
-                btnSampleSourceSwitch.ForeColor = Color.White
+                btnSampleSourceSwitch.Text = String.Format("{0} {1}枚{2}", srcLabel, _sampleCollection.ImagePaths.Count, switchMark)
+                If String.Equals(srcLabel, "現像後", StringComparison.Ordinal) Then
+                    btnSampleSourceSwitch.BackColor = Color.FromArgb(15, 118, 110)
+                    btnSampleSourceSwitch.ForeColor = Color.White
+                Else
+                    btnSampleSourceSwitch.BackColor = Color.FromArgb(37, 99, 235)
+                    btnSampleSourceSwitch.ForeColor = Color.White
+                End If
             End If
             toolTip1.SetToolTip(btnSampleSourceSwitch,
                 If(canSwitch,
-                   String.Format("取得元: {0}（クリックで現像後/取込元を切替）", _sampleCollection.SourceDirectory),
+                   String.Format("取得元: {0}{1}（クリックで現像後/取込元を切替）", _sampleCollection.SourceDirectory, If(_sampleCollection.IsRawFallback, " [JPEGなし・RAW表示]", "")),
                    "取得元フォルダ: " & _sampleCollection.SourceDirectory))
 
             Dim hasMulti As Boolean = (_sampleCollection.ImagePaths.Count > 1)
@@ -1527,12 +1533,13 @@ Namespace Forms
                 Return
             End If
 
+            Dim isRaw As Boolean = SampleImageService.IsRawFile(filePath)
             If loaded IsNot Nothing AndAlso loaded.Bitmap IsNot Nothing Then
                 Dim bmp As Bitmap = loaded.Bitmap
                 loaded.Bitmap = Nothing
                 ReplaceSamplePreviewImage(bmp)
                 lblSampleEmpty.Visible = False
-                lblSampleMeta.Text = String.Format("{0} / {1}  |  {2}×{3}  |  クリックで拡大",
+                lblSampleMeta.Text = String.Format(If(isRaw, "{0} / {1}  |  RAW {2}×{3}  |  クリックで拡大", "{0} / {1}  |  {2}×{3}  |  クリックで拡大"),
                     index + 1,
                     _sampleCollection.ImagePaths.Count,
                     loaded.OriginalWidth,
@@ -1541,7 +1548,7 @@ Namespace Forms
             Else
                 ReplaceSamplePreviewImage(Nothing)
                 lblSampleEmpty.Text = If(String.IsNullOrWhiteSpace(errMsg),
-                    "画像を読み込めませんでした。",
+                    If(isRaw, "RAWプレビューを表示できませんでした。", "画像を読み込めませんでした。"),
                     "画像を読み込めませんでした:" & Environment.NewLine & errMsg)
                 lblSampleEmpty.Visible = True
                 lblSampleMeta.Text = String.Format("{0} / {1}", index + 1, _sampleCollection.ImagePaths.Count)
@@ -1565,7 +1572,8 @@ Namespace Forms
 
         Private Sub OpenSampleLightbox()
             If _sampleCollection Is Nothing OrElse _sampleCollection.ImagePaths.Count = 0 Then Return
-            Using dlg As New SampleImageViewerDialog(_sampleCollection.ImagePaths, _sampleIndex, _sampleCollection.SourceLabel)
+            Dim viewerBadge As String = If(_sampleCollection.IsRawFallback, _sampleCollection.SourceLabel & " (RAW)", _sampleCollection.SourceLabel)
+            Using dlg As New SampleImageViewerDialog(_sampleCollection.ImagePaths, _sampleIndex, viewerBadge)
                 dlg.ShowDialog(Me)
                 Dim syncedIdx As Integer = dlg.GetSelectedIndex()
                 If syncedIdx >= 0 AndAlso syncedIdx < _sampleCollection.ImagePaths.Count AndAlso syncedIdx <> _sampleIndex Then

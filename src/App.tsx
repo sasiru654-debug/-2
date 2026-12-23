@@ -40,7 +40,7 @@ export default function App() {
   const [selectedLegacyPath, setSelectedLegacyPath] = useState('README.txt');
   const [isLoading, setIsLoading] = useState(true);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [vbnetVersion, setVbnetVersion] = useState('1.5.0.0');
+  const [vbnetVersion, setVbnetVersion] = useState('1.5.1.0');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
 

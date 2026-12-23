@@ -68,9 +68,13 @@ Namespace Forms
             Else
                 lblSourceBadge.Visible = True
                 lblSourceBadge.Text = _sourceLabel
-                lblSourceBadge.BackColor = If(String.Equals(_sourceLabel, "現像後", StringComparison.Ordinal),
-                    Color.FromArgb(15, 118, 110),
-                    Color.FromArgb(37, 99, 235))
+                If _sourceLabel.IndexOf("RAW", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                    lblSourceBadge.BackColor = Color.FromArgb(180, 83, 9)
+                ElseIf _sourceLabel.StartsWith("現像後", StringComparison.Ordinal) Then
+                    lblSourceBadge.BackColor = Color.FromArgb(15, 118, 110)
+                Else
+                    lblSourceBadge.BackColor = Color.FromArgb(37, 99, 235)
+                End If
             End If
 
             Dim multi As Boolean = (_imagePaths.Count > 1)
@@ -116,12 +120,13 @@ Namespace Forms
                 Return
             End If
 
+            Dim isRaw As Boolean = SampleImageService.IsRawFile(pathStr)
             If loaded IsNot Nothing AndAlso loaded.Bitmap IsNot Nothing Then
                 Dim bmp As Bitmap = loaded.Bitmap
                 loaded.Bitmap = Nothing
                 ReplaceViewerImage(bmp)
                 lblStatus.Visible = False
-                lblMetaInfo.Text = String.Format("{0} / {1}  |  {2}×{3}  |  {4}",
+                lblMetaInfo.Text = String.Format(If(isRaw, "{0} / {1}  |  RAWプレビュー {2}×{3}  |  {4}", "{0} / {1}  |  {2}×{3}  |  {4}"),
                     _currentIndex + 1,
                     _imagePaths.Count,
                     loaded.OriginalWidth,
@@ -131,7 +136,7 @@ Namespace Forms
             Else
                 ReplaceViewerImage(Nothing)
                 lblStatus.Text = If(String.IsNullOrWhiteSpace(loadErr),
-                    "画像を読み込めませんでした。",
+                    If(isRaw, "RAWプレビューを読み込めませんでした。", "画像を読み込めませんでした。"),
                     "画像を読み込めませんでした: " & loadErr)
                 lblStatus.Visible = True
                 lblMetaInfo.Text = String.Format("{0} / {1}", _currentIndex + 1, _imagePaths.Count)

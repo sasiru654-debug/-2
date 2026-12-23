@@ -114,7 +114,7 @@ Namespace Services
 
         Public Shared Function GenerateFullManualHtml(currentVersionText As String) As String
             Dim topics As List(Of HelpTopic) = GetAllTopics()
-            Dim ver As String = If(String.IsNullOrWhiteSpace(currentVersionText), "1.5.0.0", currentVersionText.Trim())
+            Dim ver As String = If(String.IsNullOrWhiteSpace(currentVersionText), "1.5.1.0", currentVersionText.Trim())
             Dim sb As New StringBuilder()
 
             sb.AppendLine("<!DOCTYPE html>")

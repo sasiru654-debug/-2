@@ -83,7 +83,7 @@ Public Module Program
 
         If runUninstall Then
             Dim verObj As Version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version
-            Dim verStr As String = If(verObj IsNot Nothing, PhotoTools.Core.Services.GitHubUpdateService.FormatVersionShort(verObj), "1.5.0.0")
+            Dim verStr As String = If(verObj IsNot Nothing, PhotoTools.Core.Services.GitHubUpdateService.FormatVersionShort(verObj), "1.5.1.0")
             UninstallConfirmDialog.RunInteractiveOrQuiet(
                 SingleFileInstallerService.AppIdGigaFile,
                 "ギガファイル便アップローダー (PhotoTools)",

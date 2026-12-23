@@ -313,8 +313,12 @@ Namespace Forms
             Dim devCount As Integer = _dualSources.DevCollection.ImagePaths.Count
             Dim impCount As Integer = _dualSources.ImportCollection.ImagePaths.Count
 
-            btnSourceDev.Text = String.Format("現像後 ({0}枚)", devCount)
-            btnSourceImport.Text = String.Format("取込元 ({0}枚)", impCount)
+            btnSourceDev.Text = If(_dualSources.DevCollection.IsRawFallback,
+                                   String.Format("現像後 (RAW {0}枚)", devCount),
+                                   String.Format("現像後 ({0}枚)", devCount))
+            btnSourceImport.Text = If(_dualSources.ImportCollection.IsRawFallback,
+                                      String.Format("取込元 (RAW {0}枚)", impCount),
+                                      String.Format("取込元 ({0}枚)", impCount))
 
             Dim isDev As Boolean = String.Equals(_activeSourceKey, "Dev", StringComparison.OrdinalIgnoreCase)
             Dim isImp As Boolean = String.Equals(_activeSourceKey, "Import", StringComparison.OrdinalIgnoreCase)
@@ -353,10 +357,12 @@ Namespace Forms
             Dim col As SampleImageCollection = GetActiveCollection()
             Dim paths As List(Of String) = If(col IsNot Nothing AndAlso col.ImagePaths IsNot Nothing, col.ImagePaths, New List(Of String)())
             Dim srcLabel As String = If(col IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(col.SourceLabel), col.SourceLabel, "対象フォルダ")
+            Dim isRawMode As Boolean = (col IsNot Nothing AndAlso col.IsRawFallback)
+            Dim displaySrcLabel As String = If(isRawMode, srcLabel & " (RAW)", srcLabel)
             Dim srcDir As String = If(col IsNot Nothing, If(col.SourceDirectory, ""), "")
 
             Dim titleHead As String = If(String.IsNullOrWhiteSpace(_titleSuffix), "写真サムネイル一覧", "写真サムネイル一覧 - " & _titleSuffix)
-            Me.Text = String.Format("{0} [{1}: {2}枚]", titleHead, srcLabel, paths.Count)
+            Me.Text = String.Format("{0} [{1}: {2}枚]", titleHead, displaySrcLabel, paths.Count)
             lblFolderPath.Text = srcDir
             btnOpenFolder.Enabled = (Not String.IsNullOrWhiteSpace(srcDir) AndAlso Directory.Exists(srcDir))
 
@@ -375,11 +381,7 @@ Namespace Forms
                     hintOther = vbCrLf & String.Format("※「現像後」フォルダに {0} 枚の画像があります。上のボタンで切替できます。", _dualSources.DevCollection.ImagePaths.Count)
                 End If
 
-                If col IsNot Nothing AndAlso col.RawFileCount > 0 Then
-                    lblEmptyState.Text = String.Format("RAWファイルのみ検出されました ({0}件){1}（JPG/PNG等を書き出すとここに一覧表示されます）{2}", col.RawFileCount, vbCrLf, hintOther)
-                Else
-                    lblEmptyState.Text = String.Format("「{0}」に表示可能な画像がありません。{1}", srcLabel, hintOther)
-                End If
+                lblEmptyState.Text = String.Format("「{0}」に表示可能な画像がありません。{1}", srcLabel, hintOther)
                 lblEmptyState.Visible = True
                 lblProgress.Text = String.Format("{0}: 0 枚", srcLabel)
                 Return
@@ -397,6 +399,14 @@ Namespace Forms
             Finally
                 If imgList.HandleCreated Then
                     ph.Dispose()
+                End If
+            End Try
+            Dim phFail As Bitmap = SampleImageService.CreatePlaceholderThumbnail(_thumbWidth, _thumbHeight, If(isRawMode, "RAW" & vbCrLf & "表示不可", "読込不可"))
+            Try
+                imgList.Images.Add(phFail)
+            Finally
+                If imgList.HandleCreated Then
+                    phFail.Dispose()
                 End If
             End Try
             _imageList = imgList
@@ -509,15 +519,16 @@ Namespace Forms
                                     If res.Index >= 0 AndAlso res.Index < lvThumbs.Items.Count Then
                                         Dim lvi As ListViewItem = lvThumbs.Items(res.Index)
                                         lvi.ImageIndex = imgIdx
+                                        Dim isRawFile As Boolean = SampleImageService.IsRawFile(paths(res.Index))
                                         If res.OrigWidth > 0 AndAlso res.OrigHeight > 0 Then
-                                            lvi.ToolTipText = String.Format("{0}{1}{2}×{3}  |  {4}",
+                                            lvi.ToolTipText = String.Format(If(isRawFile, "{0}{1}RAWプレビュー {2}×{3}  |  {4}", "{0}{1}{2}×{3}  |  {4}"),
                                                 Path.GetFileName(paths(res.Index)),
                                                 vbCrLf,
                                                 res.OrigWidth,
                                                 res.OrigHeight,
                                                 SampleImageService.FormatFileSize(res.FileSizeBytes))
                                         Else
-                                            lvi.ToolTipText = String.Format("{0}{1}{2}",
+                                            lvi.ToolTipText = String.Format(If(isRawFile, "{0}{1}RAW  |  {2}", "{0}{1}{2}"),
                                                 Path.GetFileName(paths(res.Index)),
                                                 vbCrLf,
                                                 SampleImageService.FormatFileSize(res.FileSizeBytes))
@@ -528,6 +539,13 @@ Namespace Forms
                                         res.Bitmap.Dispose()
                                     End If
                                 End Try
+                            ElseIf res.Index >= 0 AndAlso res.Index < lvThumbs.Items.Count Then
+                                Dim lvi As ListViewItem = lvThumbs.Items(res.Index)
+                                lvi.ImageIndex = 1
+                                lvi.ToolTipText = String.Format("{0}{1}{2}",
+                                    Path.GetFileName(paths(res.Index)),
+                                    vbCrLf,
+                                    SampleImageService.FormatFileSize(res.FileSizeBytes))
                             End If
                         Next
                     Finally
@@ -539,7 +557,9 @@ Namespace Forms
             End While
 
             If Not token.IsCancellationRequested AndAlso Not IsDisposed AndAlso Not Disposing AndAlso gen = _loadGeneration Then
-                lblProgress.Text = String.Format("{0}: {1} 枚 （クリックで拡大 / ←→キーで前後送り）", srcLabel, total)
+                lblProgress.Text = If(isRawMode,
+                    String.Format("{0}: {1} 枚 （JPEGが無いためRAWを表示 / クリックで拡大）", displaySrcLabel, total),
+                    String.Format("{0}: {1} 枚 （クリックで拡大 / ←→キーで前後送り）", srcLabel, total))
             End If
         End Sub
 
@@ -549,7 +569,8 @@ Namespace Forms
             If index < 0 OrElse index >= col.ImagePaths.Count Then Return
 
             _selectedIndex = index
-            Using dlg As New SampleImageViewerDialog(col.ImagePaths, index, col.SourceLabel)
+            Dim viewerBadge As String = If(col.IsRawFallback, col.SourceLabel & " (RAW)", col.SourceLabel)
+            Using dlg As New SampleImageViewerDialog(col.ImagePaths, index, viewerBadge)
                 dlg.ShowDialog(Me)
                 Dim syncedIdx As Integer = dlg.GetSelectedIndex()
                 If syncedIdx >= 0 AndAlso syncedIdx < lvThumbs.Items.Count Then

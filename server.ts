@@ -157,7 +157,7 @@ function getVbNetVersion(): string {
     const vm = projText.match(/<Version>([^<]+)<\/Version>/i);
     if (vm && vm[1]) return vm[1].trim();
   }
-  return '1.5.0.0';
+  return '1.5.1.0';
 }
 
 async function startServer(): Promise<void> {

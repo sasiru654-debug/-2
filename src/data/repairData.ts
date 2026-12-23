@@ -23,6 +23,21 @@ export interface RepairHistoryItem {
 
 export const REPAIR_HISTORY: RepairHistoryItem[] = [
   {
+    rev: 'v1.5.1.0',
+    phase: 'JPEG なしフォルダでの RAW サムネイル・拡大プレビュー表示（RAW内蔵JPEG直接抽出対応）',
+    target: 'JPEG 等の通常画像が存在しないフォルダに限り、写真サムネイル一覧・被写体プロパティ・拡大ビューアで RAW ファイルの中身を表示できるように拡張。',
+    summary:
+      '① SampleImageService.ResolveBothSources / CollectImagesInDirectory を拡張し、JPEG/PNG 等の通常画像がある場合は通常画像のみを表示（既定ソースも通常画像ありを最優先）、通常画像が 0 枚のフォルダに限り RAW ファイルをフォールバック一覧対象（IsRawFallback = True）とする仕様を実装。② TIFF 系 RAW（ARW / CR2 / NEF / NRW / DNG / ORF / RW2 / PEF / SRW）、Fujifilm RAF、Canon CR3、および JPEG マーカー走査フォールバックによる RAW 内蔵プレビュー JPEG の高速・非ロック直接抽出と EXIF 向き自動補正を追加し、Windows の RAW 画像拡張機能が未導入の環境でもサムネイル・拡大表示が可能に（未対応形式のみ Windows シェルサムネイルへフォールバック）。③ PhotoThumbnailGalleryDialog・PhotoInfoEditorForm・SampleImageViewerDialog に RAW 表示バッジ・ツールチップ・読込失敗時プレースホルダーを追加。',
+    files: [
+      'phototools_net/src/PhotoTools.Core/Services/SampleImageService.vb',
+      'phototools_net/src/PhotoTools.App/Forms/PhotoThumbnailGalleryDialog.vb',
+      'phototools_net/src/PhotoTools.App/Forms/PhotoInfoEditorForm.vb',
+      'phototools_net/src/PhotoTools.App/Forms/SampleImageViewerDialog.vb',
+      'phototools_net/CHANGELOG.md',
+    ],
+    status: '確認待ち',
+  },
+  {
     rev: 'v1.5.0.0',
     phase: 'Picolin 配布連携機能（第2のギガファイル便扱い・ワンクリック起動＆URL自動取込）',
     target: '写真配布サービス「Picolin（picolin.jp）」をギガファイル便に並ぶ第2の配布チャネルとして PhotoTools 全体（写真情報.txt・SQLite・被写体プロパティ・日次ワークフロー・送付メッセージ作成・X DM自動貼り付け）へ正式統合。',
