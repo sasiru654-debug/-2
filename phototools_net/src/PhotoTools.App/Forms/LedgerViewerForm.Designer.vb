@@ -67,6 +67,7 @@ Namespace Forms
             Me.mnuOpenX = New System.Windows.Forms.ToolStripMenuItem()
             Me.mnuOpenMega = New System.Windows.Forms.ToolStripMenuItem()
             Me.mnuOpenGiga = New System.Windows.Forms.ToolStripMenuItem()
+            Me.mnuOpenPicolin = New System.Windows.Forms.ToolStripMenuItem()
             Me.mnuSep3 = New System.Windows.Forms.ToolStripSeparator()
             Me.mnuLaunchEditor = New System.Windows.Forms.ToolStripMenuItem()
             Me.mnuLaunchComposer = New System.Windows.Forms.ToolStripMenuItem()
@@ -82,6 +83,8 @@ Namespace Forms
             Me.btnCopyMega = New System.Windows.Forms.Button()
             Me.btnOpenGiga = New System.Windows.Forms.Button()
             Me.btnCopyGiga = New System.Windows.Forms.Button()
+            Me.btnOpenPicolin = New System.Windows.Forms.Button()
+            Me.btnCopyPicolin = New System.Windows.Forms.Button()
             Me.flpActionsRow2 = New System.Windows.Forms.FlowLayoutPanel()
             Me.btnLaunchEditor = New System.Windows.Forms.Button()
             Me.btnLaunchComposer = New System.Windows.Forms.Button()
@@ -462,14 +465,14 @@ Namespace Forms
                 Me.mnuToggleNode, Me.mnuSep0,
                 Me.mnuCopyCell, Me.mnuCopyRow, Me.mnuCopyAllVisible, Me.mnuSep1,
                 Me.mnuOpenDev, Me.mnuOpenImport, Me.mnuOpenRaw, Me.mnuSep2,
-                Me.mnuOpenX, Me.mnuOpenMega, Me.mnuOpenGiga, Me.mnuSep3,
+                Me.mnuOpenX, Me.mnuOpenMega, Me.mnuOpenGiga, Me.mnuOpenPicolin, Me.mnuSep3,
                 Me.mnuLaunchEditor, Me.mnuLaunchComposer, Me.mnuLaunchWorkflow
             })
             Me.ctxGrid.Name = "ctxGrid"
-            Me.ctxGrid.Size = New System.Drawing.Size(228, 320)
+            Me.ctxGrid.Size = New System.Drawing.Size(228, 342)
             Me.mnuToggleNode.Text = "このノードを展開 / 折りたたみ"
             Me.mnuCopyCell.Text = "選択セルの値をコピー"
-            Me.mnuCopyRow.Text = "選択行をコピー（全22項目・TSV）"
+            Me.mnuCopyRow.Text = "選択行をコピー（全23項目・TSV）"
             Me.mnuCopyAllVisible.Text = "表示中一覧をすべてコピー（TSV）"
             Me.mnuOpenDev.Text = "現像後フォルダを開く"
             Me.mnuOpenImport.Text = "取込フォルダを開く"
@@ -477,6 +480,7 @@ Namespace Forms
             Me.mnuOpenX.Text = "X_URL をブラウザで開く"
             Me.mnuOpenMega.Text = "MEGAリンク をブラウザで開く"
             Me.mnuOpenGiga.Text = "ギガファイル便リンク をブラウザで開く"
+            Me.mnuOpenPicolin.Text = "Picolinリンク をブラウザで開く"
             Me.mnuLaunchEditor.Text = "被写体プロパティ編集を開く"
             Me.mnuLaunchComposer.Text = "送付メッセージ作成を開く"
             Me.mnuLaunchWorkflow.Text = "日次ワークフローを開く"
@@ -502,6 +506,8 @@ Namespace Forms
             Me.flpActionsRow1.Controls.Add(Me.btnCopyMega)
             Me.flpActionsRow1.Controls.Add(Me.btnOpenGiga)
             Me.flpActionsRow1.Controls.Add(Me.btnCopyGiga)
+            Me.flpActionsRow1.Controls.Add(Me.btnOpenPicolin)
+            Me.flpActionsRow1.Controls.Add(Me.btnCopyPicolin)
             Me.flpActionsRow1.Dock = System.Windows.Forms.DockStyle.Top
             Me.flpActionsRow1.Location = New System.Drawing.Point(0, 0)
             Me.flpActionsRow1.Name = "flpActionsRow1"
@@ -515,9 +521,9 @@ Namespace Forms
             Me.btnOpenDev.Enabled = False
             Me.btnOpenDev.FlatStyle = System.Windows.Forms.FlatStyle.Flat
             Me.btnOpenDev.ForeColor = System.Drawing.Color.White
-            Me.btnOpenDev.Margin = New System.Windows.Forms.Padding(0, 2, 6, 2)
+            Me.btnOpenDev.Margin = New System.Windows.Forms.Padding(0, 2, 4, 2)
             Me.btnOpenDev.Name = "btnOpenDev"
-            Me.btnOpenDev.Size = New System.Drawing.Size(118, 26)
+            Me.btnOpenDev.Size = New System.Drawing.Size(104, 26)
             Me.btnOpenDev.TabIndex = 0
             Me.btnOpenDev.Text = "現像後を開く"
             Me.btnOpenDev.UseVisualStyleBackColor = False
@@ -525,9 +531,9 @@ Namespace Forms
             'btnOpenImport
             '
             Me.btnOpenImport.Enabled = False
-            Me.btnOpenImport.Margin = New System.Windows.Forms.Padding(0, 2, 6, 2)
+            Me.btnOpenImport.Margin = New System.Windows.Forms.Padding(0, 2, 4, 2)
             Me.btnOpenImport.Name = "btnOpenImport"
-            Me.btnOpenImport.Size = New System.Drawing.Size(108, 26)
+            Me.btnOpenImport.Size = New System.Drawing.Size(94, 26)
             Me.btnOpenImport.TabIndex = 1
             Me.btnOpenImport.Text = "取込を開く"
             Me.btnOpenImport.UseVisualStyleBackColor = True
@@ -535,9 +541,9 @@ Namespace Forms
             'btnOpenRaw
             '
             Me.btnOpenRaw.Enabled = False
-            Me.btnOpenRaw.Margin = New System.Windows.Forms.Padding(0, 2, 16, 2)
+            Me.btnOpenRaw.Margin = New System.Windows.Forms.Padding(0, 2, 10, 2)
             Me.btnOpenRaw.Name = "btnOpenRaw"
-            Me.btnOpenRaw.Size = New System.Drawing.Size(104, 26)
+            Me.btnOpenRaw.Size = New System.Drawing.Size(92, 26)
             Me.btnOpenRaw.TabIndex = 2
             Me.btnOpenRaw.Text = "RAWを開く"
             Me.btnOpenRaw.UseVisualStyleBackColor = True
@@ -545,9 +551,9 @@ Namespace Forms
             'btnOpenX
             '
             Me.btnOpenX.Enabled = False
-            Me.btnOpenX.Margin = New System.Windows.Forms.Padding(0, 2, 4, 2)
+            Me.btnOpenX.Margin = New System.Windows.Forms.Padding(0, 2, 3, 2)
             Me.btnOpenX.Name = "btnOpenX"
-            Me.btnOpenX.Size = New System.Drawing.Size(84, 26)
+            Me.btnOpenX.Size = New System.Drawing.Size(76, 26)
             Me.btnOpenX.TabIndex = 3
             Me.btnOpenX.Text = "Xを開く"
             Me.btnOpenX.UseVisualStyleBackColor = True
@@ -555,9 +561,9 @@ Namespace Forms
             'btnCopyX
             '
             Me.btnCopyX.Enabled = False
-            Me.btnCopyX.Margin = New System.Windows.Forms.Padding(0, 2, 12, 2)
+            Me.btnCopyX.Margin = New System.Windows.Forms.Padding(0, 2, 8, 2)
             Me.btnCopyX.Name = "btnCopyX"
-            Me.btnCopyX.Size = New System.Drawing.Size(80, 26)
+            Me.btnCopyX.Size = New System.Drawing.Size(74, 26)
             Me.btnCopyX.TabIndex = 4
             Me.btnCopyX.Text = "Xコピー"
             Me.btnCopyX.UseVisualStyleBackColor = True
@@ -565,9 +571,9 @@ Namespace Forms
             'btnOpenMega
             '
             Me.btnOpenMega.Enabled = False
-            Me.btnOpenMega.Margin = New System.Windows.Forms.Padding(0, 2, 4, 2)
+            Me.btnOpenMega.Margin = New System.Windows.Forms.Padding(0, 2, 3, 2)
             Me.btnOpenMega.Name = "btnOpenMega"
-            Me.btnOpenMega.Size = New System.Drawing.Size(96, 26)
+            Me.btnOpenMega.Size = New System.Drawing.Size(88, 26)
             Me.btnOpenMega.TabIndex = 5
             Me.btnOpenMega.Text = "MEGA開く"
             Me.btnOpenMega.UseVisualStyleBackColor = True
@@ -575,9 +581,9 @@ Namespace Forms
             'btnCopyMega
             '
             Me.btnCopyMega.Enabled = False
-            Me.btnCopyMega.Margin = New System.Windows.Forms.Padding(0, 2, 12, 2)
+            Me.btnCopyMega.Margin = New System.Windows.Forms.Padding(0, 2, 8, 2)
             Me.btnCopyMega.Name = "btnCopyMega"
-            Me.btnCopyMega.Size = New System.Drawing.Size(96, 26)
+            Me.btnCopyMega.Size = New System.Drawing.Size(92, 26)
             Me.btnCopyMega.TabIndex = 6
             Me.btnCopyMega.Text = "MEGAコピー"
             Me.btnCopyMega.UseVisualStyleBackColor = True
@@ -585,9 +591,9 @@ Namespace Forms
             'btnOpenGiga
             '
             Me.btnOpenGiga.Enabled = False
-            Me.btnOpenGiga.Margin = New System.Windows.Forms.Padding(0, 2, 4, 2)
+            Me.btnOpenGiga.Margin = New System.Windows.Forms.Padding(0, 2, 3, 2)
             Me.btnOpenGiga.Name = "btnOpenGiga"
-            Me.btnOpenGiga.Size = New System.Drawing.Size(112, 26)
+            Me.btnOpenGiga.Size = New System.Drawing.Size(102, 26)
             Me.btnOpenGiga.TabIndex = 7
             Me.btnOpenGiga.Text = "GigaFile開く"
             Me.btnOpenGiga.UseVisualStyleBackColor = True
@@ -595,12 +601,32 @@ Namespace Forms
             'btnCopyGiga
             '
             Me.btnCopyGiga.Enabled = False
-            Me.btnCopyGiga.Margin = New System.Windows.Forms.Padding(0, 2, 4, 2)
+            Me.btnCopyGiga.Margin = New System.Windows.Forms.Padding(0, 2, 8, 2)
             Me.btnCopyGiga.Name = "btnCopyGiga"
-            Me.btnCopyGiga.Size = New System.Drawing.Size(112, 26)
+            Me.btnCopyGiga.Size = New System.Drawing.Size(104, 26)
             Me.btnCopyGiga.TabIndex = 8
             Me.btnCopyGiga.Text = "GigaFileコピー"
             Me.btnCopyGiga.UseVisualStyleBackColor = True
+            '
+            'btnOpenPicolin
+            '
+            Me.btnOpenPicolin.Enabled = False
+            Me.btnOpenPicolin.Margin = New System.Windows.Forms.Padding(0, 2, 3, 2)
+            Me.btnOpenPicolin.Name = "btnOpenPicolin"
+            Me.btnOpenPicolin.Size = New System.Drawing.Size(94, 26)
+            Me.btnOpenPicolin.TabIndex = 9
+            Me.btnOpenPicolin.Text = "Picolin開く"
+            Me.btnOpenPicolin.UseVisualStyleBackColor = True
+            '
+            'btnCopyPicolin
+            '
+            Me.btnCopyPicolin.Enabled = False
+            Me.btnCopyPicolin.Margin = New System.Windows.Forms.Padding(0, 2, 4, 2)
+            Me.btnCopyPicolin.Name = "btnCopyPicolin"
+            Me.btnCopyPicolin.Size = New System.Drawing.Size(100, 26)
+            Me.btnCopyPicolin.TabIndex = 10
+            Me.btnCopyPicolin.Text = "Picolinコピー"
+            Me.btnCopyPicolin.UseVisualStyleBackColor = True
             '
             'flpActionsRow2
             '
@@ -672,7 +698,7 @@ Namespace Forms
             Me.btnCopyRow.Name = "btnCopyRow"
             Me.btnCopyRow.Size = New System.Drawing.Size(164, 26)
             Me.btnCopyRow.TabIndex = 4
-            Me.btnCopyRow.Text = "選択行コピー (全22項目)"
+            Me.btnCopyRow.Text = "選択行コピー (全23項目)"
             Me.btnCopyRow.UseVisualStyleBackColor = True
             '
             'btnCopyFiltered
@@ -693,7 +719,7 @@ Namespace Forms
             Me.lblDetailHeader.Name = "lblDetailHeader"
             Me.lblDetailHeader.Size = New System.Drawing.Size(1304, 22)
             Me.lblDetailHeader.TabIndex = 1
-            Me.lblDetailHeader.Text = "選択行の全22項目詳細（各項目のダブルクリックで値をコピー）"
+            Me.lblDetailHeader.Text = "選択行の全23項目詳細（各項目のダブルクリックで値をコピー）"
             Me.lblDetailHeader.TextAlign = System.Drawing.ContentAlignment.MiddleLeft
             '
             'tblDetailGrids
@@ -862,6 +888,7 @@ Namespace Forms
         Friend WithEvents mnuOpenX As System.Windows.Forms.ToolStripMenuItem
         Friend WithEvents mnuOpenMega As System.Windows.Forms.ToolStripMenuItem
         Friend WithEvents mnuOpenGiga As System.Windows.Forms.ToolStripMenuItem
+        Friend WithEvents mnuOpenPicolin As System.Windows.Forms.ToolStripMenuItem
         Friend WithEvents mnuSep3 As System.Windows.Forms.ToolStripSeparator
         Friend WithEvents mnuLaunchEditor As System.Windows.Forms.ToolStripMenuItem
         Friend WithEvents mnuLaunchComposer As System.Windows.Forms.ToolStripMenuItem
@@ -877,6 +904,8 @@ Namespace Forms
         Friend WithEvents btnCopyMega As System.Windows.Forms.Button
         Friend WithEvents btnOpenGiga As System.Windows.Forms.Button
         Friend WithEvents btnCopyGiga As System.Windows.Forms.Button
+        Friend WithEvents btnOpenPicolin As System.Windows.Forms.Button
+        Friend WithEvents btnCopyPicolin As System.Windows.Forms.Button
         Friend WithEvents flpActionsRow2 As System.Windows.Forms.FlowLayoutPanel
         Friend WithEvents btnLaunchEditor As System.Windows.Forms.Button
         Friend WithEvents btnLaunchComposer As System.Windows.Forms.Button

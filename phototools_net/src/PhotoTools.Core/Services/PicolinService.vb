@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 PicolinService.vb
+'   Picolin 配布連携用のクリップボード URL/パスワード/保持期限の自動抽出と、写真情報.txt への反映を行うサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -10,6 +14,9 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' Picolin・クリップボード・Parse・結果（PicolinClipboardParseResult）を表すクラス。
+    ''' </summary>
     Public Class PicolinClipboardParseResult
         Public Property Matched As Boolean
         Public Property Url As String = ""
@@ -25,6 +32,9 @@ Namespace Services
     ''' ・写真情報.txt および SQLite への保存・期限ステータス判定を提供
     ''' </summary>
     Public NotInheritable Class PicolinService
+        ''' <summary>
+        ''' 静的ユーティリティクラス PicolinService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -71,6 +81,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' 有効・Picolin・Share・URLが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsValidPicolinShareUrl(url As String) As Boolean
             Dim s As String = CleanExtractedUrl(url)
             If String.IsNullOrWhiteSpace(s) Then Return False
@@ -104,6 +117,9 @@ Namespace Services
             Return True
         End Function
 
+        ''' <summary>
+        ''' Extracted・URLについて不要データや文字列をクレンジングする。
+        ''' </summary>
         Public Shared Function CleanExtractedUrl(rawUrl As String) As String
             If String.IsNullOrWhiteSpace(rawUrl) Then Return ""
             Dim s As String = rawUrl.Trim()
@@ -121,6 +137,9 @@ Namespace Services
             Return s
         End Function
 
+        ''' <summary>
+        ''' Optional・パスワードについて対象から必要な情報を抽出する。
+        ''' </summary>
         Private Shared Function ExtractOptionalPassword(rawText As String) As String
             If String.IsNullOrWhiteSpace(rawText) Then Return ""
             Dim m As Match = Regex.Match(
@@ -133,6 +152,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Optional・有効期限について対象から必要な情報を抽出する。
+        ''' </summary>
         Private Shared Function ExtractOptionalExpiry(rawText As String) As String
             If String.IsNullOrWhiteSpace(rawText) Then Return ""
 
@@ -166,6 +188,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Picolin・ステータスが条件やスコアを評価する。
+        ''' </summary>
         Public Shared Function EvaluatePicolinStatus(doc As PhotoInfoDocument, ByRef parsedExpiry As DateTime?) As MessageTemplateService.GigaFileLinkState
             parsedExpiry = Nothing
             If doc Is Nothing OrElse String.IsNullOrWhiteSpace(doc.PicolinLink) Then
@@ -180,6 +205,9 @@ Namespace Services
             Return MessageTemplateService.GigaFileLinkState.Valid
         End Function
 
+        ''' <summary>
+        ''' Picolin・ステータス・バッジについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatPicolinStatusBadge(doc As PhotoInfoDocument) As String
             Dim expDt As DateTime? = Nothing
             Dim st As MessageTemplateService.GigaFileLinkState = EvaluatePicolinStatus(doc, expDt)
@@ -199,6 +227,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' Picolin・ブラウザについて対象フォルダ・画面・外部ツールを開く（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Public Shared Sub OpenPicolinInBrowser(Optional targetUrl As String = "")
             Dim url As String = If(String.IsNullOrWhiteSpace(targetUrl), PicolinHomeUrl, targetUrl.Trim())
             Process.Start(New ProcessStartInfo(url) With {.UseShellExecute = True})
@@ -236,6 +267,9 @@ Namespace Services
             Return openedCount
         End Function
 
+        ''' <summary>
+        ''' Picolin・Foldersについて対象フォルダ・画面・外部ツールを開く。
+        ''' </summary>
         Public Shared Function OpenPicolinAndFolders(folderPaths As IEnumerable(Of String)) As Integer
             OpenPicolinInBrowser(PicolinHomeUrl)
             Return OpenFoldersForDragDrop(folderPaths)

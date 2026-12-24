@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 MessageTemplateService.vb
+'   送付メッセージ定型文・MEGAコメントパターンの保存読込と、プレースホルダ（{名前}/{URL}/{撮影者名} 等）の差し込み展開を行うサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -15,6 +19,9 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' 送付メッセージ作成画面の左一覧に表示する1フォルダ分の送信対象レコード。
+    ''' </summary>
     Public Class ComposerFolderRecord
         Public Property FolderPath As String = ""
         Public Property FolderName As String = ""
@@ -22,13 +29,19 @@ Namespace Services
         Public Property Selected As Boolean = True
     End Class
 
+    ''' <summary>
+    ''' 送付メッセージ定型文・MEGAコメントパターンの保存読込と、プレースホルダ（{名前}/{URL}/{撮影者名} 等）の差し込み展開を行うサービス。
+    ''' </summary>
     Public NotInheritable Class MessageTemplateService
+        ''' <summary>
+        ''' 静的ユーティリティクラス MessageTemplateService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
         Public Shared ReadOnly ShootingCategories As String() = {"イベント", "個撮", "併せ", "スタジオ", "その他"}
         Public Shared ReadOnly TemplateCategories As String() = {"イベント", "個撮", "併せ", "スタジオ", "その他", "共通"}
-        Public Shared ReadOnly PlaceholderTokens As String() = {"{名前}", "{Xアカウント}", "{X_URL}", "{撮影日}", "{撮影区分}", "{イベント名}", "{衣装}", "{データリンク}", "{MEGAコメント}"}
+        Public Shared ReadOnly PlaceholderTokens As String() = {"{名前}", "{撮影者名}", "{Xアカウント}", "{X_URL}", "{撮影日}", "{撮影区分}", "{イベント名}", "{衣装}", "{データリンク}", "{GoogleドライブURL}", "{MEGAコメント}"}
 
         Private Shared ReadOnly _jsonOpts As New JsonSerializerOptions() With {
             .WriteIndented = True,
@@ -36,6 +49,9 @@ Namespace Services
             .Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         }
 
+        ''' <summary>
+        ''' 定型文テンプレート・撮影区分について表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Public Shared Function NormalizeTemplateCategory(raw As String) As String
             Dim s As String = If(raw, "").Trim()
             If String.IsNullOrWhiteSpace(s) Then Return "共通"
@@ -46,6 +62,9 @@ Namespace Services
             Return "共通"
         End Function
 
+        ''' <summary>
+        ''' 既定値・定型文一覧について対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetDefaultTemplates() As List(Of MessageTemplateItem)
             Dim nl As String = ControlChars.CrLf
             Return New List(Of MessageTemplateItem)() From {
@@ -56,9 +75,9 @@ Namespace Services
                     .IsDefault = True,
                     .Body = "{名前}様" & nl & nl &
                             "こんばんは。" & nl &
-                            "さーしると申します。" & nl &
+                            "{撮影者名}と申します。" & nl &
                             "このたびは先日の「{イベント名}（{撮影日}）」にて、{衣装}のお写真を撮影させて頂きましてありがとうございました。" & nl & nl &
-                            "現像できましたので送付させていただきます。" & nl &
+                            "お写真の準備ができましたので送付させていただきます。" & nl &
                             "{データリンク}" & nl & nl &
                             "{MEGAコメント}" & nl & nl &
                             "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。" & nl &
@@ -71,14 +90,14 @@ Namespace Services
                     .Category = "個撮",
                     .IsDefault = True,
                     .Body = "{名前}様" & nl & nl &
-                            "こんばんは、さーしるです。" & nl &
+                            "こんばんは、{撮影者名}です。" & nl &
                             "先日は「{イベント名}（{撮影日}）」での個撮、ありがとうございました！" & nl &
                             "{衣装}、とても素敵でした。" & nl & nl &
-                            "現像ができましたのでお写真をお送りいたします。" & nl &
+                            "お写真の準備ができましたのでお送りいたします。" & nl &
                             "{データリンク}" & nl & nl &
                             "{MEGAコメント}" & nl & nl &
                             "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。" & nl &
-                            "あわせて、もし宜しければ厳選頂いてこちらでも公開できる状態のお写真を頂けると嬉しいです。" & nl & nl &
+                            "あわせて、もし宜しければ厳選頂いてこちらでも公開できる状態のお写真を頂けると嬉しいです。" & nl &
                             "またご一緒できる機会がありましたらよろしくお願いします！"
                 },
                 New MessageTemplateItem() With {
@@ -87,10 +106,10 @@ Namespace Services
                     .Category = "併せ",
                     .IsDefault = True,
                     .Body = "{名前}様" & nl & nl &
-                            "こんばんは、さーしるです。" & nl &
+                            "こんばんは、{撮影者名}です。" & nl &
                             "先日の「{イベント名}（{撮影日}）」の併せでは、撮影させて頂きましてありがとうございました！" & nl &
                             "皆さまとの撮影、とても楽しかったです。" & nl & nl &
-                            "現像ができましたので、{衣装}のお写真をお送りいたします。" & nl &
+                            "お写真の準備ができましたので、{衣装}のお写真をお送りいたします。" & nl &
                             "{データリンク}" & nl & nl &
                             "{MEGAコメント}" & nl & nl &
                             "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。" & nl &
@@ -103,9 +122,9 @@ Namespace Services
                     .Category = "スタジオ",
                     .IsDefault = True,
                     .Body = "{名前}様" & nl & nl &
-                            "こんばんは、さーしるです。" & nl &
+                            "こんばんは、{撮影者名}です。" & nl &
                             "先日は「{イベント名}（{撮影日}）」での撮影、ありがとうございました！" & nl & nl &
-                            "{衣装}のお写真が現像できましたので送付させていただきます。" & nl &
+                            "{衣装}のお写真の準備ができましたので送付させていただきます。" & nl &
                             "{データリンク}" & nl & nl &
                             "{MEGAコメント}" & nl & nl &
                             "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。" & nl &
@@ -119,9 +138,9 @@ Namespace Services
                     .IsDefault = True,
                     .Body = "{名前}様" & nl & nl &
                             "こんばんは。" & nl &
-                            "さーしると申します。" & nl &
+                            "{撮影者名}と申します。" & nl &
                             "先日は「{イベント名}（{撮影日}）」にて撮影させて頂きましてありがとうございました。" & nl & nl &
-                            "現像できましたので送付させていただきます。" & nl &
+                            "お写真の準備ができましたので送付させていただきます。" & nl &
                             "{データリンク}" & nl & nl &
                             "{MEGAコメント}" & nl & nl &
                             "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。" & nl &
@@ -135,9 +154,9 @@ Namespace Services
                     .IsDefault = True,
                     .Body = "{名前}様" & nl & nl &
                             "こんばんは。" & nl &
-                            "さーしると申します。" & nl &
+                            "{撮影者名}と申します。" & nl &
                             "このたびは先日の「{イベント名}（{撮影日}）」にて撮影させて頂きましてありがとうございました。" & nl & nl &
-                            "現像できましたので送付させていただきます。" & nl &
+                            "お写真の準備ができましたので送付させていただきます。" & nl &
                             "{データリンク}" & nl & nl &
                             "{MEGAコメント}" & nl & nl &
                             "なお、お写真の扱いはご自由にされて構いませんが、SNS等に公開される際はタグや撮影者名などを付けて頂けると幸いです。" & nl &
@@ -147,6 +166,9 @@ Namespace Services
             }
         End Function
 
+        ''' <summary>
+        ''' 旧形式・単体・既定値・定型文テンプレートが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsLegacySingleDefaultTemplate(templates As List(Of MessageTemplateItem)) As Boolean
             If templates Is Nothing OrElse templates.Count <> 1 Then Return False
             Dim t As MessageTemplateItem = templates(0)
@@ -164,6 +186,9 @@ Namespace Services
             Return String.Equals(normBody, legacyBody, StringComparison.Ordinal)
         End Function
 
+        ''' <summary>
+        ''' 欠損・既定値・定型文一覧について複数データを統合・マージする。
+        ''' </summary>
         Public Shared Function MergeMissingDefaultTemplates(store As MessageTemplateStore) As Integer
             If store Is Nothing Then Return 0
             If store.Templates Is Nothing Then store.Templates = New List(Of MessageTemplateItem)()
@@ -179,6 +204,9 @@ Namespace Services
             Return added
         End Function
 
+        ''' <summary>
+        ''' 既定値・定型文テンプレート・撮影区分について項目を選択状態にする。
+        ''' </summary>
         Public Shared Function SelectDefaultTemplateForCategory(store As MessageTemplateStore, category As String) As MessageTemplateItem
             If store Is Nothing OrElse store.Templates Is Nothing OrElse store.Templates.Count = 0 Then Return Nothing
             Dim cat As String = If(category, "").Trim()
@@ -201,6 +229,9 @@ Namespace Services
             Return store.Templates(0)
         End Function
 
+        ''' <summary>
+        ''' 既定値・MEGA・Comment・プリセット一覧について対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetDefaultMegaCommentPresets() As List(Of MegaCommentPreset)
             Return New List(Of MegaCommentPreset)() From {
                 New MegaCommentPreset() With {
@@ -239,10 +270,16 @@ Namespace Services
             }
         End Function
 
+        ''' <summary>
+        ''' ストアについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Public Shared Function LoadStore(filePath As String) As MessageTemplateStore
             Return LoadStoreFromJsonOnly(filePath)
         End Function
 
+        ''' <summary>
+        ''' ストア・JSON・Onlyについて読み込み、画面または内部状態へ反映する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function LoadStoreFromJsonOnly(filePath As String) As MessageTemplateStore
             Dim store As New MessageTemplateStore() With {
                 .Templates = GetDefaultTemplates(),
@@ -355,6 +392,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' ストア・SQLite DBについて現在の内容を保存する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Sub SaveStoreToDb(cfg As AppConfig, store As MessageTemplateStore)
             If cfg Is Nothing OrElse store Is Nothing Then Return
             If store.Templates Is Nothing Then store.Templates = New List(Of MessageTemplateItem)()
@@ -370,6 +410,7 @@ Namespace Services
 
             SqliteDbService.EnsureDatabaseReady(cfg)
             Using conn As SqliteConnection = SqliteDbService.OpenConnection(cfg)
+                ' DB更新の整合性を保つためトランザクションを開始する
                 Using tx As SqliteTransaction = conn.BeginTransaction()
                     Using cmdDel As SqliteCommand = conn.CreateCommand()
                         cmdDel.Transaction = tx
@@ -414,6 +455,9 @@ Namespace Services
             SaveStoreToDb(cfg, store)
         End Sub
 
+        ''' <summary>
+        ''' ストアについて現在の内容を保存する。
+        ''' </summary>
         Public Shared Sub SaveStore(filePath As String, store As MessageTemplateStore)
             If String.IsNullOrWhiteSpace(filePath) OrElse store Is Nothing Then Return
             If store.Templates IsNot Nothing Then
@@ -431,12 +475,18 @@ Namespace Services
             EncodingHelper.WriteAllTextUtf8BomCrlf(filePath, json)
         End Sub
 
+        ''' <summary>
+        ''' ギガファイル便・共有リンク・状態（GigaFileLinkState）を表す列挙型。
+        ''' </summary>
         Public Enum GigaFileLinkState
             Missing = 0
             Valid = 1
             Expired = 2
         End Enum
 
+        ''' <summary>
+        ''' Parse・ギガファイル便・有効期限・撮影日について例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Public Shared Function TryParseGigaFileExpiryDate(rawExpiry As String, ByRef parsedDate As DateTime?) As Boolean
             parsedDate = Nothing
             Dim s As String = If(rawExpiry, "").Trim()
@@ -454,6 +504,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・ステータスが条件やスコアを評価する。
+        ''' </summary>
         Public Shared Function EvaluateGigaFileStatus(doc As PhotoInfoDocument, ByRef parsedExpiry As DateTime?) As GigaFileLinkState
             parsedExpiry = Nothing
             If doc Is Nothing OrElse String.IsNullOrWhiteSpace(doc.GigaFileLink) Then
@@ -469,6 +522,9 @@ Namespace Services
             Return GigaFileLinkState.Valid
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・ステータス・バッジについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatGigaFileStatusBadge(doc As PhotoInfoDocument) As String
             Dim expDt As DateTime? = Nothing
             Dim st As GigaFileLinkState = EvaluateGigaFileStatus(doc, expDt)
@@ -488,6 +544,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・有効期限・文字列について表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatGigaFileExpiryText(rawExpiry As String) As String
             Dim s As String = If(rawExpiry, "").Trim()
             If String.IsNullOrWhiteSpace(s) Then Return ""
@@ -503,18 +562,42 @@ Namespace Services
             Return s & "まで"
         End Function
 
-        Public Shared Function BuildMessage(templateBody As String, recipientName As String, recipientX As String, records As List(Of ComposerFolderRecord), useMega As Boolean, megaCommentBody As String, dlPassword As String, expiryText As String) As String
-            Return BuildMessage(templateBody, recipientName, recipientX, records, includeMega:=useMega, includeGigaFile:=Not useMega, megaCommentBody:=megaCommentBody, dlPassword:=dlPassword, expiryText:=expiryText)
+        ''' <summary>
+        ''' 送付メッセージについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
+        Public Shared Function BuildMessage(templateBody As String, recipientName As String, recipientX As String, records As List(Of ComposerFolderRecord), useMega As Boolean, megaCommentBody As String, dlPassword As String, expiryText As String, Optional photographerName As String = "") As String
+            Return BuildMessage(templateBody, recipientName, recipientX, records, includeMega:=useMega, includeGigaFile:=Not useMega, megaCommentBody:=megaCommentBody, dlPassword:=dlPassword, expiryText:=expiryText, photographerName:=photographerName)
         End Function
 
-        Public Shared Function BuildMessage(templateBody As String, recipientName As String, recipientX As String, records As List(Of ComposerFolderRecord), includeMega As Boolean, includeGigaFile As Boolean, megaCommentBody As String, dlPassword As String, expiryText As String, Optional includePicolin As Boolean = False, Optional picolinPassword As String = "", Optional picolinExpiryText As String = "") As String
-            Dim firstDoc As PhotoInfoDocument = If(records IsNot Nothing AndAlso records.Count > 0, records(0).PhotoInfo, New PhotoInfoDocument())
+        ''' <summary>
+        ''' 送付メッセージについて必要なデータ構造または文字列を組み立てる（写真情報.txt を操作）。
+        ''' </summary>
+        Public Shared Function BuildMessage(templateBody As String, recipientName As String, recipientX As String, records As List(Of ComposerFolderRecord), includeMega As Boolean, includeGigaFile As Boolean, megaCommentBody As String, dlPassword As String, expiryText As String, Optional includePicolin As Boolean = False, Optional picolinPassword As String = "", Optional picolinExpiryText As String = "", Optional photographerName As String = "", Optional includeGoogleDrive As Boolean = False) As String
+            Dim firstDoc As PhotoInfoDocument = If(records IsNot Nothing AndAlso records.Count > 0 AndAlso records(0) IsNot Nothing AndAlso records(0).PhotoInfo IsNot Nothing, records(0).PhotoInfo, New PhotoInfoDocument())
+            Dim resolvedShootDate As String = If(firstDoc.ShootDate, "").Trim()
+            Dim resolvedCategory As String = If(firstDoc.Category, "").Trim()
+            Dim resolvedEventName As String = If(firstDoc.EventName, "").Trim()
+            If records IsNot Nothing Then
+                For Each rec In records
+                    If rec Is Nothing OrElse rec.PhotoInfo Is Nothing Then Continue For
+                    If String.IsNullOrWhiteSpace(resolvedShootDate) AndAlso Not String.IsNullOrWhiteSpace(rec.PhotoInfo.ShootDate) Then
+                        resolvedShootDate = rec.PhotoInfo.ShootDate.Trim()
+                    End If
+                    If String.IsNullOrWhiteSpace(resolvedCategory) AndAlso Not String.IsNullOrWhiteSpace(rec.PhotoInfo.Category) Then
+                        resolvedCategory = rec.PhotoInfo.Category.Trim()
+                    End If
+                    If String.IsNullOrWhiteSpace(resolvedEventName) AndAlso Not String.IsNullOrWhiteSpace(rec.PhotoInfo.EventName) Then
+                        resolvedEventName = rec.PhotoInfo.EventName.Trim()
+                    End If
+                Next
+            End If
             Dim normX As String = PhotoInfoService.NormalizeXAccount(recipientX)
             Dim xUrl As String = PhotoInfoService.BuildXUrl(normX)
-            Dim dateDisp As String = FormatShootDateDisplay(If(firstDoc.ShootDate, ""))
+            Dim dateDisp As String = FormatShootDateDisplay(resolvedShootDate)
 
             Dim costumes As New List(Of String)()
             Dim cleanRecName As String = If(recipientName, "").Trim()
+            Dim cleanPhotoName As String = If(photographerName, "").Trim()
             Dim hasRecipientFilter As Boolean = (Not String.IsNullOrWhiteSpace(cleanRecName) OrElse Not String.IsNullOrWhiteSpace(normX))
             If records IsNot Nothing Then
                 If hasRecipientFilter Then
@@ -557,24 +640,62 @@ Namespace Services
             End If
 
             Dim hasMegaPlaceholder As Boolean = body.Contains("{MEGAコメント}")
-            Dim linkBlock As String = BuildDataLinkBlock(records, includeMega, includeGigaFile, dlPassword, expiryText, recipientName, recipientX, effectiveMegaComment, Not hasMegaPlaceholder, includePicolin, picolinPassword, picolinExpiryText)
+            Dim linkBlock As String = BuildDataLinkBlock(records, includeMega, includeGigaFile, dlPassword, expiryText, recipientName, recipientX, effectiveMegaComment, Not hasMegaPlaceholder, includePicolin, picolinPassword, picolinExpiryText, includeGoogleDrive)
+            Dim googleDriveUrls As New List(Of String)()
+            If includeGoogleDrive AndAlso records IsNot Nothing Then
+                For Each rec In records
+                    If rec Is Nothing OrElse rec.PhotoInfo Is Nothing Then Continue For
+                    Dim gdUrl As String = If(rec.PhotoInfo.GoogleDriveLink, "").Trim()
+                    If Not String.IsNullOrWhiteSpace(gdUrl) AndAlso Not googleDriveUrls.Contains(gdUrl, StringComparer.OrdinalIgnoreCase) Then
+                        googleDriveUrls.Add(gdUrl)
+                    End If
+                Next
+            End If
+            Dim googleDriveUrlText As String = String.Join(ControlChars.CrLf, googleDriveUrls)
+
+            ' {撮影者名} が未設定のときに名乗り文が不自然にならないよう自然整形
+            If String.IsNullOrWhiteSpace(cleanPhotoName) Then
+                body = Regex.Replace(body, "(?m)^[ \t]*\{撮影者名\}と申します。[ \t]*\r?\n?", "")
+                body = body.Replace("、{撮影者名}です。", "。") _
+                           .Replace("，{撮影者名}です。", "。")
+                body = Regex.Replace(body, "(?m)^[ \t]*\{撮影者名\}です。[ \t]*\r?\n?", "")
+                body = body.Replace("{撮影者名}", "")
+            Else
+                body = body.Replace("{撮影者名}", cleanPhotoName)
+            End If
 
             ' {衣装} が空欄のときに既定テンプレートの助詞・単独行が崩れないよう自然整形
             If String.IsNullOrWhiteSpace(costumeDisp) Then
                 body = body.Replace("にて、{衣装}のお写真を", "にて") _
                            .Replace("、{衣装}のお写真を", "お写真を") _
-                           .Replace("{衣装}のお写真が", "お写真が")
+                           .Replace("{衣装}のお写真が", "お写真が") _
+                           .Replace("{衣装}のお写真の", "お写真の")
                 body = Regex.Replace(body, "(?m)^[ \t]*\{衣装\}、とても素敵でした。\r?\n?", "")
+            End If
+
+            ' {イベント名} が本当に未設定の場合のみ、空括弧「（2026/12/20）」にならないよう整形
+            If String.IsNullOrWhiteSpace(resolvedEventName) Then
+                body = body.Replace("「{イベント名}（{撮影日}）」", If(String.IsNullOrWhiteSpace(dateDisp), "", "「{撮影日}」")) _
+                           .Replace("「{イベント名}({撮影日})」", If(String.IsNullOrWhiteSpace(dateDisp), "", "「{撮影日}」"))
             End If
 
             body = body.Replace("{名前}", cleanRecName) _
                        .Replace("{Xアカウント}", normX) _
                        .Replace("{X_URL}", xUrl) _
                        .Replace("{撮影日}", dateDisp) _
-                       .Replace("{撮影区分}", If(firstDoc.Category, "")) _
-                       .Replace("{イベント名}", If(firstDoc.EventName, "")) _
+                       .Replace("{撮影区分}", resolvedCategory) _
+                       .Replace("{イベント名}", resolvedEventName) _
                        .Replace("{衣装}", costumeDisp) _
                        .Replace("{データリンク}", linkBlock)
+
+            If body.Contains("{GoogleドライブURL}") Then
+                If String.IsNullOrWhiteSpace(googleDriveUrlText) Then
+                    body = Regex.Replace(body, "(?m)^[ \t]*\{GoogleドライブURL\}[ \t]*\r?\n?", "")
+                    body = body.Replace("{GoogleドライブURL}", "")
+                Else
+                    body = body.Replace("{GoogleドライブURL}", googleDriveUrlText)
+                End If
+            End If
 
             If hasMegaPlaceholder Then
                 If String.IsNullOrWhiteSpace(effectiveMegaComment) Then
@@ -591,6 +712,9 @@ Namespace Services
             Return body.Trim()
         End Function
 
+        ''' <summary>
+        ''' Shoot・撮影日・表示について表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Shared Function FormatShootDateDisplay(rawDate As String) As String
             Dim s As String = If(rawDate, "").Trim()
             If String.IsNullOrWhiteSpace(s) Then Return ""
@@ -605,15 +729,22 @@ Namespace Services
             Return s.Replace("_"c, "/"c)
         End Function
 
+        ''' <summary>
+        ''' フォルダ・共有リンク・エントリ（FolderLinkEntry）を表すクラス。
+        ''' </summary>
         Private Class FolderLinkEntry
             Public Property Record As ComposerFolderRecord
             Public Property MegaUrl As String = ""
+            Public Property GoogleDriveUrl As String = ""
             Public Property GigaUrls As List(Of String) = New List(Of String)()
             Public Property PicolinUrls As List(Of String) = New List(Of String)()
             Public Property IsMulti As Boolean
             Public Property MultiHeadingBase As String = ""
         End Class
 
+        ''' <summary>
+        ''' 複数・被写体（人物）・フォルダ・Headingについて必要なデータ構造または文字列を組み立てる（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function BuildMultiPersonFolderHeading(persons As List(Of PersonEntry), Optional fallbackFolderName As String = "") As String
             Dim tokens As New List(Of String)()
             If persons IsNot Nothing Then
@@ -647,11 +778,17 @@ Namespace Services
             Return If(fallbackFolderName, "").Trim()
         End Function
 
+        ''' <summary>
+        ''' Data・共有リンク・ブロックについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildDataLinkBlock(records As List(Of ComposerFolderRecord), useMega As Boolean, dlPassword As String, expiryText As String, Optional recipientName As String = "", Optional recipientX As String = "", Optional megaCommentText As String = "", Optional appendMegaComment As Boolean = False) As String
             Return BuildDataLinkBlock(records, includeMega:=useMega, includeGigaFile:=Not useMega, dlPassword:=dlPassword, expiryText:=expiryText, recipientName:=recipientName, recipientX:=recipientX, megaCommentText:=megaCommentText, appendMegaComment:=appendMegaComment)
         End Function
 
-        Public Shared Function BuildDataLinkBlock(records As List(Of ComposerFolderRecord), includeMega As Boolean, includeGigaFile As Boolean, dlPassword As String, expiryText As String, Optional recipientName As String = "", Optional recipientX As String = "", Optional megaCommentText As String = "", Optional appendMegaComment As Boolean = False, Optional includePicolin As Boolean = False, Optional picolinPassword As String = "", Optional picolinExpiryText As String = "") As String
+        ''' <summary>
+        ''' Data・共有リンク・ブロックについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
+        Public Shared Function BuildDataLinkBlock(records As List(Of ComposerFolderRecord), includeMega As Boolean, includeGigaFile As Boolean, dlPassword As String, expiryText As String, Optional recipientName As String = "", Optional recipientX As String = "", Optional megaCommentText As String = "", Optional appendMegaComment As Boolean = False, Optional includePicolin As Boolean = False, Optional picolinPassword As String = "", Optional picolinExpiryText As String = "", Optional includeGoogleDrive As Boolean = False) As String
             Dim sb As New StringBuilder()
             If records IsNot Nothing AndAlso records.Count > 0 Then
                 Dim entries As New List(Of FolderLinkEntry)()
@@ -669,6 +806,7 @@ Namespace Services
                     Dim isMulti As Boolean = (validPCount >= 2)
 
                     Dim megaUrl As String = If(includeMega, If(rec.PhotoInfo.MegaLink, "").Trim(), "")
+                    Dim googleDriveUrl As String = If(includeGoogleDrive, If(rec.PhotoInfo.GoogleDriveLink, "").Trim(), "")
                     Dim gigaUrls As New List(Of String)()
                     If includeGigaFile Then
                         Dim rawGiga As String = If(rec.PhotoInfo.GigaFileLink, "").Trim()
@@ -691,11 +829,12 @@ Namespace Services
                         End If
                     End If
 
-                    If String.IsNullOrWhiteSpace(megaUrl) AndAlso gigaUrls.Count = 0 AndAlso picolinUrls.Count = 0 Then Continue For
+                    If String.IsNullOrWhiteSpace(megaUrl) AndAlso String.IsNullOrWhiteSpace(googleDriveUrl) AndAlso gigaUrls.Count = 0 AndAlso picolinUrls.Count = 0 Then Continue For
 
                     entries.Add(New FolderLinkEntry() With {
                         .Record = rec,
                         .MegaUrl = megaUrl,
+                        .GoogleDriveUrl = googleDriveUrl,
                         .GigaUrls = gigaUrls,
                         .PicolinUrls = picolinUrls,
                         .IsMulti = isMulti,
@@ -754,9 +893,10 @@ Namespace Services
                     End If
 
                     Dim hasMega As Boolean = Not String.IsNullOrWhiteSpace(entry.MegaUrl)
+                    Dim hasGoogleDrive As Boolean = Not String.IsNullOrWhiteSpace(entry.GoogleDriveUrl)
                     Dim hasGiga As Boolean = (entry.GigaUrls IsNot Nothing AndAlso entry.GigaUrls.Count > 0)
                     Dim hasPicolin As Boolean = (entry.PicolinUrls IsNot Nothing AndAlso entry.PicolinUrls.Count > 0)
-                    Dim enabledServices As Integer = If(includeMega, 1, 0) + If(includeGigaFile, 1, 0) + If(includePicolin, 1, 0)
+                    Dim enabledServices As Integer = If(includeMega, 1, 0) + If(includeGoogleDrive, 1, 0) + If(includeGigaFile, 1, 0) + If(includePicolin, 1, 0)
                     Dim labelServices As Boolean = (enabledServices >= 2)
 
                     If hasMega Then
@@ -764,6 +904,14 @@ Namespace Services
                             sb.AppendLine("MEGA：" & entry.MegaUrl)
                         Else
                             sb.AppendLine(entry.MegaUrl)
+                        End If
+                    End If
+
+                    If hasGoogleDrive Then
+                        If labelServices Then
+                            sb.AppendLine("Googleドライブ：" & entry.GoogleDriveUrl)
+                        Else
+                            sb.AppendLine(entry.GoogleDriveUrl)
                         End If
                     End If
 

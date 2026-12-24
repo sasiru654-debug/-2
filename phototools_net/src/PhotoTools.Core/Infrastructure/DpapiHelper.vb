@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 DpapiHelper.vb
+'   Windows DPAPI（CryptProtectData/CryptUnprotectData）を用いて API キー等の機密文字列を現在ユーザー専用に暗号化・復号する基盤。
+' ============================================================================
 
 Imports System
 Imports System.Runtime.InteropServices
@@ -12,17 +16,26 @@ Namespace Infrastructure
     ''' 外部 NuGet 不要で PowerShell 版 ProtectedData(CurrentUser) とバイト単位で 100% 互換。
     ''' </summary>
     Public NotInheritable Class DpapiHelper
+        ''' <summary>
+        ''' 静的ユーティリティクラス DpapiHelper の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
         Private Const CRYPTPROTECT_UI_FORBIDDEN As Integer = &H1
 
+        ''' <summary>
+        ''' Windows DPAPI（CryptProtectData / CryptUnprotectData）へ引き渡すネイティブバイト列構造体。
+        ''' </summary>
         <StructLayout(LayoutKind.Sequential, CharSet:=CharSet.Unicode)>
         Private Structure DATA_BLOB
             Public cbData As Integer
             Public pbData As IntPtr
         End Structure
 
+        ''' <summary>
+        ''' Windows ネイティブ API「CryptProtectData」を呼び出す P/Invoke 定義（DPAPI 暗号化）。
+        ''' </summary>
         <DllImport("crypt32.dll", SetLastError:=True, CharSet:=CharSet.Unicode)>
         Private Shared Function CryptProtectData(
             ByRef pDataIn As DATA_BLOB,
@@ -34,6 +47,9 @@ Namespace Infrastructure
             ByRef pDataOut As DATA_BLOB) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「CryptUnprotectData」を呼び出す P/Invoke 定義（DPAPI 復号）。
+        ''' </summary>
         <DllImport("crypt32.dll", SetLastError:=True, CharSet:=CharSet.Unicode)>
         Private Shared Function CryptUnprotectData(
             ByRef pDataIn As DATA_BLOB,
@@ -45,10 +61,16 @@ Namespace Infrastructure
             ByRef pDataOut As DATA_BLOB) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「LocalFree」を呼び出す P/Invoke 定義（DPAPI 出力バッファの解放）。
+        ''' </summary>
         <DllImport("kernel32.dll", SetLastError:=True)>
         Private Shared Function LocalFree(hMem As IntPtr) As IntPtr
         End Function
 
+        ''' <summary>
+        ''' 現在の Windows ユーザー専用スコープでバイト列を DPAPI 暗号化して保護する。
+        ''' </summary>
         Public Shared Function ProtectCurrentUser(plainBytes As Byte(), entropyBytes As Byte()) As Byte()
             If plainBytes Is Nothing Then Throw New ArgumentNullException(NameOf(plainBytes))
             Dim dataIn As New DATA_BLOB()
@@ -78,6 +100,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' 現在の Windows ユーザーで DPAPI 暗号化されたバイト列を復号して平文へ戻す。
+        ''' </summary>
         Public Shared Function UnprotectCurrentUser(cipherBytes As Byte(), entropyBytes As Byte()) As Byte()
             If cipherBytes Is Nothing Then Throw New ArgumentNullException(NameOf(cipherBytes))
             Dim dataIn As New DATA_BLOB()
@@ -107,6 +132,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' ネイティブBLOBについて新規に生成する。
+        ''' </summary>
         Private Shared Function CreateBlob(bytes As Byte()) As DATA_BLOB
             Dim blob As New DATA_BLOB()
             If bytes Is Nothing OrElse bytes.Length = 0 Then Return blob
@@ -116,6 +144,9 @@ Namespace Infrastructure
             Return blob
         End Function
 
+        ''' <summary>
+        ''' Managed・ネイティブBLOBについて確保済みメモリ・ハンドルを解放する。
+        ''' </summary>
         Private Shared Sub FreeManagedBlob(ByRef blob As DATA_BLOB)
             If blob.pbData <> IntPtr.Zero Then
                 Marshal.FreeHGlobal(blob.pbData)

@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 HybridSyncService.vb
+'   フォルダ内のテキストファイル（写真情報.txt 等）と SQLite データベース間の双方向ハイブリッド同期（変更差分反映・自動補完）を行うサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -19,6 +23,9 @@ Namespace Services
     ''' 保留フラグ（excel_sync_pending）を維持して次回保存時・起動時・終了時または手動再同期で確実に追従させます。
     ''' </summary>
     Public NotInheritable Class HybridSyncService
+        ''' <summary>
+        ''' 静的ユーティリティクラス HybridSyncService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -34,6 +41,9 @@ Namespace Services
 
         Public Shared Event BackgroundExcelSyncCompleted(success As Boolean, message As String)
 
+        ''' <summary>
+        ''' 待機中・Excel台帳・Syncについて対象を保持・存在するかどうかを判定する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Function HasPendingExcelSync(cfg As AppConfig) As Boolean
             If cfg Is Nothing Then Return False
             Try
@@ -44,6 +54,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Excel台帳・Sync・待機中についてステータスフラグを付与・更新する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Sub MarkExcelSyncPending(cfg As AppConfig, pending As Boolean)
             If cfg Is Nothing Then Return
             Try
@@ -132,6 +145,7 @@ Namespace Services
             If cfg Is Nothing OrElse String.IsNullOrWhiteSpace(cfg.ExcelPath) Then Return
             Dim effectiveDelay As Integer = Math.Max(500, delayMs)
 
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _bgSyncLock
                 If _isShuttingDown Then Return
                 _latestPendingCfg = cfg
@@ -148,10 +162,14 @@ Namespace Services
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' バックグラウンド・Sync・タイマー・Firedについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Shared Sub OnBackgroundSyncTimerFired(state As Object)
             Dim cfgSnap As AppConfig = Nothing
             Dim targetVersion As Long = 0
 
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _bgSyncLock
                 If _isShuttingDown Then Return
                 cfgSnap = _latestPendingCfg
@@ -168,6 +186,9 @@ Namespace Services
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' バックグラウンド・Excel台帳・Sync・Loopについて処理を実行する。
+        ''' </summary>
         Private Shared Sub RunBackgroundExcelSyncLoop(initialCfg As AppConfig, initialVersion As Long)
             Dim cfgToRun As AppConfig = initialCfg
             Dim processedVersion As Long = initialVersion
@@ -214,6 +235,7 @@ Namespace Services
 
                 ' 実行中に追加保存が発生した場合は、失敗（Excelロック中）でない限り最新分を1回だけ追従反映する
                 Dim hasNewer As Boolean = False
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _bgSyncLock
                     If Not _isShuttingDown AndAlso ok AndAlso _bgSyncVersion > processedVersion AndAlso _latestPendingCfg IsNot Nothing Then
                         cfgToRun = _latestPendingCfg
@@ -235,6 +257,7 @@ Namespace Services
             Dim inFlight As Task = Nothing
             Dim timerToDispose As System.Threading.Timer = Nothing
 
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _bgSyncLock
                 _isShuttingDown = True
                 timerToDispose = _bgSyncTimer
@@ -265,6 +288,7 @@ Namespace Services
             Catch ex As Exception
                 AppLogger.Write("HybridSyncService", "終了時Excel同期をスキップ（次回起動時に再同期）: " & ex.Message, "WARN")
             Finally
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _bgSyncLock
                     _isShuttingDown = False
                 End SyncLock
@@ -284,6 +308,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' SQLite DB・Excel台帳・管理台帳・コアについてデータを外部形式へ出力・エクスポートする（SQLite DB へアクセス・Excel台帳と連携）。
+        ''' </summary>
         Private Shared Function ExportDbToExcelLedgerCore(cfg As AppConfig, progressLog As Action(Of String)) As Boolean
             If cfg Is Nothing OrElse String.IsNullOrWhiteSpace(cfg.ExcelPath) Then Return False
             Try

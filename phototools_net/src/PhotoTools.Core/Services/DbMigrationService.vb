@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 DbMigrationService.vb
+'   既存のフォルダ内テキスト（写真情報.txt / scene.txt）や履歴ファイルから SQLite データベースへ初回移行・同期を行うマイグレーションサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -19,6 +23,9 @@ Namespace Services
     ''' ・外付けHDD未接続時の既存レコードは is_missing = 1 で保全（削除しない）
     ''' </summary>
     Public NotInheritable Class DbMigrationService
+        ''' <summary>
+        ''' 静的ユーティリティクラス DbMigrationService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -106,6 +113,7 @@ Namespace Services
             Next
 
             Using conn As SqliteConnection = SqliteDbService.OpenConnection(cfg)
+                ' DB更新の整合性を保つためトランザクションを開始する
                 Using tx As SqliteTransaction = conn.BeginTransaction()
                     For Each st In New PhotoStage() {PhotoStage.Working, PhotoStage.Completed, PhotoStage.Archive}
                         Dim stageJp As String = SqliteDbService.StageEnumToJapanese(st)
@@ -158,7 +166,8 @@ Namespace Services
                                     importPhotoCount:=impCnt,
                                     picolinUrl:=If(doc.PicolinLink, "").Trim(),
                                     picolinPassword:=If(doc.PicolinPassword, "").Trim(),
-                                    picolinExpiry:=If(doc.PicolinExpiry, "").Trim())
+                                    picolinExpiry:=If(doc.PicolinExpiry, "").Trim(),
+                                    googleDriveUrl:=If(doc.GoogleDriveLink, "").Trim())
 
                                 SqliteDbService.ReplaceFolderPersons(conn, tx, fid, dk, doc)
                                 seenOnlineKeys.Add(relKey)
@@ -239,6 +248,7 @@ Namespace Services
             Dim seenShootDates As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
 
             Using conn As SqliteConnection = SqliteDbService.OpenConnection(cfg)
+                ' DB更新の整合性を保つためトランザクションを開始する
                 Using tx As SqliteTransaction = conn.BeginTransaction()
                     For Each rec In safeRecs
                         If rec Is Nothing Then Continue For
@@ -313,7 +323,8 @@ Namespace Services
                                 importPhotoCount:=impCnt,
                                 picolinUrl:=If(doc.PicolinLink, "").Trim(),
                                 picolinPassword:=If(doc.PicolinPassword, "").Trim(),
-                                picolinExpiry:=If(doc.PicolinExpiry, "").Trim())
+                                picolinExpiry:=If(doc.PicolinExpiry, "").Trim(),
+                                googleDriveUrl:=If(doc.GoogleDriveLink, "").Trim())
 
                             SqliteDbService.ReplaceFolderPersons(conn, tx, fid, dk, doc)
                             seenFolderKeysForDate.Add(relKey)
@@ -440,6 +451,9 @@ Namespace Services
             Return res
         End Function
 
+        ''' <summary>
+        ''' 管理段階・ルート・Pathsについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetStageRootPaths(stage As PhotoStage, cfg As AppConfig) As List(Of String)
             Dim list As New List(Of String)()
             If cfg Is Nothing Then Return list
@@ -459,6 +473,9 @@ Namespace Services
             Return list
         End Function
 
+        ''' <summary>
+        ''' 管理段階・ルート・Kind・オンライン照合が条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsStageRootKindOnline(stage As PhotoStage, kind As String, cfg As AppConfig) As Boolean
             If cfg Is Nothing Then Return False
             Dim rootPath As String = ""
@@ -479,6 +496,9 @@ Namespace Services
             Return Not String.IsNullOrWhiteSpace(rootPath) AndAlso Directory.Exists(rootPath)
         End Function
 
+        ''' <summary>
+        ''' Locate・Shoot・Other・管理段階について例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryLocateShootInOtherStage(dateKey As String,
                                                            excludeStage As PhotoStage,
                                                            cfg As AppConfig,
@@ -549,6 +569,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' 古い・Shoot・欠損・Confirmedが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsOldShootMissingConfirmed(stage As PhotoStage, oldDev As String, oldRaw As String, oldImp As String, cfg As AppConfig) As Boolean
             Dim recordedPaths As New List(Of String)()
             If Not String.IsNullOrWhiteSpace(oldDev) Then recordedPaths.Add(oldDev.Trim())
@@ -603,6 +626,9 @@ Namespace Services
             Return If(store.Templates IsNot Nothing, store.Templates.Count, 0)
         End Function
 
+        ''' <summary>
+        ''' X（旧Twitter）・履歴・Into・モデル一覧について外部データを取り込む（SQLite DB へアクセス）。
+        ''' </summary>
         Private Shared Function ImportXHistoryIntoModels(cfg As AppConfig) As Integer
             If cfg Is Nothing OrElse String.IsNullOrWhiteSpace(cfg.XHistoryPath) OrElse Not File.Exists(cfg.XHistoryPath) Then Return 0
             Dim entries As List(Of XHistoryEntry) = XHistoryService.LoadHistory(cfg.XHistoryPath)
@@ -610,6 +636,7 @@ Namespace Services
 
             Dim count As Integer = 0
             Using conn As SqliteConnection = SqliteDbService.OpenConnection(cfg)
+                ' DB更新の整合性を保つためトランザクションを開始する
                 Using tx As SqliteTransaction = conn.BeginTransaction()
                     For Each e In entries
                         If e Is Nothing Then Continue For
@@ -622,6 +649,9 @@ Namespace Services
             Return count
         End Function
 
+        ''' <summary>
+        ''' 既存・Excel台帳・管理台帳について外部データを取り込む（SQLite DB へアクセス・Excel台帳と連携）。
+        ''' </summary>
         Private Shared Function ImportExistingExcelLedger(cfg As AppConfig) As Integer
             Dim rows As List(Of LedgerRow) = ExcelLedgerService.ReadRows(cfg.ExcelPath, cfg)
             If rows Is Nothing OrElse rows.Count = 0 Then Return 0
@@ -630,6 +660,7 @@ Namespace Services
             Dim importedFolders As Integer = 0
 
             Using conn As SqliteConnection = SqliteDbService.OpenConnection(cfg)
+                ' DB更新の整合性を保つためトランザクションを開始する
                 Using tx As SqliteTransaction = conn.BeginTransaction()
                     For Each grp In grouped
                         Dim fk As String = grp.Key
@@ -693,6 +724,9 @@ Namespace Services
             Return importedFolders
         End Function
 
+        ''' <summary>
+        ''' フォルダ・Triples・撮影日について対象データを収集する（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function CollectFolderTriplesForDate(rec As StageDateRecord) As Dictionary(Of String, Tuple(Of String, String, String))
             Dim map As New Dictionary(Of String, Tuple(Of String, String, String))(StringComparer.OrdinalIgnoreCase)
             If rec Is Nothing OrElse String.IsNullOrWhiteSpace(rec.DateKey) Then Return map
@@ -725,6 +759,9 @@ Namespace Services
             Return map
         End Function
 
+        ''' <summary>
+        ''' サブ・相対・Keysについて対象データを収集する。
+        ''' </summary>
         Private Shared Sub CollectSubRelativeKeys(dateRootDir As String, dateKey As String, targetSet As HashSet(Of String))
             If String.IsNullOrWhiteSpace(dateRootDir) OrElse Not Directory.Exists(dateRootDir) Then Return
             Try
@@ -746,6 +783,9 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Ignored・ディレクトリ・名称が条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsIgnoredDirName(name As String) As Boolean
             If String.IsNullOrWhiteSpace(name) Then Return True
             If name.StartsWith(".") Then Return True
@@ -756,6 +796,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' Pick・Best・写真・写真情報・ディレクトリに関する処理を実行する（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function PickBestPhotoInfoDir(devDir As String, impDir As String) As String
             If Not String.IsNullOrWhiteSpace(devDir) AndAlso File.Exists(Path.Combine(devDir, PhotoInfoService.PhotoInfoFileName)) Then Return devDir
             If Not String.IsNullOrWhiteSpace(impDir) AndAlso File.Exists(Path.Combine(impDir, PhotoInfoService.PhotoInfoFileName)) Then Return impDir
@@ -764,6 +807,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Best・撮影日・撮影シーンについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Shared Function ResolveBestDateScene(rec As StageDateRecord) As SceneDocument
             If rec Is Nothing Then Return Nothing
             If Not String.IsNullOrWhiteSpace(rec.DevPath) AndAlso Directory.Exists(rec.DevPath) Then
@@ -777,6 +823,9 @@ Namespace Services
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' Best・フォルダ・撮影シーンについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Shared Function ResolveBestFolderScene(devDir As String, impDir As String, fallbackDateScene As SceneDocument) As SceneDocument
             If Not String.IsNullOrWhiteSpace(devDir) AndAlso Directory.Exists(devDir) Then
                 Dim s As SceneDocument = SceneService.ResolveForFolder(devDir)
@@ -789,6 +838,9 @@ Namespace Services
             Return fallbackDateScene
         End Function
 
+        ''' <summary>
+        ''' 管理段階・Pathsについて状態や対象を自動検出する。
+        ''' </summary>
         Private Shared Function DetectStageFromPaths(devFull As String, impFull As String, rawFull As String, cfg As AppConfig) As String
             Dim allPaths As String() = {devFull, impFull, rawFull}
             For Each p In allPaths
@@ -802,6 +854,9 @@ Namespace Services
             Return "作業完了後"
         End Function
 
+        ''' <summary>
+        ''' Starts・基準に関する処理を実行する。
+        ''' </summary>
         Private Shared Function StartsWithBase(fullPath As String, baseRoot As String) As Boolean
             If String.IsNullOrWhiteSpace(fullPath) OrElse String.IsNullOrWhiteSpace(baseRoot) Then Return False
             Dim normB As String = ConfigService.NormalizeDirPath(baseRoot)
@@ -810,6 +865,9 @@ Namespace Services
             Return fullPath.StartsWith(pfx, StringComparison.OrdinalIgnoreCase)
         End Function
 
+        ''' <summary>
+        ''' Order・安全について文字列やデータを解析して構造化する。
+        ''' </summary>
         Private Shared Function ParseOrderSafe(raw As String) As Integer
             Dim v As Integer
             If Integer.TryParse(If(raw, "").Trim(), v) AndAlso v > 0 Then Return v

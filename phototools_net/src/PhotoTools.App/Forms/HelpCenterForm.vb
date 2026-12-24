@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 HelpCenterForm.vb
+'   F1キーや各画面のヘルプボタンから開くアプリ内ヘルプセンター。クイックガイド・詳細解説の切替やトピック検索、ブラウザ完全版マニュアル起動を提供する。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -43,6 +47,9 @@ Namespace Forms
         Private _currentTopic As HelpTopic = Nothing
         Private _suppressSelectionEvent As Boolean = False
 
+        ''' <summary>
+        ''' HelpCenterForm のインスタンスを初期化する（引数: initialTopicId、openDetailedTab）。
+        ''' </summary>
         Public Sub New(Optional initialTopicId As String = HelpContentService.TopicOverview, Optional openDetailedTab As Boolean = False)
             InitializeUi()
             BindEvents()
@@ -53,6 +60,7 @@ Namespace Forms
                 _tabContent.SelectedTab = _tpQuick
             End If
             UpdateToggleButtonText()
+            UiToolTipService.Attach(Me)
         End Sub
 
         ''' <summary>
@@ -146,6 +154,9 @@ Namespace Forms
             Return btn
         End Function
 
+        ''' <summary>
+        ''' トピックについて指定対象へ画面・選択位置を遷移させる。
+        ''' </summary>
         Public Sub NavigateToTopic(topicId As String, Optional openDetailedTab As Boolean = False)
             If Not String.IsNullOrWhiteSpace(_txtSearch.Text) Then
                 _txtSearch.Text = ""
@@ -155,8 +166,11 @@ Namespace Forms
             UpdateToggleButtonText()
         End Sub
 
+        ''' <summary>
+        ''' UIについて初期化して構築する。
+        ''' </summary>
         Private Sub InitializeUi()
-            Me.Text = "PhotoTools ヘルプ・説明書（簡易ガイド ＆ 詳細マニュアル）"
+            Me.Text = PhotoTools.Core.Models.AppConfig.FormatWindowTitle("PhotoTools ヘルプ・説明書（簡易ガイド ＆ 詳細マニュアル）", ConfigService.Load())
             Me.Size = New Size(980, 680)
             Me.MinimumSize = New Size(780, 520)
             Me.StartPosition = FormStartPosition.CenterScreen
@@ -324,6 +338,9 @@ Namespace Forms
             Me.CancelButton = _btnClose
         End Sub
 
+        ''' <summary>
+        ''' Rich・文字列・Boxについて設定値を構成・適用する。
+        ''' </summary>
         Private Shared Sub ConfigureRichTextBox(rtb As RichTextBox)
             rtb.Dock = DockStyle.Fill
             rtb.ReadOnly = True
@@ -336,6 +353,9 @@ Namespace Forms
             rtb.WordWrap = True
         End Sub
 
+        ''' <summary>
+        ''' Eventsについてデータを画面コントロールへバインド表示する。
+        ''' </summary>
         Private Sub BindEvents()
             AddHandler _lstTopics.DrawItem, AddressOf OnTopicListDrawItem
             AddHandler _lstTopics.SelectedIndexChanged, AddressOf OnTopicSelected
@@ -364,6 +384,9 @@ Namespace Forms
                                    End Sub
         End Sub
 
+        ''' <summary>
+        ''' トピック・一覧・Draw・項目についてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnTopicListDrawItem(sender As Object, e As DrawItemEventArgs)
             If e.Index < 0 OrElse e.Index >= _lstTopics.Items.Count Then Return
             Dim isSelected As Boolean = (e.State And DrawItemState.Selected) = DrawItemState.Selected
@@ -380,6 +403,9 @@ Namespace Forms
             e.DrawFocusRectangle()
         End Sub
 
+        ''' <summary>
+        ''' トピック・一覧について表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshTopicList(Optional selectTopicId As String = "")
             _suppressSelectionEvent = True
             Try
@@ -426,10 +452,16 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 検索・Changedについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnSearchChanged(sender As Object, e As EventArgs)
             RefreshTopicList()
         End Sub
 
+        ''' <summary>
+        ''' トピック・選択中項目についてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnTopicSelected(sender As Object, e As EventArgs)
             If _suppressSelectionEvent Then Return
             Dim topic As HelpTopic = TryCast(_lstTopics.SelectedItem, HelpTopic)
@@ -437,6 +469,9 @@ Namespace Forms
             RenderTopic(topic)
         End Sub
 
+        ''' <summary>
+        ''' トピックについて画面要素やプレビューを描画する。
+        ''' </summary>
         Private Sub RenderTopic(topic As HelpTopic)
             _currentTopic = topic
             _lblTopicTitle.Text = If(String.IsNullOrWhiteSpace(topic.NumberLabel), topic.Title, topic.NumberLabel & " " & topic.Title)
@@ -496,6 +531,9 @@ Namespace Forms
             _rtbDetail.ResumeLayout()
         End Sub
 
+        ''' <summary>
+        ''' Headingについて末尾へ追記する。
+        ''' </summary>
         Private Shared Sub AppendHeading(rtb As RichTextBox, text As String, col As Color)
             rtb.SelectionStart = rtb.TextLength
             rtb.SelectionLength = 0
@@ -504,6 +542,9 @@ Namespace Forms
             rtb.AppendText(text & Environment.NewLine)
         End Sub
 
+        ''' <summary>
+        ''' 本文について末尾へ追記する。
+        ''' </summary>
         Private Shared Sub AppendBody(rtb As RichTextBox, text As String)
             rtb.SelectionStart = rtb.TextLength
             rtb.SelectionLength = 0
@@ -512,6 +553,9 @@ Namespace Forms
             rtb.AppendText(text)
         End Sub
 
+        ''' <summary>
+        ''' Bold・Prefix・本文について末尾へ追記する。
+        ''' </summary>
         Private Shared Sub AppendBoldPrefixBody(rtb As RichTextBox, prefix As String, body As String, prefixColor As Color)
             rtb.SelectionStart = rtb.TextLength
             rtb.SelectionLength = 0
@@ -526,6 +570,9 @@ Namespace Forms
             rtb.AppendText(body)
         End Sub
 
+        ''' <summary>
+        ''' Toggle・ボタン・文字列について状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateToggleButtonText()
             If _tabContent.SelectedTab Is _tpQuick Then
                 _btnToggleMode.Text = "詳細マニュアルを表示"
@@ -534,9 +581,12 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Open・HTML・マニュアル・Clickについてイベント発生時の後続処理を実行する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub OnOpenHtmlManualClick(sender As Object, e As EventArgs)
             Try
-                Dim verText As String = GitHubUpdateService.FormatVersionShort(ClickOnceUpdateService.GetCurrentRunningVersion())
+                Dim verText As String = GitHubUpdateService.FormatVersionShort(GitHubUpdateService.GetCurrentRunningVersion())
                 HelpContentService.OpenFullManualInBrowser(verText)
             Catch ex As Exception
                 AppLogger.WriteError("HelpCenterForm", ex, "HTML説明書出力エラー")
@@ -545,6 +595,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Rich・文字列・共有リンク・Clickedについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnRichTextLinkClicked(sender As Object, e As LinkClickedEventArgs)
             If e Is Nothing OrElse String.IsNullOrWhiteSpace(e.LinkText) Then Return
             GitHubUpdateService.OpenUrlInBrowser(e.LinkText)

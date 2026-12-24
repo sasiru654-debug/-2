@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 FolderPairService.vb
+'   任意フォルダから取込元・RAW・現像後の3ルート対パス（FolderPair）および管理段階（作業用/完了後/長期アーカイブ）を解決する中核サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -11,7 +15,13 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' 任意フォルダから取込元・RAW・現像後の3ルート対パス（FolderPair）および管理段階（作業用/完了後/長期アーカイブ）を解決する中核サービス。
+    ''' </summary>
     Public NotInheritable Class FolderPairService
+        ''' <summary>
+        ''' 静的ユーティリティクラス FolderPairService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -27,18 +37,37 @@ Namespace Services
             If String.IsNullOrWhiteSpace(pair.TargetFolder) OrElse cfg Is Nothing Then Return pair
 
             Dim relPath As String = ""
-            Dim detectedStage As String = "Working"
+            Dim detectedStage As String = If(cfg.IsWorkingStageEnabled, "Working", "Completed")
 
-            Dim rootChecks As New List(Of Tuple(Of String, String, String))() From {
-                Tuple.Create(ConfigService.NormalizeDirPath(cfg.ImportRoot2), "Import", "Working"),
-                Tuple.Create(ConfigService.NormalizeDirPath(cfg.RawSaveRoot2), "Raw", "Working"),
-                Tuple.Create(ConfigService.NormalizeDirPath(cfg.DevelopedRoot), "Dev", "Completed"),
-                Tuple.Create(ConfigService.NormalizeDirPath(cfg.ImportRoot1), "Import", "Completed"),
-                Tuple.Create(ConfigService.NormalizeDirPath(cfg.RawSaveRoot), "Raw", "Completed"),
-                Tuple.Create(ConfigService.NormalizeDirPath(cfg.DevelopedArchiveRoot), "Dev", "Archive"),
-                Tuple.Create(ConfigService.NormalizeDirPath(cfg.ImportArchiveRoot), "Import", "Archive"),
-                Tuple.Create(ConfigService.NormalizeDirPath(cfg.RawArchiveRoot), "Raw", "Archive")
-            }
+            Dim rootChecks As New List(Of Tuple(Of String, String, String))()
+            If cfg.IsWorkingStageEnabled Then
+                rootChecks.Add(Tuple.Create(ConfigService.NormalizeDirPath(cfg.ImportRoot2), "Import", "Working"))
+                ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                If cfg.EnableRawWorkflow Then
+                    rootChecks.Add(Tuple.Create(ConfigService.NormalizeDirPath(cfg.RawSaveRoot2), "Raw", "Working"))
+                End If
+            End If
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If cfg.EnableDevelopWorkflow Then
+                rootChecks.Add(Tuple.Create(ConfigService.NormalizeDirPath(cfg.DevelopedRoot), "Dev", "Completed"))
+            End If
+            rootChecks.Add(Tuple.Create(ConfigService.NormalizeDirPath(cfg.ImportRoot1), "Import", "Completed"))
+            ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+            If cfg.EnableRawWorkflow Then
+                rootChecks.Add(Tuple.Create(ConfigService.NormalizeDirPath(cfg.RawSaveRoot), "Raw", "Completed"))
+            End If
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If cfg.EnableArchiveWorkflow Then
+                ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                If cfg.EnableDevelopWorkflow Then
+                    rootChecks.Add(Tuple.Create(ConfigService.NormalizeDirPath(cfg.DevelopedArchiveRoot), "Dev", "Archive"))
+                End If
+                rootChecks.Add(Tuple.Create(ConfigService.NormalizeDirPath(cfg.ImportArchiveRoot), "Import", "Archive"))
+                ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                If cfg.EnableRawWorkflow Then
+                    rootChecks.Add(Tuple.Create(ConfigService.NormalizeDirPath(cfg.RawArchiveRoot), "Raw", "Archive"))
+                End If
+            End If
 
             For Each rc In rootChecks
                 Dim baseRoot As String = rc.Item1
@@ -78,6 +107,9 @@ Namespace Services
             Return pair
         End Function
 
+        ''' <summary>
+        ''' 管理段階・Pathsについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Shared Sub ResolveStagePaths(pair As FolderPair, cfg As AppConfig)
             Dim rel As String = pair.RelativePath
             If String.IsNullOrWhiteSpace(rel) Then Return
@@ -86,42 +118,58 @@ Namespace Services
             Dim periodSub As String = If(dt.HasValue, ConfigService.GetArchiveSubPathForDate(dt.Value, cfg), "")
 
             ' Developed
-            Dim devCands As New List(Of String)()
-            If Not String.IsNullOrWhiteSpace(cfg.DevelopedRoot) Then devCands.Add(cfg.DevelopedRoot)
-            If Not String.IsNullOrWhiteSpace(cfg.DevelopedArchiveRoot) AndAlso Not String.IsNullOrWhiteSpace(periodSub) Then
-                devCands.Add(Path.Combine(cfg.DevelopedArchiveRoot, periodSub))
+            If cfg.EnableDevelopWorkflow Then
+                Dim devCands As New List(Of String)()
+                If Not String.IsNullOrWhiteSpace(cfg.DevelopedRoot) Then devCands.Add(cfg.DevelopedRoot)
+                ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+                If cfg.EnableArchiveWorkflow AndAlso Not String.IsNullOrWhiteSpace(cfg.DevelopedArchiveRoot) AndAlso Not String.IsNullOrWhiteSpace(periodSub) Then
+                    devCands.Add(Path.Combine(cfg.DevelopedArchiveRoot, periodSub))
+                End If
+                PickBestExistingOrDefault(devCands, rel, pair.DevBaseRoot, pair.DevFolder)
+            Else
+                pair.DevBaseRoot = ""
+                pair.DevFolder = ""
             End If
-            PickBestExistingOrDefault(devCands, rel, pair.DevBaseRoot, pair.DevFolder)
 
             ' Import
             Dim impCands As New List(Of String)()
-            If pair.StageName = "Working" Then
+            If cfg.IsWorkingStageEnabled AndAlso pair.StageName = "Working" Then
                 If Not String.IsNullOrWhiteSpace(cfg.ImportRoot2) Then impCands.Add(cfg.ImportRoot2)
                 If Not String.IsNullOrWhiteSpace(cfg.ImportRoot1) Then impCands.Add(cfg.ImportRoot1)
             Else
                 If Not String.IsNullOrWhiteSpace(cfg.ImportRoot1) Then impCands.Add(cfg.ImportRoot1)
-                If Not String.IsNullOrWhiteSpace(cfg.ImportRoot2) Then impCands.Add(cfg.ImportRoot2)
+                If cfg.IsWorkingStageEnabled AndAlso Not String.IsNullOrWhiteSpace(cfg.ImportRoot2) Then impCands.Add(cfg.ImportRoot2)
             End If
-            If Not String.IsNullOrWhiteSpace(cfg.ImportArchiveRoot) AndAlso Not String.IsNullOrWhiteSpace(periodSub) Then
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If cfg.EnableArchiveWorkflow AndAlso Not String.IsNullOrWhiteSpace(cfg.ImportArchiveRoot) AndAlso Not String.IsNullOrWhiteSpace(periodSub) Then
                 impCands.Add(Path.Combine(cfg.ImportArchiveRoot, periodSub))
             End If
             PickBestExistingOrDefault(impCands, rel, pair.ImportBaseRoot, pair.ImportFolder)
 
             ' RAW
-            Dim rawCands As New List(Of String)()
-            If pair.StageName = "Working" Then
-                If Not String.IsNullOrWhiteSpace(cfg.RawSaveRoot2) Then rawCands.Add(cfg.RawSaveRoot2)
-                If Not String.IsNullOrWhiteSpace(cfg.RawSaveRoot) Then rawCands.Add(cfg.RawSaveRoot)
+            If cfg.EnableRawWorkflow Then
+                Dim rawCands As New List(Of String)()
+                If cfg.IsWorkingStageEnabled AndAlso pair.StageName = "Working" Then
+                    If Not String.IsNullOrWhiteSpace(cfg.RawSaveRoot2) Then rawCands.Add(cfg.RawSaveRoot2)
+                    If Not String.IsNullOrWhiteSpace(cfg.RawSaveRoot) Then rawCands.Add(cfg.RawSaveRoot)
+                Else
+                    If Not String.IsNullOrWhiteSpace(cfg.RawSaveRoot) Then rawCands.Add(cfg.RawSaveRoot)
+                    If cfg.IsWorkingStageEnabled AndAlso Not String.IsNullOrWhiteSpace(cfg.RawSaveRoot2) Then rawCands.Add(cfg.RawSaveRoot2)
+                End If
+                ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+                If cfg.EnableArchiveWorkflow AndAlso Not String.IsNullOrWhiteSpace(cfg.RawArchiveRoot) AndAlso Not String.IsNullOrWhiteSpace(periodSub) Then
+                    rawCands.Add(Path.Combine(cfg.RawArchiveRoot, periodSub))
+                End If
+                PickBestExistingOrDefault(rawCands, rel, pair.RawBaseRoot, pair.RawFolder)
             Else
-                If Not String.IsNullOrWhiteSpace(cfg.RawSaveRoot) Then rawCands.Add(cfg.RawSaveRoot)
-                If Not String.IsNullOrWhiteSpace(cfg.RawSaveRoot2) Then rawCands.Add(cfg.RawSaveRoot2)
+                pair.RawBaseRoot = ""
+                pair.RawFolder = ""
             End If
-            If Not String.IsNullOrWhiteSpace(cfg.RawArchiveRoot) AndAlso Not String.IsNullOrWhiteSpace(periodSub) Then
-                rawCands.Add(Path.Combine(cfg.RawArchiveRoot, periodSub))
-            End If
-            PickBestExistingOrDefault(rawCands, rel, pair.RawBaseRoot, pair.RawFolder)
         End Sub
 
+        ''' <summary>
+        ''' Pick・Best・既存・既定値に関する処理を実行する。
+        ''' </summary>
         Private Shared Sub PickBestExistingOrDefault(baseCandidates As List(Of String), relPath As String, ByRef outBase As String, ByRef outFull As String)
             outBase = ""
             outFull = ""
@@ -141,6 +189,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' 相対・撮影日・フォルダについて対象から必要な情報を抽出する。
+        ''' </summary>
         Private Shared Function ExtractRelativeFromDateFolder(fullPath As String) As String
             Dim segments As New List(Of String)()
             Dim curr As String = fullPath.TrimEnd("\"c)
@@ -168,7 +219,8 @@ Namespace Services
             If Not String.IsNullOrWhiteSpace(pair.TargetFolder) AndAlso Directory.Exists(pair.TargetFolder) Then
                 targets.Add(pair.TargetFolder)
             End If
-            If Not String.IsNullOrWhiteSpace(pair.DevFolder) AndAlso Directory.Exists(pair.DevFolder) Then
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If cfg.EnableDevelopWorkflow AndAlso Not String.IsNullOrWhiteSpace(pair.DevFolder) AndAlso Directory.Exists(pair.DevFolder) Then
                 targets.Add(pair.DevFolder)
             End If
             If Not String.IsNullOrWhiteSpace(pair.ImportFolder) AndAlso Directory.Exists(pair.ImportFolder) Then
@@ -186,7 +238,7 @@ Namespace Services
                 End If
             Next
 
-            ' 履歴更新（PS版互換の衣装・モデル候補を保持）
+            ' 履歴更新（衣装・モデル候補を保持）
             Dim savedSceneWithPerson As Boolean = False
             For Each p In doc.Persons
                 If Not String.IsNullOrWhiteSpace(p.Name) OrElse Not String.IsNullOrWhiteSpace(p.CostumeOrChar) Then
@@ -257,13 +309,18 @@ Namespace Services
                 Return result
             End If
 
-            Dim devDateDir As String = ResolveDateRootDirFromPair(pair.DevBaseRoot, pair.DevFolder, pair.SubFolderRelative, dateName)
+            Dim useDev As Boolean = (cfg Is Nothing OrElse cfg.EnableDevelopWorkflow)
+            Dim devDateDir As String = If(useDev, ResolveDateRootDirFromPair(pair.DevBaseRoot, pair.DevFolder, pair.SubFolderRelative, dateName), "")
             Dim impDateDir As String = ResolveDateRootDirFromPair(pair.ImportBaseRoot, pair.ImportFolder, pair.SubFolderRelative, dateName)
             Dim fallbackDateDir As String = ResolveDateRootDirFromPair("", targetNorm, pair.SubFolderRelative, dateName)
 
             Dim scanRoots As New List(Of String)()
-            AddUniqueExistingDir(scanRoots, devDateDir)
-            AddUniqueExistingDir(scanRoots, impDateDir)
+            If useDev Then
+                AddUniqueExistingDir(scanRoots, devDateDir)
+                AddUniqueExistingDir(scanRoots, impDateDir)
+            Else
+                AddUniqueExistingDir(scanRoots, impDateDir)
+            End If
             AddUniqueExistingDir(scanRoots, fallbackDateDir)
 
             If scanRoots.Count = 0 Then
@@ -410,6 +467,9 @@ Namespace Services
             Return pos & namePart & badge
         End Function
 
+        ''' <summary>
+        ''' 撮影日・ルート・ディレクトリ・3ルート対について対象パスや設定値を解決する。
+        ''' </summary>
         Private Shared Function ResolveDateRootDirFromPair(baseRoot As String, fullFolder As String, subFolderRelative As String, dateName As String) As String
             If Not String.IsNullOrWhiteSpace(baseRoot) AndAlso Not String.IsNullOrWhiteSpace(dateName) Then
                 Dim cand As String = ConfigService.NormalizeDirPath(Path.Combine(baseRoot, dateName))
@@ -433,6 +493,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 一意・既存・ディレクトリについて項目を追加する。
+        ''' </summary>
         Private Shared Sub AddUniqueExistingDir(targetList As List(Of String), dirPath As String)
             Dim norm As String = ConfigService.NormalizeDirPath(dirPath)
             If String.IsNullOrWhiteSpace(norm) OrElse Not Directory.Exists(norm) Then Return
@@ -442,6 +505,9 @@ Namespace Services
             targetList.Add(norm)
         End Sub
 
+        ''' <summary>
+        ''' 安全・Get・サブ・Directoriesに関する処理を実行する。
+        ''' </summary>
         Private Shared Function SafeGetSubDirectories(dirPath As String) As String()
             Try
                 If String.IsNullOrWhiteSpace(dirPath) OrElse Not Directory.Exists(dirPath) Then Return Array.Empty(Of String)()
@@ -451,6 +517,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Ignored・サブ・フォルダが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsIgnoredSubFolder(fullPath As String, leafName As String) As Boolean
             If String.IsNullOrWhiteSpace(leafName) Then Return True
             If leafName.StartsWith(".", StringComparison.Ordinal) Then Return True
@@ -471,6 +540,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' Same・Day・フォルダ・項目について必要なデータ構造または文字列を組み立てる（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function BuildSameDayFolderItem(relSubPath As String,
                                                        primaryPath As String,
                                                        secondaryPath As String,
@@ -517,6 +589,9 @@ Namespace Services
             Return item
         End Function
 
+        ''' <summary>
+        ''' Natural・フォルダ・名称について対象同士の差分を比較する。
+        ''' </summary>
         Public Shared Function CompareNaturalFolderName(a As String, b As String) As Integer
             Dim sa As String = If(a, "")
             Dim sb As String = If(b, "")

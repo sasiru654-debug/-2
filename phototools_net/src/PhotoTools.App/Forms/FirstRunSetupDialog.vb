@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 FirstRunSetupDialog.vb
+'   初回導入時に設定ファイル・データ保存先の保護方針と OS 統合（右クリックメニュー・SendTo・ショートカット）を案内するセットアップダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -12,20 +16,32 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 初回導入時に設定ファイル・データ保存先の保護方針と OS 統合（右クリックメニュー・SendTo・ショートカット）を案内するセットアップダイアログ。
+    ''' </summary>
     Public Class FirstRunSetupDialog
 
         Private ReadOnly _cfg As AppConfig
 
+        ''' <summary>
+        ''' FirstRunSetupDialog のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' FirstRunSetupDialog のインスタンスを初期化する（引数: cfg）。
+        ''' </summary>
         Public Sub New(cfg As AppConfig)
             _cfg = If(cfg, ConfigService.Load())
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' FirstRunSetupDialog 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub FirstRunSetupDialog_Load(sender As Object, e As EventArgs) Handles MyBase.Load
             Dim st As InstallState = InstallStateService.LoadState()
             If st.SetupCompleted Then
@@ -50,8 +66,12 @@ Namespace Forms
                 lblConfigStatus.Text = "新規作成先（更新時も保護）: " & _cfg.IniPath
             End If
             lblDataDirInfo.Text = "履歴・テンプレート・APIキー保護先: " & _cfg.DataDir
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' Apply（btnApply）のクリック時イベントを処理する（settings.ini へ保存・エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnApply_Click(sender As Object, e As EventArgs) Handles btnApply.Click
             Try
                 ' 既存 settings.ini は絶対に上書きしない（未存在時のみ永続領域へ初期作成）
@@ -86,6 +106,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Skip（btnSkip）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSkip_Click(sender As Object, e As EventArgs) Handles btnSkip.Click
             Try
                 Dim st As InstallState = InstallStateService.LoadState()

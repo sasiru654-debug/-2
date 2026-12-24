@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 Program.vb
+'   単体EXEインストーラーのエントリポイント。埋め込みパッケージメタデータ読込、サイレント更新モード、ウィザード画面起動を制御する。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -11,8 +15,14 @@ Imports PhotoTools.Core.Infrastructure
 Imports PhotoTools.Core.Services
 Imports PhotoTools.Installer.Forms
 
+''' <summary>
+''' 単体EXEインストーラーのエントリポイント。埋め込みパッケージメタデータ読込、サイレント更新モード、ウィザード画面起動を制御する。
+''' </summary>
 Public Module Program
 
+    ''' <summary>
+    ''' アプリケーションのエントリポイント。起動引数解析・初期設定確認・メイン画面起動を行う。
+    ''' </summary>
     <STAThread()>
     Public Function Main(args As String()) As Integer
         Application.SetHighDpiMode(HighDpiMode.SystemAware)
@@ -70,6 +80,9 @@ Public Module Program
         Return 0
     End Function
 
+    ''' <summary>
+    ''' サイレント・インストール・更新について処理を実行する（外部アプリまたはエクスプローラーを起動・エラー時はログ記録）。
+    ''' </summary>
     Private Function RunSilentInstallOrUpdate(meta As InstallerPackageMetadata,
                                               hasPayload As Boolean,
                                               overrideDir As String,
@@ -85,7 +98,7 @@ Public Module Program
                                      overrideDir,
                                      If(existing.IsInstalled AndAlso Not String.IsNullOrWhiteSpace(existing.InstallDir),
                                         existing.InstallDir,
-                                        SingleFileInstallerService.GetDefaultInstallDir(meta.DefaultInstallFolderName)))
+                                        SingleFileInstallerService.GetDefaultInstallDir(meta.DefaultInstallFolderName, meta.TargetKind)))
 
         Dim running As List(Of Process) = SingleFileInstallerService.FindRunningTargetProcesses(meta.MainExeName, targetDir)
         If running.Count > 0 Then

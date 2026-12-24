@@ -1,4 +1,4 @@
-﻿Namespace Forms
+Namespace Forms
 
     <Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
     Partial Public Class GigaFileFirstRunSetupDialog
@@ -109,7 +109,7 @@
             Me.lblNote.Name = "lblNote"
             Me.lblNote.Size = New System.Drawing.Size(480, 48)
             Me.lblNote.TabIndex = 2
-            Me.lblNote.Text = "※ スタートメニュー・デスクトップショートカットは ClickOnce 導入時に自動作成されます。新バージョンへ更新した際は、有効な連携パスを次回起動時に自動で最新化します。"
+            Me.lblNote.Text = "※ スタートメニュー・デスクトップショートカットはインストーラー導入時に自動作成されます。新バージョンへ更新した際は、有効な連携パスを次回起動時に自動で最新化します。"
             '
             'btnUnregisterAll
             '

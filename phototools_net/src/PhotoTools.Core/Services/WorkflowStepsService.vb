@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 WorkflowStepsService.vb
+'   日次ワークフローの各ステップ（SD取込・RAW分離＆フォルダ構成複製・現像後仕分け・枚数比較・削除・段階移動）の実処理を担うサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -14,6 +18,9 @@ Namespace Services
     ''' DailyWorkflow Step 1〜5 および 3ルート子フォルダ一括リネーム同期ロジック
     ''' </summary>
     Public NotInheritable Class WorkflowStepsService
+        ''' <summary>
+        ''' 静的ユーティリティクラス WorkflowStepsService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -41,8 +48,8 @@ Namespace Services
             If String.IsNullOrWhiteSpace(importDateFolder) OrElse Not Directory.Exists(importDateFolder) Then
                 Return Tuple.Create(0, 0)
             End If
-            Dim hasRawRoot As Boolean = Not String.IsNullOrWhiteSpace(rawDateFolder)
-            Dim hasDevRoot As Boolean = Not String.IsNullOrWhiteSpace(devDateFolder)
+            Dim hasRawRoot As Boolean = (cfg Is Nothing OrElse cfg.EnableRawWorkflow) AndAlso Not String.IsNullOrWhiteSpace(rawDateFolder)
+            Dim hasDevRoot As Boolean = (cfg Is Nothing OrElse cfg.EnableDevelopWorkflow) AndAlso Not String.IsNullOrWhiteSpace(devDateFolder)
             If hasRawRoot AndAlso Not Directory.Exists(rawDateFolder) Then Directory.CreateDirectory(rawDateFolder)
             If hasDevRoot AndAlso Not Directory.Exists(devDateFolder) Then Directory.CreateDirectory(devDateFolder)
 
@@ -133,6 +140,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' ディレクトリ・フォルダツリー・空・ファイル群が条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsDirectoryTreeEmptyOfFiles(dirPath As String) As Boolean
             If String.IsNullOrWhiteSpace(dirPath) OrElse Not Directory.Exists(dirPath) Then Return True
             Try
@@ -376,6 +386,9 @@ Namespace Services
             Return combined
         End Function
 
+        ''' <summary>
+        ''' ファイル・Write・Lockedが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsFileWriteLocked(filePath As String) As Boolean
             Try
                 Using fs As New FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)
@@ -390,6 +403,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Hold・Dedupについて項目を追加する。
+        ''' </summary>
         Private Shared Sub AddHoldWithDedup(res As Step3SweepResult,
                                             fullPath As String,
                                             fileName As String,
@@ -655,12 +671,16 @@ Namespace Services
                 Throw New InvalidOperationException("既に長期アーカイブ段階のため、これ以上のアーカイブ移動はできません。")
             End If
             Dim nextStage As PhotoStage = If(currentStage = PhotoStage.Working, PhotoStage.Completed, PhotoStage.Archive)
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If nextStage = PhotoStage.Archive AndAlso cfg IsNot Nothing AndAlso Not cfg.EnableArchiveWorkflow Then
+                Throw New InvalidOperationException("アーカイブフォルダ機能が無効のため、長期アーカイブへ移動できません。")
+            End If
             Dim rec As New StageDateRecord() With {
                 .DateKey = dateKey,
                 .Stage = currentStage,
                 .ImportPath = importDateFolder,
-                .RawPath = rawDateFolder,
-                .DevPath = devDateFolder
+                .RawPath = If(cfg Is Nothing OrElse cfg.EnableRawWorkflow, rawDateFolder, ""),
+                .DevPath = If(cfg Is Nothing OrElse cfg.EnableDevelopWorkflow, devDateFolder, "")
             }
             Return MasterStageService.MoveDateRecord(rec, nextStage, cfg, progressLog, progressCallback, cancelCheck)
         End Function

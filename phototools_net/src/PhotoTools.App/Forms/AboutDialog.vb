@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 AboutDialog.vb
+'   バージョン情報・ライセンス・更新履歴の表示および GitHub Releases からの最新版チェック・ダウンロード更新を行うバージョン情報ダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.Drawing
@@ -43,6 +47,10 @@ Namespace Forms
         Private ReadOnly _txtReleaseNotes As New TextBox()
         Private ReadOnly _pbDownload As New ProgressBar()
 
+        Private ReadOnly _grpLicense As New GroupBox()
+        Private ReadOnly _lblDisclaimer As New Label()
+        Private ReadOnly _txtLicenseInfo As New TextBox()
+
         Private ReadOnly _pnlFooter As New Panel()
         Private ReadOnly _btnCheckUpdate As New Button()
         Private ReadOnly _btnApplyUpdate As New Button()
@@ -55,6 +63,9 @@ Namespace Forms
         Private _isBusy As Boolean = False
         Private ReadOnly _startDownloadOnShown As Boolean = False
 
+        ''' <summary>
+        ''' AboutDialog のインスタンスを初期化する（引数: preCheckedResult、startDownloadOnShown）。
+        ''' </summary>
         Public Sub New(Optional preCheckedResult As GitHubUpdateCheckResult = Nothing, Optional startDownloadOnShown As Boolean = False)
             _lastCheckResult = preCheckedResult
             _startDownloadOnShown = startDownloadOnShown
@@ -62,15 +73,19 @@ Namespace Forms
             BindEvents()
             LoadInitialValues()
             HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicAboutUpdate)
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' UIについて初期化して構築する。
+        ''' </summary>
         Private Sub InitializeUi()
-            Me.Text = "PhotoTools バージョン情報"
+            Me.Text = PhotoTools.Core.Models.AppConfig.FormatWindowTitle("PhotoTools バージョン情報", ConfigService.Load())
             Me.FormBorderStyle = FormBorderStyle.FixedDialog
             Me.MaximizeBox = False
             Me.MinimizeBox = False
             Me.StartPosition = FormStartPosition.CenterParent
-            Me.ClientSize = New Size(610, 504)
+            Me.ClientSize = New Size(610, 650)
             Me.Font = New Font("Yu Gothic UI", 9.0F, FontStyle.Regular)
             Me.BackColor = Color.FromArgb(248, 250, 252)
 
@@ -265,6 +280,50 @@ Namespace Forms
                 _lblUpdateStatus, _lnkReleasePage, _txtReleaseNotes, _pbDownload
             })
 
+            ' Disclaimer & OSS Licenses card
+            _grpLicense.Text = "免責事項・ライセンス（無償配布）"
+            _grpLicense.Font = New Font("Yu Gothic UI", 9.0F, FontStyle.Bold)
+            _grpLicense.ForeColor = Color.FromArgb(30, 41, 59)
+            _grpLicense.Location = New Point(16, 446)
+            _grpLicense.Size = New Size(578, 140)
+            _grpLicense.BackColor = Color.White
+
+            _lblDisclaimer.Location = New Point(14, 22)
+            _lblDisclaimer.Size = New Size(550, 20)
+            _lblDisclaimer.Font = New Font("Yu Gothic UI", 8.75F, FontStyle.Bold)
+            _lblDisclaimer.ForeColor = Color.FromArgb(153, 27, 27)
+            _lblDisclaimer.Text = "※ 本ソフトの利用によって生じた損害について作者は一切の責任を負いません。"
+
+            _txtLicenseInfo.Name = "txtLicenseInfo"
+            _txtLicenseInfo.Location = New Point(14, 46)
+            _txtLicenseInfo.Size = New Size(550, 84)
+            _txtLicenseInfo.Multiline = True
+            _txtLicenseInfo.ReadOnly = True
+            _txtLicenseInfo.ScrollBars = ScrollBars.Vertical
+            _txtLicenseInfo.BackColor = Color.FromArgb(248, 250, 252)
+            _txtLicenseInfo.ForeColor = Color.FromArgb(51, 65, 85)
+            _txtLicenseInfo.Font = New Font("Yu Gothic UI", 8.25F, FontStyle.Regular)
+            _txtLicenseInfo.Text =
+                "【無償配布・免責事項】" & Environment.NewLine &
+                "本ソフトウェアは無償（フリーウェア）で配布しています。本ソフトの利用によって生じた損害について作者は一切の責任を負いません。" & Environment.NewLine &
+                "大切な写真データのバックアップを取ったうえで自己責任にてご利用ください。外部サービスの仕様変更等により一部機能が動作しなくなる場合があります。" & Environment.NewLine &
+                Environment.NewLine &
+                "【個人情報・APIキーの保護】" & Environment.NewLine &
+                "APIキー・トークン・設定・データベース等の個人データは配布物に含まれず、利用者PCのローカル領域のみに保存されます（APIキー類はWindows DPAPIでユーザー専用暗号化）。" & Environment.NewLine &
+                Environment.NewLine &
+                "【ライセンス・使用オープンソースライブラリ】" & Environment.NewLine &
+                "・本ソフト著作権: さーしる（無断での商用再販・作者偽称はご遠慮ください）" & Environment.NewLine &
+                "・Microsoft.Data.Sqlite (v9.0.0) — MIT License (Copyright (c) .NET Foundation and Contributors)" & Environment.NewLine &
+                "・SQLitePCLRaw.bundle_e_sqlite3 — Apache License 2.0 (Copyright (c) Eric Sink / SourceGear, LLC)" & Environment.NewLine &
+                "・SQLite — Public Domain" & Environment.NewLine &
+                "・.NET Desktop Runtime — MIT License (Copyright (c) .NET Foundation and Contributors)" & Environment.NewLine &
+                "・ZXing.Net / ZXing.Net.Bindings.Windows.Compatibility — Apache License 2.0 (過去フォルダ発掘ツールで使用)" & Environment.NewLine &
+                "・記載の各種サービス名・製品名・商標（Windows / Excel / Google Gemini / Discord / X / GitHub / ギガファイル便 / Picolin 等）は各権利者に帰属します。"
+
+            _grpLicense.Controls.AddRange(New Control() {
+                _lblDisclaimer, _txtLicenseInfo
+            })
+
             ' Footer action bar
             _pnlFooter.Dock = DockStyle.Bottom
             _pnlFooter.Height = 54
@@ -322,6 +381,7 @@ Namespace Forms
 
             Me.Controls.Add(_grpCredits)
             Me.Controls.Add(_grpUpdate)
+            Me.Controls.Add(_grpLicense)
             Me.Controls.Add(_pnlFooter)
             Me.Controls.Add(_pnlHeader)
 
@@ -329,6 +389,9 @@ Namespace Forms
             Me.CancelButton = _btnClose
         End Sub
 
+        ''' <summary>
+        ''' Eventsについてデータを画面コントロールへバインド表示する。
+        ''' </summary>
         Private Sub BindEvents()
             AddHandler _lnkContact.LinkClicked, Sub(s, e)
                                                     If Not GitHubUpdateService.OpenUrlInBrowser(ContactXUrl) Then
@@ -364,8 +427,11 @@ Namespace Forms
             AddHandler Me.FormClosing, AddressOf OnAboutFormClosing
         End Sub
 
+        ''' <summary>
+        ''' Initial・Valuesについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadInitialValues()
-            Dim verText As String = GitHubUpdateService.FormatVersionShort(ClickOnceUpdateService.GetCurrentRunningVersion())
+            Dim verText As String = GitHubUpdateService.FormatVersionShort(GitHubUpdateService.GetCurrentRunningVersion())
             Dim fwText As String = RuntimeInformation.FrameworkDescription
             _lblVersionLine.Text = String.Format("バージョン: v{0}  （{1}）", verText, fwText)
 
@@ -377,12 +443,18 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' About・Shownについて非同期でイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Async Sub OnAboutShown(sender As Object, e As EventArgs)
             If _startDownloadOnShown AndAlso _lastCheckResult IsNot Nothing AndAlso _lastCheckResult.HasUpdate Then
                 Await ExecuteGitHubUpdateAsync()
             End If
         End Sub
 
+        ''' <summary>
+        ''' About・フォーム・Closingについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnAboutFormClosing(sender As Object, e As FormClosingEventArgs)
             Try
                 If _cts IsNot Nothing Then
@@ -394,6 +466,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Save・リポジトリ・Clickについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnSaveRepositoryClick(sender As Object, e As EventArgs)
             Try
                 Dim saved As String = GitHubUpdateService.SaveRepository(_txtRepo.Text)
@@ -404,6 +479,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' チェック状態・更新・Clickについて非同期でイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Async Sub OnCheckUpdateClick(sender As Object, e As EventArgs)
             If _isBusy Then Return
 
@@ -440,6 +518,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' チェック状態・結果・UIについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Sub ApplyCheckResultToUi(res As GitHubUpdateCheckResult)
             If res Is Nothing Then Return
 
@@ -487,11 +568,17 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Apply・更新・Clickについて非同期でイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Async Sub OnApplyUpdateClick(sender As Object, e As EventArgs)
             If _isBusy OrElse _lastCheckResult Is Nothing Then Return
             Await ExecuteGitHubUpdateAsync()
         End Sub
 
+        ''' <summary>
+        ''' GitHub・更新について非同期でメイン処理を実行する（エラー時はログ記録）。
+        ''' </summary>
         Private Async Function ExecuteGitHubUpdateAsync() As Task
             If _lastCheckResult Is Nothing Then Return
 
@@ -562,9 +649,12 @@ Namespace Forms
             End Try
         End Function
 
+        ''' <summary>
+        ''' Copy・Diagnostics・Clickについてイベント発生時の後続処理を実行する（クリップボード操作を行う）。
+        ''' </summary>
         Private Sub OnCopyDiagnosticsClick(sender As Object, e As EventArgs)
             Try
-                Dim verText As String = GitHubUpdateService.FormatVersionShort(ClickOnceUpdateService.GetCurrentRunningVersion())
+                Dim verText As String = GitHubUpdateService.FormatVersionShort(GitHubUpdateService.GetCurrentRunningVersion())
                 Dim repo As String = GitHubUpdateService.LoadRepository(False)
                 Dim sb As New StringBuilder()
                 sb.AppendLine("PhotoTools バージョン情報")
@@ -582,11 +672,17 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' ステータス・文字列について対象の値を設定する。
+        ''' </summary>
         Private Sub SetStatusText(msg As String, col As Color)
             _lblUpdateStatus.Text = msg
             _lblUpdateStatus.ForeColor = col
         End Sub
 
+        ''' <summary>
+        ''' 処理中状態について対象の値を設定する。
+        ''' </summary>
         Private Sub SetBusy(busy As Boolean)
             _isBusy = busy
             _btnCheckUpdate.Enabled = Not busy

@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 Step4CompareDialog.vb
+'   Step 6（取込元と現像後の枚数・ファイル比較）ダイアログ。未現像ファイルや差分をツリー表示し、不要ファイルの安全な削除や確認を支援する。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -15,8 +19,14 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' Step 6（取込元と現像後の枚数・ファイル比較）ダイアログ。未現像ファイルや差分をツリー表示し、不要ファイルの安全な削除や確認を支援する。
+    ''' </summary>
     Public Class Step4CompareDialog
 
+        ''' <summary>
+        ''' Step6（取込・現像後比較）・ツリーノード・Tag（Step4NodeTag）を表すクラス。
+        ''' </summary>
         Private NotInheritable Class Step4NodeTag
             Public Property IsFolder As Boolean
             Public Property CanCheck As Boolean
@@ -28,6 +38,9 @@ Namespace Forms
         Private Const TVIS_STATEIMAGEMASK As Integer = &HF000
         Private Const TVM_SETITEMW As Integer = &H113F
 
+        ''' <summary>
+        ''' TVITEM（TVITEM）を表す構造体。
+        ''' </summary>
         <StructLayout(LayoutKind.Sequential, CharSet:=CharSet.Auto)>
         Private Structure TVITEM
             Public mask As Integer
@@ -42,6 +55,9 @@ Namespace Forms
             Public lParam As IntPtr
         End Structure
 
+        ''' <summary>
+        ''' Windows ネイティブ API「SendMessage」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("user32.dll", CharSet:=CharSet.Auto)>
         Private Shared Function SendMessage(hWnd As IntPtr, msg As Integer, wParam As IntPtr, ByRef lParam As TVITEM) As IntPtr
         End Function
@@ -52,6 +68,9 @@ Namespace Forms
         Private _suppressTreeCheck As Boolean = False
         Private _folderBoldFont As Font
 
+        ''' <summary>
+        ''' Step4CompareDialog のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _importDateFolder = ""
             _devDateFolder = ""
@@ -59,6 +78,9 @@ Namespace Forms
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' Step4CompareDialog のインスタンスを初期化する（引数: importDateFolder、devDateFolder、cfg）。
+        ''' </summary>
         Public Sub New(importDateFolder As String, devDateFolder As String, cfg As AppConfig)
             _importDateFolder = If(importDateFolder, "")
             _devDateFolder = If(devDateFolder, "")
@@ -66,6 +88,9 @@ Namespace Forms
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' Step4CompareDialog 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub Step4CompareDialog_Load(sender As Object, e As EventArgs) Handles MyBase.Load
             Try
                 _folderBoldFont = New Font("Yu Gothic UI", 9.5!, FontStyle.Bold, GraphicsUnit.Point)
@@ -74,13 +99,20 @@ Namespace Forms
             End Try
             lblImpPath.Text = "取込元フォルダ： " & If(String.IsNullOrWhiteSpace(_importDateFolder), "（未設定）", _importDateFolder)
             lblDevPath.Text = "現像側フォルダ： " & If(String.IsNullOrWhiteSpace(_devDateFolder), "（未設定）", _devDateFolder)
+            UiToolTipService.Attach(Me)
             RunCompare()
         End Sub
 
+        ''' <summary>
+        ''' Step4CompareDialog 画面の初回表示完了時に後続の初期処理を実行する。
+        ''' </summary>
         Private Sub Step4CompareDialog_Shown(sender As Object, e As EventArgs) Handles MyBase.Shown
             HideNonCheckableCheckBoxes()
         End Sub
 
+        ''' <summary>
+        ''' ツリーノード・チェック状態・Boxについて表示要素を非表示にする。
+        ''' </summary>
         Private Sub HideNodeCheckBox(node As TreeNode)
             If node Is Nothing OrElse tvCompare Is Nothing OrElse tvCompare.IsDisposed Then Return
             If Not tvCompare.IsHandleCreated Then Return
@@ -98,6 +130,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Non・Checkable・チェック状態・Boxesについて表示要素を非表示にする。
+        ''' </summary>
         Private Sub HideNonCheckableCheckBoxes()
             If tvCompare Is Nothing OrElse tvCompare.IsDisposed OrElse Not tvCompare.IsHandleCreated Then Return
             For Each fNode As TreeNode In tvCompare.Nodes
@@ -114,6 +149,9 @@ Namespace Forms
             Next
         End Sub
 
+        ''' <summary>
+        ''' Compareについて処理を実行する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub RunCompare()
             Dim treeRes As Step4CompareTreeResult
             Try
@@ -211,6 +249,9 @@ Namespace Forms
             UpdateActionButtons()
         End Sub
 
+        ''' <summary>
+        ''' Checked・重複・Pathsについて対象データを収集する。
+        ''' </summary>
         Private Function CollectCheckedDuplicatePaths() As List(Of String)
             Dim paths As New List(Of String)()
             For Each fNode As TreeNode In tvCompare.Nodes
@@ -226,6 +267,9 @@ Namespace Forms
             Return paths
         End Function
 
+        ''' <summary>
+        ''' 全体・重複・Nodesについて対象件数を集計する。
+        ''' </summary>
         Private Function CountAllDuplicateNodes() As Integer
             Dim total As Integer = 0
             For Each fNode As TreeNode In tvCompare.Nodes
@@ -239,6 +283,9 @@ Namespace Forms
             Return total
         End Function
 
+        ''' <summary>
+        ''' アクション・Buttonsについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateActionButtons()
             Dim checkedCount As Integer = CollectCheckedDuplicatePaths().Count
             Dim totalDupCount As Integer = CountAllDuplicateNodes()
@@ -256,6 +303,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' tv・Compare・Before・チェック状態に関する処理を実行する。
+        ''' </summary>
         Private Sub tvCompare_BeforeCheck(sender As Object, e As TreeViewCancelEventArgs) Handles tvCompare.BeforeCheck
             If _suppressTreeCheck Then Return
             Dim tag As Step4NodeTag = TryCast(e.Node.Tag, Step4NodeTag)
@@ -265,6 +315,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' tv・Compare・After・チェック状態に関する処理を実行する。
+        ''' </summary>
         Private Sub tvCompare_AfterCheck(sender As Object, e As TreeViewEventArgs) Handles tvCompare.AfterCheck
             If _suppressTreeCheck Then Return
             Dim tag As Step4NodeTag = TryCast(e.Node.Tag, Step4NodeTag)
@@ -304,10 +357,16 @@ Namespace Forms
             UpdateActionButtons()
         End Sub
 
+        ''' <summary>
+        ''' tv・Compare・After・Expandに関する処理を実行する。
+        ''' </summary>
         Private Sub tvCompare_AfterExpand(sender As Object, e As TreeViewEventArgs) Handles tvCompare.AfterExpand
             HideNonCheckableCheckBoxes()
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・Foldersについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Sub ResolveSelectedFolders(ByRef impPath As String, ByRef devPath As String)
             impPath = _importDateFolder
             devPath = _devDateFolder
@@ -325,6 +384,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' エクスプローラー・フォルダについて対象フォルダ・画面・外部ツールを開く（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub OpenExplorerFolder(folderPath As String, labelName As String)
             If String.IsNullOrWhiteSpace(folderPath) OrElse Not Directory.Exists(folderPath) Then
                 MessageBox.Show(Me, String.Format("{0}が見つかりません:{1}{2}", labelName, Environment.NewLine, folderPath),
@@ -339,6 +401,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・Imp（btnOpenImp）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenImp_Click(sender As Object, e As EventArgs) Handles btnOpenImp.Click
             Dim impPath As String = ""
             Dim devPath As String = ""
@@ -346,6 +411,9 @@ Namespace Forms
             OpenExplorerFolder(impPath, "取込元フォルダ")
         End Sub
 
+        ''' <summary>
+        ''' Open・現像後（btnOpenDev）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenDev_Click(sender As Object, e As EventArgs) Handles btnOpenDev.Click
             Dim impPath As String = ""
             Dim devPath As String = ""
@@ -353,6 +421,9 @@ Namespace Forms
             OpenExplorerFolder(devPath, "現像側フォルダ")
         End Sub
 
+        ''' <summary>
+        ''' Open・Both（btnOpenBoth）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenBoth_Click(sender As Object, e As EventArgs) Handles btnOpenBoth.Click
             Dim impPath As String = ""
             Dim devPath As String = ""
@@ -389,10 +460,16 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Rescan（btnRescan）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRescan_Click(sender As Object, e As EventArgs) Handles btnRescan.Click
             RunCompare()
         End Sub
 
+        ''' <summary>
+        ''' 全体・Duplicates・Checkedについて対象の値を設定する。
+        ''' </summary>
         Private Sub SetAllDuplicatesChecked(isChecked As Boolean)
             _suppressTreeCheck = True
             tvCompare.BeginUpdate()
@@ -417,14 +494,23 @@ Namespace Forms
             UpdateActionButtons()
         End Sub
 
+        ''' <summary>
+        ''' Select・全体（btnSelectAll）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSelectAll_Click(sender As Object, e As EventArgs) Handles btnSelectAll.Click
             SetAllDuplicatesChecked(True)
         End Sub
 
+        ''' <summary>
+        ''' Unselect・全体（btnUnselectAll）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnUnselectAll_Click(sender As Object, e As EventArgs) Handles btnUnselectAll.Click
             SetAllDuplicatesChecked(False)
         End Sub
 
+        ''' <summary>
+        ''' Delete・Checked（btnDeleteChecked）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnDeleteChecked_Click(sender As Object, e As EventArgs) Handles btnDeleteChecked.Click
             Dim targets As List(Of String) = CollectCheckedDuplicatePaths()
             If targets.Count = 0 Then
@@ -458,6 +544,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             Close()
         End Sub

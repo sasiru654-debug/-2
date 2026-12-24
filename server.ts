@@ -15,27 +15,24 @@ interface PackageFileEntry {
   content: string;
 }
 
-type PackageEdition = 'ps' | 'vbnet' | 'gigafile' | 'legacy';
+type PackageEdition = 'vbnet' | 'gigafile' | 'legacy';
 
 const PORT = 3000;
 const ROOT_DIR = process.cwd();
-const PACKAGE_DIR = path.resolve(ROOT_DIR, 'phototools');
 const VBNET_DIR = path.resolve(ROOT_DIR, 'phototools_net');
 const GIGAFILE_DIR = path.resolve(ROOT_DIR, 'gigafile_standalone');
 const LEGACY_DIR = path.resolve(ROOT_DIR, 'legacy_merger_standalone');
 
 function resolveEdition(raw: unknown): PackageEdition {
-  if (raw === 'vbnet') return 'vbnet';
   if (raw === 'gigafile') return 'gigafile';
   if (raw === 'legacy') return 'legacy';
-  return 'ps';
+  return 'vbnet';
 }
 
 function getEditionDir(edition: PackageEdition): string {
-  if (edition === 'vbnet') return VBNET_DIR;
   if (edition === 'gigafile') return GIGAFILE_DIR;
   if (edition === 'legacy') return LEGACY_DIR;
-  return PACKAGE_DIR;
+  return VBNET_DIR;
 }
 
 function getCategory(relPath: string, edition: PackageEdition): string {
@@ -43,7 +40,7 @@ function getCategory(relPath: string, edition: PackageEdition): string {
   if (edition === 'legacy') {
     if (relPath.toLowerCase().endsWith('.bat')) return '起動ランチャー';
     if (relPath.toLowerCase().endsWith('.txt') || relPath.toLowerCase().endsWith('.md')) return 'ガイド';
-    return 'PowerShell本体';
+    return '移行ツール本体';
   }
   if (edition === 'gigafile') {
     if (parts.length === 1) {
@@ -57,20 +54,14 @@ function getCategory(relPath: string, edition: PackageEdition): string {
     }
     return `${parts[0]}/`;
   }
-  if (edition === 'vbnet') {
-    if (parts.length === 1) {
-      return 'ソリューション・ガイド';
-    }
-    if (parts[0] === 'src' && parts.length >= 2) {
-      return `${parts[1]}/`;
-    }
-    if (parts[0] === 'tests' && parts.length >= 2) {
-      return `${parts[1]}/`;
-    }
-    return `${parts[0]}/`;
-  }
   if (parts.length === 1) {
-    return relPath.toLowerCase().endsWith('.bat') ? 'バッチランチャー' : '設定ファイル';
+    return 'ソリューション・ガイド';
+  }
+  if (parts[0] === 'src' && parts.length >= 2) {
+    return `${parts[1]}/`;
+  }
+  if (parts[0] === 'tests' && parts.length >= 2) {
+    return `${parts[1]}/`;
   }
   return `${parts[0]}/`;
 }
@@ -157,7 +148,7 @@ function getVbNetVersion(): string {
     const vm = projText.match(/<Version>([^<]+)<\/Version>/i);
     if (vm && vm[1]) return vm[1].trim();
   }
-  return '1.5.1.0';
+  return '1.9.8.0';
 }
 
 async function startServer(): Promise<void> {
@@ -189,12 +180,10 @@ async function startServer(): Promise<void> {
         };
       });
 
-      const settingsEntry = edition === 'ps' ? files.find((f) => f.path === 'settings.ini') : undefined;
       res.json({
         edition,
         appVersion: edition === 'vbnet' ? getVbNetVersion() : undefined,
         files,
-        defaultSettingsIni: settingsEntry ? settingsEntry.content : '',
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'ファイル一覧の取得に失敗しました。';
@@ -216,7 +205,10 @@ async function startServer(): Promise<void> {
         res.status(404).json({ error: '指定されたファイルが見つかりません。' });
         return;
       }
-      const raw = fs.readFileSync(resolved);
+      let raw: Buffer = fs.readFileSync(resolved);
+      if (resolved.toLowerCase().endsWith('.ps1')) {
+        raw = encodeUtf8BomCrlf(decodeBuffer(requested, raw));
+      }
       const fileName = path.basename(resolved);
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
@@ -235,23 +227,19 @@ async function startServer(): Promise<void> {
         res.status(404).json({ error: `${path.basename(targetDir)} ディレクトリが見つかりません。` });
         return;
       }
-      const customSettings =
-        edition === 'ps' && typeof req.body?.settingsIni === 'string' ? req.body.settingsIni : null;
       const relPaths = sortRelPaths(walkPackageFiles(targetDir, targetDir));
       const zip = new JSZip();
 
       for (const relPath of relPaths) {
-        if (edition === 'ps' && relPath === 'settings.ini' && customSettings !== null && customSettings.trim().length > 0) {
-          zip.file(relPath, encodeUtf8BomCrlf(customSettings));
+        const fullPath = path.join(targetDir, relPath);
+        const raw = fs.readFileSync(fullPath);
+        if (relPath.toLowerCase().endsWith('.ps1')) {
+          zip.file(relPath, encodeUtf8BomCrlf(decodeBuffer(relPath, raw)));
+        } else if (edition === 'gigafile') {
+          const isExec = relPath.endsWith('.command') || relPath.endsWith('.sh') || relPath.endsWith('.py');
+          zip.file(relPath, raw, { unixPermissions: isExec ? '755' : '644' });
         } else {
-          const fullPath = path.join(targetDir, relPath);
-          const raw = fs.readFileSync(fullPath);
-          if (edition === 'gigafile') {
-            const isExec = relPath.endsWith('.command') || relPath.endsWith('.sh') || relPath.endsWith('.py');
-            zip.file(relPath, raw, { unixPermissions: isExec ? '755' : '644' });
-          } else {
-            zip.file(relPath, raw);
-          }
+          zip.file(relPath, raw);
         }
       }
 
@@ -275,9 +263,7 @@ async function startServer(): Promise<void> {
           ? `PhotoTools_Net_v${vbnetVer}`
           : edition === 'gigafile'
             ? 'GigaFileUploader_CrossOS'
-            : edition === 'legacy'
-              ? 'PhotoTools_LegacyMerger'
-              : 'PhotoTools';
+            : 'PhotoTools_LegacyMerger';
       const zipFilename = `${zipPrefix}_${timestamp}.zip`;
 
       res.status(200);

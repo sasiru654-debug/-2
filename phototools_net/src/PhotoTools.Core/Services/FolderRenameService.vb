@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 FolderRenameService.vb
+'   日付フォルダ配下の子・孫フォルダ名を一括リネームし、取込・RAW・現像後の3ルートと Excel台帳・DB・写真情報.txt を連動更新するサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -12,6 +16,9 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' フォルダ名一括変更で使用するリネーム方式パターン列挙型。
+    ''' </summary>
     Public Enum FolderRenamePattern
         NameOnly = 0
         CharacterOnly = 1
@@ -19,12 +26,18 @@ Namespace Services
         CharacterAndName = 3
     End Enum
 
+    ''' <summary>
+    ''' フォルダ・リネーム・複数・被写体（人物）・モード（FolderRenameMultiPersonMode）を表す列挙型。
+    ''' </summary>
     Public Enum FolderRenameMultiPersonMode
         FirstPerson = 0
         AllJoined = 1
         SpecificIndex = 2
     End Enum
 
+    ''' <summary>
+    ''' フォルダ・リネーム・ステータス（FolderRenameStatus）を表す列挙型。
+    ''' </summary>
     Public Enum FolderRenameStatus
         Ready = 0
         Unchanged = 1
@@ -34,6 +47,9 @@ Namespace Services
         DateRootExcluded = 5
     End Enum
 
+    ''' <summary>
+    ''' フォルダ・リネーム・オプション設定（FolderRenameOptions）を表すクラス。
+    ''' </summary>
     Public Class FolderRenameOptions
         Public Property Pattern As FolderRenamePattern = FolderRenamePattern.NameAndCharacter
         Public Property MultiPersonMode As FolderRenameMultiPersonMode = FolderRenameMultiPersonMode.FirstPerson
@@ -41,6 +57,9 @@ Namespace Services
         Public Property KeepNumberPrefix As Boolean = False
         Public Property UseEventNameForChildFolder As Boolean = True
 
+        ''' <summary>
+        ''' オブジェクトの複製を作成する。
+        ''' </summary>
         Public Function Clone() As FolderRenameOptions
             Return New FolderRenameOptions() With {
                 .Pattern = Me.Pattern,
@@ -52,6 +71,9 @@ Namespace Services
         End Function
     End Class
 
+    ''' <summary>
+    ''' フォルダ・リネーム・変更計画・項目（FolderRenamePlanItem）を表すクラス。
+    ''' </summary>
     Public Class FolderRenamePlanItem
         Public Property IsSelected As Boolean = False
         Public Property RelativeSubPath As String = ""
@@ -94,6 +116,9 @@ Namespace Services
         End Property
     End Class
 
+    ''' <summary>
+    ''' フォルダ・リネーム・Executed・項目（FolderRenameExecutedItem）を表すクラス。
+    ''' </summary>
     Public Class FolderRenameExecutedItem
         Public Property OldRelativeSubPath As String = ""
         Public Property NewRelativeSubPath As String = ""
@@ -102,6 +127,9 @@ Namespace Services
         Public Property MovedRoots As List(Of String) = New List(Of String)()
     End Class
 
+    ''' <summary>
+    ''' フォルダ・リネーム・バッチ処理・結果（FolderRenameBatchResult）を表すクラス。
+    ''' </summary>
     Public Class FolderRenameBatchResult
         Public Property RenamedItems As List(Of FolderRenameExecutedItem) = New List(Of FolderRenameExecutedItem)()
         Public Property SkippedItems As List(Of String) = New List(Of String)()
@@ -116,6 +144,9 @@ Namespace Services
     ''' ※日付フォルダ自体は絶対に変更対象外（構造的に除外）。
     ''' </summary>
     Public NotInheritable Class FolderRenameService
+        ''' <summary>
+        ''' 静的ユーティリティクラス FolderRenameService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -128,6 +159,9 @@ Namespace Services
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
         }
 
+        ''' <summary>
+        ''' Patternについて文字列やデータを解析して構造化する。
+        ''' </summary>
         Public Shared Function ParsePattern(raw As String) As FolderRenamePattern
             Select Case If(raw, "").Trim().ToLowerInvariant()
                 Case "nameonly", "name"
@@ -141,6 +175,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' Pattern・設定・文字列に関する処理を実行する。
+        ''' </summary>
         Public Shared Function PatternToConfigString(pattern As FolderRenamePattern) As String
             Select Case pattern
                 Case FolderRenamePattern.NameOnly
@@ -154,6 +191,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' 複数・被写体（人物）・モードについて文字列やデータを解析して構造化する。
+        ''' </summary>
         Public Shared Function ParseMultiPersonMode(raw As String) As FolderRenameMultiPersonMode
             Select Case If(raw, "").Trim().ToLowerInvariant()
                 Case "alljoined", "all", "join"
@@ -165,6 +205,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' 複数・被写体（人物）・モード・設定・文字列に関する処理を実行する。
+        ''' </summary>
         Public Shared Function MultiPersonModeToConfigString(mode As FolderRenameMultiPersonMode) As String
             Select Case mode
                 Case FolderRenameMultiPersonMode.AllJoined
@@ -174,6 +217,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' オプション設定・設定について新規に生成する。
+        ''' </summary>
         Public Shared Function CreateOptionsFromConfig(cfg As AppConfig) As FolderRenameOptions
             If cfg Is Nothing Then Return New FolderRenameOptions()
             Return New FolderRenameOptions() With {
@@ -185,6 +231,9 @@ Namespace Services
             }
         End Function
 
+        ''' <summary>
+        ''' オプション設定・設定について設定や変更内容を反映・適用する。
+        ''' </summary>
         Public Shared Sub ApplyOptionsToConfig(opts As FolderRenameOptions, cfg As AppConfig)
             If opts Is Nothing OrElse cfg Is Nothing Then Return
             cfg.RenamePattern = PatternToConfigString(opts.Pattern)
@@ -205,6 +254,9 @@ Namespace Services
             Return True
         End Function
 
+        ''' <summary>
+        ''' 相対・サブ・パスについて表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Public Shared Function NormalizeRelativeSubPath(relSub As String) As String
             If String.IsNullOrWhiteSpace(relSub) Then Return ""
             Dim norm As String = relSub.Trim().Replace("/"c, "\"c).Trim("\"c)
@@ -214,6 +266,9 @@ Namespace Services
             Return norm
         End Function
 
+        ''' <summary>
+        ''' フォルダ・名称・Segmentについて禁止文字や不正文字を安全な文字列へ変換する。
+        ''' </summary>
         Public Shared Function SanitizeFolderNameSegment(raw As String, Optional maxLength As Integer = 80) As String
             If String.IsNullOrWhiteSpace(raw) Then Return ""
             Dim invalidChars As Char() = Path.GetInvalidFileNameChars()
@@ -245,6 +300,9 @@ Namespace Services
             Return cleaned
         End Function
 
+        ''' <summary>
+        ''' 末端・フォルダ・名称について入力値や前提条件の妥当性を検証する。
+        ''' </summary>
         Public Shared Function ValidateLeafFolderName(leafName As String, ByRef errorMessage As String) As Boolean
             errorMessage = ""
             If String.IsNullOrWhiteSpace(leafName) Then
@@ -279,6 +337,9 @@ Namespace Services
             Return True
         End Function
 
+        ''' <summary>
+        ''' 単体・被写体（人物）・トークンについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildSinglePersonToken(person As PersonEntry, pattern As FolderRenamePattern) As String
             If person Is Nothing Then Return ""
             Dim n As String = SanitizeFolderNameSegment(If(person.Name, "").Trim())
@@ -305,6 +366,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' Leading・Number・Prefixについて対象から必要な情報を抽出する。
+        ''' </summary>
         Public Shared Function ExtractLeadingNumberPrefix(currentLeafName As String) As String
             If String.IsNullOrWhiteSpace(currentLeafName) Then Return ""
             Dim m As Match = _leadNumberRegex.Match(currentLeafName.Trim())
@@ -314,6 +378,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 候補・フォルダ・名称について必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildCandidateFolderName(persons As List(Of PersonEntry), currentLeafName As String, opts As FolderRenameOptions) As String
             If persons Is Nothing OrElse persons.Count = 0 Then Return ""
             Dim activeOpts As FolderRenameOptions = If(opts, New FolderRenameOptions())
@@ -359,6 +426,9 @@ Namespace Services
             Return ApplyOptionalNumberPrefix(coreName, currentLeafName, activeOpts.KeepNumberPrefix)
         End Function
 
+        ''' <summary>
+        ''' Optional・Number・Prefixについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Shared Function ApplyOptionalNumberPrefix(coreName As String, currentLeafName As String, keepNumberPrefix As Boolean) As String
             If String.IsNullOrEmpty(coreName) Then Return ""
             Dim result As String = coreName
@@ -375,6 +445,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' Any・有効・被写体（人物）について対象を保持・存在するかどうかを判定する。
+        ''' </summary>
         Private Shared Function HasAnyValidPerson(persons As List(Of PersonEntry)) As Boolean
             If persons Is Nothing OrElse persons.Count = 0 Then Return False
             For Each p In persons
@@ -385,6 +458,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' 候補・フォルダ・名称・項目について必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildCandidateFolderNameForItem(item As FolderRenamePlanItem, opts As FolderRenameOptions) As String
             If item Is Nothing Then Return ""
             Dim activeOpts As FolderRenameOptions = If(opts, New FolderRenameOptions())
@@ -406,6 +482,9 @@ Namespace Services
             Return BuildCandidateFolderName(item.Persons, item.CurrentLeafName, activeOpts)
         End Function
 
+        ''' <summary>
+        ''' 変更計画・サマリーについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatPlanSummary(item As FolderRenamePlanItem) As String
             If item Is Nothing Then Return "(被写体情報なし)"
             Dim personText As String = FormatPersonsSummary(item.Persons)
@@ -421,6 +500,9 @@ Namespace Services
             Return personText
         End Function
 
+        ''' <summary>
+        ''' 被写体一覧・サマリーについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatPersonsSummary(persons As List(Of PersonEntry)) As String
             If persons Is Nothing OrElse persons.Count = 0 Then Return "(被写体情報なし)"
             Dim parts As New List(Of String)()
@@ -442,6 +524,9 @@ Namespace Services
             Return String.Format("{0} (+他{1}名)", parts(0), parts.Count - 1)
         End Function
 
+        ''' <summary>
+        ''' 撮影日・ルート・フォルダについて対象パスや設定値を解決する。
+        ''' </summary>
         Public Shared Function ResolveDateRootFolder(fullFolderPath As String, subFolderRelative As String) As String
             If String.IsNullOrWhiteSpace(fullFolderPath) Then Return ""
             Dim curr As String = fullFolderPath.Trim().TrimEnd("\"c)
@@ -456,6 +541,9 @@ Namespace Services
             Return curr
         End Function
 
+        ''' <summary>
+        ''' 単体・変更計画について必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildSinglePlan(pair As FolderPair,
                                                doc As PhotoInfoDocument,
                                                opts As FolderRenameOptions) As FolderRenamePlanItem
@@ -614,6 +702,9 @@ Namespace Services
             Return plans
         End Function
 
+        ''' <summary>
+        ''' Regenerate・Proposed・名称群に関する処理を実行する。
+        ''' </summary>
         Public Shared Sub RegenerateProposedNames(plans As List(Of FolderRenamePlanItem),
                                                   opts As FolderRenameOptions,
                                                   importDateDir As String,
@@ -631,6 +722,9 @@ Namespace Services
             ValidatePlanList(plans, importDateDir, rawDateDir, devDateDir)
         End Sub
 
+        ''' <summary>
+        ''' 変更計画・一覧について入力値や前提条件の妥当性を検証する。
+        ''' </summary>
         Public Shared Sub ValidatePlanList(plans As List(Of FolderRenamePlanItem),
                                            importDateDir As String,
                                            rawDateDir As String,
@@ -910,6 +1004,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' ディレクトリ・安全についてファイルまたはフォルダを移動する。
+        ''' </summary>
         Private Shared Sub MoveDirectorySafe(oldPath As String, newPath As String, isCaseOnly As Boolean)
             If isCaseOnly Then
                 Dim parentDir As String = Path.GetDirectoryName(oldPath)
@@ -931,6 +1028,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' 管理台帳・After・バッチ処理・リネームについて状態を最新の内容へ更新する（Excel台帳と連携）。
+        ''' </summary>
         Private Shared Function UpdateLedgerAfterBatchRename(dateKey As String,
                                                              executedItems As List(Of FolderRenameExecutedItem),
                                                              cfg As AppConfig) As Integer
@@ -974,6 +1074,9 @@ Namespace Services
             Return updatedRowIndices.Count
         End Function
 
+        ''' <summary>
+        ''' サブ・フォルダ・相対・Pathsについて対象データを収集する。
+        ''' </summary>
         Private Shared Sub CollectSubFolderRelativePaths(baseDateDir As String,
                                                          relParent As String,
                                                          relSet As HashSet(Of String),
@@ -995,6 +1098,9 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 写真・写真情報・Across・各ルートフォルダについてデータを読み取る（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function ReadPhotoInfoAcrossRoots(relSub As String,
                                                          importDateDir As String,
                                                          rawDateDir As String,
@@ -1017,6 +1123,9 @@ Namespace Services
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' Direct・撮影シーン・Across・各ルートフォルダについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadDirectSceneAcrossRoots(relSub As String,
                                                            importDateDir As String,
                                                            rawDateDir As String,

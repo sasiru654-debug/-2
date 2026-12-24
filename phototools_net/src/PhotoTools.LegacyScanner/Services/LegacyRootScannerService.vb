@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 LegacyRootScannerService.vb
+'   アーカイブや過去保存ルート配下の撮影日・被写体フォルダ構造を再帰スキャンし、解析対象レコードを収集するスキャナーサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -15,6 +19,9 @@ Imports PhotoTools.LegacyScanner.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' ルート・Scan・Descriptor（RootScanDescriptor）を表すクラス。
+    ''' </summary>
     Public Class RootScanDescriptor
         Public Property Label As String = ""
         Public Property RootPath As String = ""
@@ -27,6 +34,9 @@ Namespace Services
     ''' 非写真ファイルの全抽出とスマホ画面・名刺・スケッチブック写真のオフライン解析を統合実行します。
     ''' </summary>
     Public NotInheritable Class LegacyRootScannerService
+        ''' <summary>
+        ''' 静的ユーティリティクラス LegacyRootScannerService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -34,6 +44,9 @@ Namespace Services
             "desktop.ini", "thumbs.db", ".ds_store"
         }
 
+        ''' <summary>
+        ''' 対象・各ルートフォルダについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildTargetRoots(cfg As AppConfig, opt As ScanOptionsConfig) As List(Of RootScanDescriptor)
             Dim list As New List(Of RootScanDescriptor)()
             If cfg Is Nothing OrElse opt Is Nothing Then Return list
@@ -62,6 +75,9 @@ Namespace Services
             Return list
         End Function
 
+        ''' <summary>
+        ''' 既存・SQLite DB・フォルダ・Snapshotについて読み込み、画面または内部状態へ反映する（SQLite DB へアクセス・写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function LoadExistingDbFolderSnapshot(cfg As AppConfig) As Dictionary(Of String, Tuple(Of List(Of String), List(Of String)))
             Dim map As New Dictionary(Of String, Tuple(Of List(Of String), List(Of String)))(StringComparer.OrdinalIgnoreCase)
             If cfg Is Nothing Then Return map
@@ -103,6 +119,9 @@ Namespace Services
             Return map
         End Function
 
+        ''' <summary>
+        ''' Scanについて非同期で処理を実行する（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Async Function RunScanAsync(cfg As AppConfig,
                                                   session As LegacyScanSession,
                                                   progress As IProgress(Of ScanProgressInfo),
@@ -361,6 +380,9 @@ Namespace Services
             End If
         End Function
 
+        ''' <summary>
+        ''' Recalculate・全体・フォルダ・Statusesに関する処理を実行する。
+        ''' </summary>
         Public Shared Sub RecalculateAllFolderStatuses(session As LegacyScanSession)
             If session Is Nothing Then Return
             LegacySessionService.NormalizeSessionCollections(session)
@@ -452,6 +474,9 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' 写真・Kind・ラベルについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetPhotoKindLabel(kind As CandidatePhotoKind) As String
             Select Case kind
                 Case CandidatePhotoKind.QrCode : Return "QRコード"
@@ -462,6 +487,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' Logical・Directoriesについて対象データを収集する（SQLite DB へアクセス）。
+        ''' </summary>
         Private Shared Sub CollectLogicalDirectories(rootDesc As RootScanDescriptor,
                                                      opt As ScanOptionsConfig,
                                                      results As List(Of Tuple(Of RootScanDescriptor, String, String, String)),
@@ -521,6 +549,9 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' Within・撮影日・フィルタが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsWithinDateFilter(dateKey As String, fromStr As String, toStr As String) As Boolean
             Dim normKey As String = dateKey.Replace("-", "_").Replace("/", "_")
             If Not String.IsNullOrWhiteSpace(fromStr) Then
@@ -534,6 +565,9 @@ Namespace Services
             Return True
         End Function
 
+        ''' <summary>
+        ''' Photos・Scan・Depthについて項目を選択状態にする。
+        ''' </summary>
         Private Shared Function SelectPhotosForScanDepth(photoFiles As List(Of String), opt As ScanOptionsConfig, cfg As AppConfig) As List(Of String)
             If opt.ScanDepth <> ScanDepthMode.Fast Then
                 Return photoFiles
@@ -569,12 +603,18 @@ Namespace Services
             Return picked
         End Function
 
+        ''' <summary>
+        ''' スコア・Thresholdについて計算値を算出する。
+        ''' </summary>
         Private Shared Function ComputeScoreThreshold(sensitivity As Integer) As Integer
             ' Sensitivity 0 (厳格=閾値75) 〜 100 (広め=閾値25)
             Dim clamped As Integer = Math.Max(0, Math.Min(100, sensitivity))
             Return 75 - CInt(Math.Round(clamped * 0.5))
         End Function
 
+        ''' <summary>
+        ''' Choose・Best・プリセット・画像に関する処理を実行する。
+        ''' </summary>
         Private Shared Function ChooseBestPresetForImage(kind As CandidatePhotoKind, opt As ScanOptionsConfig) As OcrPresetKind
             If opt.ScanDepth = ScanDepthMode.Thorough Then Return OcrPresetKind.ExhaustiveAll
             If opt.DefaultOcrPreset <> OcrPresetKind.Standard Then Return opt.DefaultOcrPreset
@@ -585,6 +625,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' Physical・フォルダ・検出レコードについてハンドラや補助機能をフォームへ接続する。
+        ''' </summary>
         Private Shared Sub AttachPhysicalFolderToFinding(finding As FolderFindingRecord,
                                                          rootDesc As RootScanDescriptor,
                                                          fullDir As String,
@@ -619,6 +662,9 @@ Namespace Services
             End Select
         End Sub
 
+        ''' <summary>
+        ''' 既存・SQLite DB・Snapshotについてハンドラや補助機能をフォームへ接続する。
+        ''' </summary>
         Private Shared Sub AttachExistingDbSnapshot(finding As FolderFindingRecord,
                                                     dbSnapshot As Dictionary(Of String, Tuple(Of List(Of String), List(Of String))))
             Dim snap As Tuple(Of List(Of String), List(Of String)) = Nothing
@@ -628,6 +674,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' 検出レコード・候補について項目を追加する。
+        ''' </summary>
         Private Shared Sub AddFindingCandidate(finding As FolderFindingRecord,
                                                handle As String,
                                                estimatedName As String,
@@ -668,6 +717,9 @@ Namespace Services
             LegacySessionService.UpsertCandidateOnFolder(finding, cand)
         End Sub
 
+        ''' <summary>
+        ''' 安全・Load・モデル一覧に関する処理を実行する。
+        ''' </summary>
         Private Shared Function SafeLoadModels(cfg As AppConfig) As List(Of DbModelRecord)
             Try
                 Return ModelRepository.GetAllModels(cfg)
@@ -676,6 +728,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' ローカル・モデル（被写体）・名称が条件に一致する項目を検索して取得する。
+        ''' </summary>
         Private Shared Function FindLocalModelName(normHandle As String, models As List(Of DbModelRecord)) As String
             If models Is Nothing OrElse String.IsNullOrWhiteSpace(normHandle) Then Return ""
             For Each m In models
@@ -689,6 +744,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 安全・Get・Directoriesに関する処理を実行する。
+        ''' </summary>
         Private Shared Function SafeGetDirectories(dirPath As String) As String()
             Try
                 Return Directory.GetDirectories(dirPath)
@@ -697,6 +755,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' 安全・Get・ファイル群に関する処理を実行する。
+        ''' </summary>
         Private Shared Function SafeGetFiles(dirPath As String) As String()
             Try
                 Return Directory.GetFiles(dirPath)
@@ -705,6 +766,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' 進捗について進捗状況や結果を通知・報告する。
+        ''' </summary>
         Private Shared Sub ReportProgress(progress As IProgress(Of ScanProgressInfo), info As ScanProgressInfo)
             If progress Is Nothing Then Return
             progress.Report(New ScanProgressInfo() With {

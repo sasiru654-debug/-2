@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 ResidentBackgroundHost.vb
+'   アプリ起動中に定期実行するバックグラウンド常駐タスク（日次ログ清掃など）を管理するホスト基盤。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -47,10 +51,16 @@ Namespace Infrastructure
             End Get
         End Property
 
+        ''' <summary>
+        ''' Enabledが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Function IsEnabled(cfg As AppConfig) As Boolean Implements IResidentBackgroundTask.IsEnabled
             Return cfg IsNot Nothing AndAlso cfg.LogRetentionDays > 0
         End Function
 
+        ''' <summary>
+        ''' Tickについて非同期でメイン処理を実行する。
+        ''' </summary>
         Public Function ExecuteTickAsync(cfg As AppConfig, ct As CancellationToken) As Task Implements IResidentBackgroundTask.ExecuteTickAsync
             If ct.IsCancellationRequested OrElse cfg Is Nothing Then Return Task.CompletedTask
             AppLogger.Configure(cfg.LogDir, cfg.LogRetentionDays)
@@ -74,6 +84,9 @@ Namespace Infrastructure
         Private _isRunning As Boolean = False
         Private _disposed As Boolean = False
 
+        ''' <summary>
+        ''' ResidentBackgroundHost のインスタンスを初期化する（引数: initialConfig）。
+        ''' </summary>
         Public Sub New(Optional initialConfig As AppConfig = Nothing)
             If initialConfig IsNot Nothing Then
                 _cfg = initialConfig
@@ -82,6 +95,7 @@ Namespace Infrastructure
 
         Public ReadOnly Property IsRunning As Boolean
             Get
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _syncLock
                     Return _isRunning
                 End SyncLock
@@ -90,14 +104,19 @@ Namespace Infrastructure
 
         Public ReadOnly Property RegisteredTasks As IReadOnlyList(Of IResidentBackgroundTask)
             Get
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _syncLock
                     Return _tasks.ToList().AsReadOnly()
                 End SyncLock
             End Get
         End Property
 
+        ''' <summary>
+        ''' 常駐タスクについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Sub RegisterTask(taskItem As IResidentBackgroundTask)
             If taskItem Is Nothing Then Throw New ArgumentNullException(NameOf(taskItem))
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 If _tasks.Any(Function(t) String.Equals(t.TaskId, taskItem.TaskId, StringComparison.OrdinalIgnoreCase)) Then
                     Return
@@ -106,18 +125,29 @@ Namespace Infrastructure
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' 既定値・常駐タスク群についてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Sub RegisterDefaultTasks()
             RegisterTask(New DailyLogMaintenanceBackgroundTask())
         End Sub
 
+        ''' <summary>
+        ''' 設定について最新の状態を再読み込みして更新する。
+        ''' </summary>
         Public Sub ReloadConfig(cfg As AppConfig)
             If cfg Is Nothing Then Return
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 _cfg = cfg
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' 処理・監視・タイマーを開始する。
+        ''' </summary>
         Public Sub Start(Optional cfg As AppConfig = Nothing)
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 If _disposed Then Return
                 If cfg IsNot Nothing Then _cfg = cfg
@@ -131,9 +161,13 @@ Namespace Infrastructure
             AppLogger.Write("ResidentBackgroundHost", String.Format("常駐バックグラウンドホストを開始しました（登録タスク: {0}件）", RegisteredTasks.Count), "INFO")
         End Sub
 
+        ''' <summary>
+        ''' バックグラウンドホストについて処理・監視・タイマーを停止する。
+        ''' </summary>
         Public Sub StopHost()
             Dim ctsToCancel As CancellationTokenSource = Nothing
             Dim runningTask As Task = Nothing
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 If Not _isRunning Then Return
                 _isRunning = False
@@ -172,6 +206,7 @@ Namespace Infrastructure
         Public Async Function TriggerAllEnabledNowAsync(Optional ct As CancellationToken = Nothing) As Task(Of Integer)
             Dim snapshotTasks As List(Of IResidentBackgroundTask)
             Dim snapshotCfg As AppConfig
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 snapshotTasks = _tasks.ToList()
                 snapshotCfg = _cfg
@@ -183,6 +218,7 @@ Namespace Infrastructure
                 Try
                     If Not t.IsEnabled(snapshotCfg) Then Continue For
                     Await t.ExecuteTickAsync(snapshotCfg, ct).ConfigureAwait(False)
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _syncLock
                         _lastRunUtc(t.TaskId) = DateTime.UtcNow
                     End SyncLock
@@ -196,6 +232,9 @@ Namespace Infrastructure
             Return executed
         End Function
 
+        ''' <summary>
+        ''' Loopについて非同期で処理を実行する（エラー時はログ記録）。
+        ''' </summary>
         Private Async Function RunLoopAsync(ct As CancellationToken) As Task
             Using timer As New PeriodicTimer(TimeSpan.FromSeconds(5))
                 Try
@@ -210,9 +249,13 @@ Namespace Infrastructure
             End Using
         End Function
 
+        ''' <summary>
+        ''' Due・常駐タスク群について非同期で処理を実行する（エラー時はログ記録）。
+        ''' </summary>
         Private Async Function RunDueTasksAsync(ct As CancellationToken) As Task
             Dim snapshotTasks As List(Of IResidentBackgroundTask)
             Dim snapshotCfg As AppConfig
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 snapshotTasks = _tasks.ToList()
                 snapshotCfg = _cfg
@@ -223,6 +266,7 @@ Namespace Infrastructure
                 If ct.IsCancellationRequested Then Exit For
                 Dim shouldRun As Boolean = False
                 Dim intervalSec As Integer = Math.Max(1, t.IntervalSeconds)
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _syncLock
                     Dim prev As DateTime
                     If Not _lastRunUtc.TryGetValue(t.TaskId, prev) Then
@@ -243,6 +287,7 @@ Namespace Infrastructure
                 Catch ex As Exception
                     AppLogger.WriteError("ResidentBackgroundHost", ex, "Task:" & t.TaskId)
                 Finally
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _syncLock
                         _lastRunUtc(t.TaskId) = DateTime.UtcNow
                     End SyncLock
@@ -250,7 +295,11 @@ Namespace Infrastructure
             Next
         End Function
 
+        ''' <summary>
+        ''' 使用中のコントロール・タイマー・イベント購読・アンマネージリソースを安全に解放する。
+        ''' </summary>
         Public Sub Dispose() Implements IDisposable.Dispose
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 If _disposed Then Return
                 _disposed = True

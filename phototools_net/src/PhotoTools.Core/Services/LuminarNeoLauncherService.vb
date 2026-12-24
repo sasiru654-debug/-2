@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 LuminarNeoLauncherService.vb
+'   Luminar Neo 実行ファイルの検出と対象日付フォルダ指定での安全な起動を行うランチャーサービス（配布モード時は無効化）。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -12,6 +16,9 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' Luminar Neo・Launch・結果（LuminarNeoLaunchResult）を表すクラス。
+    ''' </summary>
     Public Class LuminarNeoLaunchResult
         Public Property Success As Boolean = False
         Public Property ExePath As String = ""
@@ -25,9 +32,15 @@ Namespace Services
     ''' Luminar Neo の実行ファイル自動検出・対象日付フォルダ解決・起動＋クリップボードコピー補助サービス
     ''' </summary>
     Public NotInheritable Class LuminarNeoLauncherService
+        ''' <summary>
+        ''' 静的ユーティリティクラス LuminarNeoLauncherService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' 対象・フォルダについて対象パスや設定値を解決する。
+        ''' </summary>
         Public Shared Function ResolveTargetFolder(rawDateFolder As String, importDateFolder As String) As Tuple(Of String, String)
             Dim rawTrim As String = If(rawDateFolder, "").Trim()
             If Not String.IsNullOrWhiteSpace(rawTrim) AndAlso Directory.Exists(rawTrim) Then
@@ -42,6 +55,9 @@ Namespace Services
             Return Tuple.Create("", "")
         End Function
 
+        ''' <summary>
+        ''' 既定値・実行ファイル・候補一覧について対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetDefaultExeCandidates() As List(Of String)
             Dim list As New List(Of String)()
             Dim pf As String = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)
@@ -69,6 +85,9 @@ Namespace Services
             Return list
         End Function
 
+        ''' <summary>
+        ''' Luminar Neo・プロセス・名称が条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsLuminarProcessName(processName As String, Optional configuredExePath As String = "") As Boolean
             Dim name As String = If(processName, "").Trim()
             If String.IsNullOrWhiteSpace(name) Then Return False
@@ -95,6 +114,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' 実行中・Luminar Neo・Processesが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Public Shared Function FindRunningLuminarProcesses(Optional configuredExePath As String = "") As List(Of Process)
             Dim result As New List(Of Process)()
             Dim allProcs As Process() = Nothing
@@ -124,6 +146,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' Gracefully・Close・Luminar Neoについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Public Shared Function TryGracefullyCloseLuminar(Optional configuredExePath As String = "", Optional waitTimeoutMs As Integer = 6000) As Boolean
             Dim procs As List(Of Process) = FindRunningLuminarProcesses(configuredExePath)
             If procs.Count = 0 Then Return True
@@ -163,6 +188,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Executable・パスについて対象パスや設定値を解決する。
+        ''' </summary>
         Public Shared Function ResolveExecutablePath(configuredPath As String) As String
             ' 1) 設定画面での明示指定を最優先
             Dim custom As String = If(configuredPath, "").Trim().Trim(""""c)
@@ -189,6 +217,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Executable・レジストリが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Private Shared Function FindExecutableFromRegistry() As String
             Dim roots As RegistryKey() = {Registry.LocalMachine, Registry.CurrentUser}
             Dim appPathExeNames As String() = {"Luminar.exe", "Luminar Neo.exe"}
@@ -279,6 +310,9 @@ Namespace Services
             }
         End Function
 
+        ''' <summary>
+        ''' 撮影日・フォルダについて外部アプリケーションまたは子画面を起動する（外部アプリまたはエクスプローラーを起動・クリップボード操作を行う）。
+        ''' </summary>
         Public Shared Function LaunchForDateFolder(rawDateFolder As String,
                                                    importDateFolder As String,
                                                    cfg As AppConfig,
@@ -286,6 +320,11 @@ Namespace Services
                                                    Optional clipboardSetter As Action(Of String) = Nothing,
                                                    Optional skipProcessStart As Boolean = False) As LuminarNeoLaunchResult
             Dim res As New LuminarNeoLaunchResult()
+            ' Luminar連携が有効な場合（現像ONかつ通常モード）のみ実行する
+            If cfg IsNot Nothing AndAlso Not cfg.IsLuminarEnabled Then
+                res.ErrorMessage = "現在のモード・設定では Luminar 連携は無効です。"
+                Return res
+            End If
 
             Dim resolvedTarget As Tuple(Of String, String) = ResolveTargetFolder(rawDateFolder, importDateFolder)
             res.TargetFolder = resolvedTarget.Item1

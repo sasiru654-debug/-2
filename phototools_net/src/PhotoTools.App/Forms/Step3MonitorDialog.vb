@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 Step3MonitorDialog.vb
+'   Step 5（Luminar Neo 書き出し監視＆自動仕分け）のリアルタイム監視画面。ファイル検出ログ、完了判定、Discord 通知、完了後電源アクションを制御する。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -17,14 +21,23 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' Step 5（Luminar Neo 書き出し監視＆自動仕分け）のリアルタイム監視画面。ファイル検出ログ、完了判定、Discord 通知、完了後電源アクションを制御する。
+    ''' </summary>
     Public Class Step3MonitorDialog
 
+        ''' <summary>
+        ''' Flow・フィルタ・モード（FlowFilterMode）を表す列挙型。
+        ''' </summary>
         Private Enum FlowFilterMode
             All = 0
             Unsorted = 1
             Sorted = 2
         End Enum
 
+        ''' <summary>
+        ''' Flow・行・ステータス（FlowRowStatus）を表す列挙型。
+        ''' </summary>
         Private Enum FlowRowStatus
             Sorted = 0
             DevPending = 1
@@ -32,6 +45,9 @@ Namespace Forms
             Held = 3
         End Enum
 
+        ''' <summary>
+        ''' セッション・Flow・行（SessionFlowRow）を表すクラス。
+        ''' </summary>
         Private Class SessionFlowRow
             Public Property FileName As String = ""
             Public Property FromFixedOutput As Boolean = False
@@ -68,6 +84,9 @@ Namespace Forms
         Private _isInitializingUi As Boolean = True
 
         ' Luminar エクスポート完了監視・電源制御・Discord リモート操作
+        ''' <summary>
+        ''' Post・書き出し・アクション・モード（PostExportActionMode）を表す列挙型。
+        ''' </summary>
         Private Enum PostExportActionMode
             NoneContinue = 0
             StopMonitorOnly = 1
@@ -95,6 +114,9 @@ Namespace Forms
         Private _activeRemoteSession As DiscordRemoteSession = Nothing
         Private _remotePendingMessageId As String = ""
 
+        ''' <summary>
+        ''' Step3MonitorDialog のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _devDateFolder = ""
             _rawDateFolder = ""
@@ -104,6 +126,9 @@ Namespace Forms
             InitializeOutputMoveState()
         End Sub
 
+        ''' <summary>
+        ''' Step3MonitorDialog のインスタンスを初期化する（引数: devDateFolder、rawDateFolder、cfg）。
+        ''' </summary>
         Public Sub New(devDateFolder As String, rawDateFolder As String, cfg As AppConfig)
             _devDateFolder = If(devDateFolder, "")
             _rawDateFolder = If(rawDateFolder, "")
@@ -111,8 +136,12 @@ Namespace Forms
             InitializeComponent()
             InitializeCompletionControlPanel()
             InitializeOutputMoveState()
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' 出力先・Move・状態について初期化して構築する。
+        ''' </summary>
         Private Sub InitializeOutputMoveState()
             _isInitializingUi = True
             Try
@@ -142,6 +171,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Run・Once・ボタン・ラベルについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateRunOnceButtonLabel()
             If chkAutoMoveOutput.Checked Then
                 btnRunOnce.Text = "今すぐ1回移動+振分"
@@ -150,6 +182,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 監視・ステータス・ラベルについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateMonitorStatusLabel()
             Dim stateText As String
             If _isMonitoring Then
@@ -163,6 +198,9 @@ Namespace Forms
                                                  stateText, _totalMovedToDev, _totalMoved, _lastHoldCount)
         End Sub
 
+        ''' <summary>
+        ''' 出力先・フォルダ・Useについて入力値や前提条件の妥当性を検証する。
+        ''' </summary>
         Private Function ValidateOutputFolderForUse(actionLabel As String) As Boolean
             Dim outDir As String = If(_cfg.DevelopOutputFolder, "").Trim()
             If String.IsNullOrWhiteSpace(outDir) Then
@@ -185,6 +223,9 @@ Namespace Forms
             Return True
         End Function
 
+        ''' <summary>
+        ''' Create・セッション・行について対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetOrCreateSessionRow(fileName As String) As SessionFlowRow
             Dim row As SessionFlowRow = Nothing
             If Not _sessionRows.TryGetValue(fileName, row) Then
@@ -197,6 +238,9 @@ Namespace Forms
             Return row
         End Function
 
+        ''' <summary>
+        ''' 管理段階・文字列について表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Shared Function FormatStageText(label As String, ts As Nullable(Of DateTime)) As String
             If String.IsNullOrWhiteSpace(label) Then Return ""
             If ts.HasValue Then
@@ -205,6 +249,9 @@ Namespace Forms
             Return label
         End Function
 
+        ''' <summary>
+        ''' Sweep・結果・Into・セッションについて複数データを統合・マージする。
+        ''' </summary>
         Private Sub MergeSweepResultIntoSession(res As Step3SweepResult, sweptFixedOutput As Boolean, sweptDevRoot As Boolean)
             If res Is Nothing Then Return
 
@@ -321,6 +368,9 @@ Namespace Forms
             Next
         End Sub
 
+        ''' <summary>
+        ''' フィルタ・Buttons・UIについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateFilterButtonsUi(allCount As Integer, unsortedCount As Integer, sortedCount As Integer)
             btnFilterAll.Text = String.Format("全て ({0})", allCount)
             btnFilterUnsorted.Text = String.Format("未振分 ({0})", unsortedCount)
@@ -331,6 +381,9 @@ Namespace Forms
             ApplyFilterButtonStyle(btnFilterSorted, _currentFilter = FlowFilterMode.Sorted)
         End Sub
 
+        ''' <summary>
+        ''' フィルタ・ボタン・書式スタイルについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Sub ApplyFilterButtonStyle(btn As Button, isActive As Boolean)
             Dim targetFont As Font = If(isActive, _filterFontActive, _filterFontNormal)
             If isActive Then
@@ -345,6 +398,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' セッション・Flow・一覧について画面要素やプレビューを描画する。
+        ''' </summary>
         Private Sub RenderSessionFlowList()
             Dim allCount As Integer = _sessionRows.Count
             Dim unsortedCount As Integer = 0
@@ -439,32 +495,48 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' フィルタ・全体（btnFilterAll）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnFilterAll_Click(sender As Object, e As EventArgs) Handles btnFilterAll.Click
             _currentFilter = FlowFilterMode.All
             RenderSessionFlowList()
         End Sub
 
+        ''' <summary>
+        ''' フィルタ・未仕分け（btnFilterUnsorted）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnFilterUnsorted_Click(sender As Object, e As EventArgs) Handles btnFilterUnsorted.Click
             _currentFilter = FlowFilterMode.Unsorted
             RenderSessionFlowList()
         End Sub
 
+        ''' <summary>
+        ''' フィルタ・Sorted（btnFilterSorted）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnFilterSorted_Click(sender As Object, e As EventArgs) Handles btnFilterSorted.Click
             _currentFilter = FlowFilterMode.Sorted
             RenderSessionFlowList()
         End Sub
 
+        ''' <summary>
+        ''' 表示・ログについて末尾へ追記する。
+        ''' </summary>
         Private Sub AppendScreenLog(line As String)
             If IsDisposed OrElse Disposing Then Return
             txtLog.AppendText(String.Format("[{0:HH:mm:ss}] {1}{2}", DateTime.Now, line, ControlChars.CrLf))
         End Sub
 
+        ''' <summary>
+        ''' Sweep・Onceに関する非同期で処理を実行する。
+        ''' </summary>
         Private Async Function SweepOnceAsync(Optional isManual As Boolean = False) As Task
             If _isSweeping OrElse IsDisposed OrElse Disposing Then Return
             _isSweeping = True
             Try
                 Dim overwrite As Boolean = chkOverwrite.Checked
                 Dim moveFromOutput As Boolean = chkAutoMoveOutput.Checked
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim res As Step3SweepResult = Await Task.Run(Function()
                                                                  If moveFromOutput Then
                                                                      Return WorkflowStepsService.ExecuteStep3PipelineOnce(_devDateFolder, _rawDateFolder, _cfg, overwrite, True, _fileCache)
@@ -498,6 +570,7 @@ Namespace Forms
                                     String.Format("Step5実行完了: 出力先移動={0}件 / RAW振分={1}件 / 保留={2}件 / MoveLink={3}",
                                                   res.MovedToDevCount, res.MovedCount, res.HoldItems.Count, moveFromOutput),
                                     "INFO")
+                    EnqueueStep3PhotoExifAutoScan(res)
                 End If
 
                 MergeSweepResultIntoSession(res, sweptFixedOutput:=moveFromOutput, sweptDevRoot:=True)
@@ -541,6 +614,9 @@ Namespace Forms
             End Try
         End Function
 
+        ''' <summary>
+        ''' 出力先・Onlyについて非同期でファイルまたはフォルダを移動する（エラー時はログ記録）。
+        ''' </summary>
         Private Async Function MoveOutputOnlyAsync() As Task
             If _isSweeping OrElse IsDisposed OrElse Disposing Then Return
             If Not ValidateOutputFolderForUse("一括移動") Then Return
@@ -550,6 +626,7 @@ Namespace Forms
             Try
                 Dim overwrite As Boolean = chkOverwrite.Checked
                 Dim outDir As String = _cfg.DevelopOutputFolder
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim res As Step3SweepResult = Await Task.Run(Function() WorkflowStepsService.ExecuteStep3MoveFromOutputFolder(outDir, _devDateFolder, _cfg, overwrite, _fileCache))
                 If IsDisposed OrElse Disposing Then Return
 
@@ -566,6 +643,9 @@ Namespace Forms
                                     String.Format("固定現像出力先から一括移動完了: 移動={0}件 / 保留={1}件 / From={2} -> To={3}",
                                                   res.MovedToDevCount, res.HoldItems.Count, outDir, _devDateFolder),
                                     "INFO")
+                    If res.MovedToDevCount > 0 Then
+                        EnqueueStep3PhotoExifAutoScan(res)
+                    End If
                 End If
 
                 MergeSweepResultIntoSession(res, sweptFixedOutput:=True, sweptDevRoot:=False)
@@ -589,6 +669,39 @@ Namespace Forms
             End Try
         End Function
 
+        ''' <summary>
+        ''' 現像後の移動・自動仕分けが完了した画像ファイルを撮影データ分析のバックグラウンド登録キューへ投入する。
+        ''' </summary>
+        Private Sub EnqueueStep3PhotoExifAutoScan(res As Step3SweepResult)
+            If res Is Nothing OrElse _cfg Is Nothing OrElse Not _cfg.IsPhotoStatsEnabled OrElse Not _cfg.PhotoStatsAutoScanOnDevelop Then Return
+            If String.IsNullOrWhiteSpace(_devDateFolder) Then Return
+            Try
+                Dim destPaths As New List(Of String)()
+                If res.ProcessedItems IsNot Nothing AndAlso res.ProcessedItems.Count > 0 Then
+                    For Each item In res.ProcessedItems
+                        If item Is Nothing OrElse String.IsNullOrWhiteSpace(item.FileName) Then Continue For
+                        Dim candidate As String = ""
+                        If item.TargetStage = Step3FlowStage.SortedSubFolder AndAlso Not String.IsNullOrWhiteSpace(item.TargetSubFolder) Then
+                            candidate = Path.Combine(_devDateFolder, item.TargetSubFolder, item.FileName)
+                        ElseIf item.TargetStage = Step3FlowStage.DevRoot Then
+                            candidate = Path.Combine(_devDateFolder, item.FileName)
+                        End If
+                        If Not String.IsNullOrWhiteSpace(candidate) AndAlso File.Exists(candidate) Then
+                            destPaths.Add(candidate)
+                        End If
+                    Next
+                End If
+                If destPaths.Count > 0 Then
+                    PhotoExifBackgroundService.EnqueueFiles(_cfg, destPaths, "Dev")
+                End If
+            Catch ex As Exception
+                AppLogger.WriteError("Step3MonitorDialog", ex, "EnqueueStep3PhotoExifAutoScan")
+            End Try
+        End Sub
+
+        ''' <summary>
+        ''' 自動・Move・出力先（chkAutoMoveOutput）のチェック状態変更時イベントを処理する（settings.ini へ保存・エラー時はログ記録）。
+        ''' </summary>
         Private Sub chkAutoMoveOutput_CheckedChanged(sender As Object, e As EventArgs) Handles chkAutoMoveOutput.CheckedChanged
             If _isInitializingUi Then Return
 
@@ -623,6 +736,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・監視について新規に生成する。
+        ''' </summary>
         Private Function CreateFolderWatcher(folderPath As String) As FileSystemWatcher
             If String.IsNullOrWhiteSpace(folderPath) OrElse Not Directory.Exists(folderPath) Then Return Nothing
             Dim w As New FileSystemWatcher(folderPath) With {
@@ -638,6 +754,9 @@ Namespace Forms
             Return w
         End Function
 
+        ''' <summary>
+        ''' 監視について使用中のアンマネージリソースやタイマー等を解放する。
+        ''' </summary>
         Private Sub DisposeWatcher(ByRef watcher As FileSystemWatcher)
             If watcher Is Nothing Then Return
             Try
@@ -653,11 +772,17 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 全体・フォルダ監視群について使用中のアンマネージリソースやタイマー等を解放する。
+        ''' </summary>
         Private Sub DisposeAllWatchers()
             DisposeWatcher(_devWatcher)
             DisposeWatcher(_outputWatcher)
         End Sub
 
+        ''' <summary>
+        ''' Rebuild・ファイル・フォルダ監視群に関する処理を実行する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub RebuildFileWatchers()
             DisposeAllWatchers()
             If Not _isMonitoring Then Return
@@ -689,6 +814,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Relevant・Incoming・ファイルが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Function IsRelevantIncomingFile(fullPath As String) As Boolean
             If String.IsNullOrWhiteSpace(fullPath) Then Return False
             Dim ext As String = Path.GetExtension(fullPath)
@@ -698,24 +826,36 @@ Namespace Forms
             Return _cfg.IsImageExtension(ext)
         End Function
 
+        ''' <summary>
+        ''' 監視・ファイル・イベント/場所についてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnWatcherFileEvent(sender As Object, e As FileSystemEventArgs)
             If Not _isMonitoring OrElse IsDisposed OrElse Disposing Then Return
             If Not IsRelevantIncomingFile(e.FullPath) Then Return
             NotifyIncomingFileFromWatcher()
         End Sub
 
+        ''' <summary>
+        ''' 監視・Renamed・イベント/場所についてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnWatcherRenamedEvent(sender As Object, e As RenamedEventArgs)
             If Not _isMonitoring OrElse IsDisposed OrElse Disposing Then Return
             If Not IsRelevantIncomingFile(e.FullPath) Then Return
             NotifyIncomingFileFromWatcher()
         End Sub
 
+        ''' <summary>
+        ''' 監視・エラー・イベント/場所についてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnWatcherErrorEvent(sender As Object, e As ErrorEventArgs)
             If Not _isMonitoring OrElse IsDisposed OrElse Disposing Then Return
             ' バッファ溢れ等の場合でも取りこぼしを防ぐためスイープを予約
             NotifyIncomingFileFromWatcher()
         End Sub
 
+        ''' <summary>
+        ''' Incoming・ファイル・監視について通知イベントを発行・配信する。
+        ''' </summary>
         Private Sub NotifyIncomingFileFromWatcher()
             If IsDisposed OrElse Disposing Then Return
             If InvokeRequired Then
@@ -728,6 +868,9 @@ Namespace Forms
             ScheduleDebouncedSweep()
         End Sub
 
+        ''' <summary>
+        ''' Debounced・Sweepについて遅延実行または定期実行を予約する。
+        ''' </summary>
         Private Sub ScheduleDebouncedSweep()
             If Not _isMonitoring OrElse IsDisposed OrElse Disposing Then Return
             _hasExportActivitySinceMonitorStart = True
@@ -744,6 +887,9 @@ Namespace Forms
             tmrDebounce.Start()
         End Sub
 
+        ''' <summary>
+        ''' イベント/場所・Monitoringについて処理・監視・タイマーを停止する。
+        ''' </summary>
         Private Sub StopEventMonitoring(Optional writeLog As Boolean = True)
             _isMonitoring = False
             _pendingResweep = False
@@ -762,10 +908,16 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Move・出力先・Now（btnMoveOutputNow）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnMoveOutputNow_Click(sender As Object, e As EventArgs) Handles btnMoveOutputNow.Click
             Await MoveOutputOnlyAsync()
         End Sub
 
+        ''' <summary>
+        ''' Toggle・監視（btnToggleMonitor）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnToggleMonitor_Click(sender As Object, e As EventArgs) Handles btnToggleMonitor.Click
             If _isMonitoring Then
                 CancelActiveRemoteWait(userInitiated:=False)
@@ -789,6 +941,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Run・Once（btnRunOnce）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnRunOnce_Click(sender As Object, e As EventArgs) Handles btnRunOnce.Click
             If chkAutoMoveOutput.Checked AndAlso Not ValidateOutputFolderForUse("移動+振分") Then
                 Return
@@ -796,12 +951,18 @@ Namespace Forms
             Await SweepOnceAsync(isManual:=True)
         End Sub
 
+        ''' <summary>
+        ''' 連続発火抑制（デバウンス）（tmrDebounce）のタイマー定期発火時イベントを処理する。
+        ''' </summary>
         Private Async Sub tmrDebounce_Tick(sender As Object, e As EventArgs) Handles tmrDebounce.Tick
             tmrDebounce.Stop()
             If Not _isMonitoring Then Return
             Await SweepOnceAsync(isManual:=False)
         End Sub
 
+        ''' <summary>
+        ''' Watch（tmrWatch）のタイマー定期発火時イベントを処理する。
+        ''' </summary>
         Private Async Sub tmrWatch_Tick(sender As Object, e As EventArgs) Handles tmrWatch.Tick
             If Not _isMonitoring Then
                 tmrWatch.Stop()
@@ -810,11 +971,17 @@ Namespace Forms
             Await SweepOnceAsync(isManual:=False)
         End Sub
 
+        ''' <summary>
+        ''' Clear・Hold・キャッシュ（btnClearHoldCache）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClearHoldCache_Click(sender As Object, e As EventArgs) Handles btnClearHoldCache.Click
             _fileCache.Clear()
             AppendScreenLog("保留キャッシュをクリアしました。")
         End Sub
 
+        ''' <summary>
+        ''' Open・出力先（btnOpenOutput）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenOutput_Click(sender As Object, e As EventArgs) Handles btnOpenOutput.Click
             If Not ValidateOutputFolderForUse("固定現像出力先を開く") Then Return
             Try
@@ -824,6 +991,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・現像後（btnOpenDev）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenDev_Click(sender As Object, e As EventArgs) Handles btnOpenDev.Click
             If String.IsNullOrWhiteSpace(_devDateFolder) OrElse Not Directory.Exists(_devDateFolder) Then
                 MessageBox.Show(Me, "現像後フォルダが見つかりません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -836,17 +1006,26 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             CancelActiveRemoteWait(userInitiated:=False)
             StopEventMonitoring(writeLog:=False)
             Close()
         End Sub
 
+        ''' <summary>
+        ''' Step3MonitorDialog 画面を閉じる直前に未保存確認やバックグラウンド処理の停止を行う。
+        ''' </summary>
         Private Sub Step3MonitorDialog_FormClosing(sender As Object, e As FormClosingEventArgs) Handles MyBase.FormClosing
             CancelActiveRemoteWait(userInitiated:=False)
             StopEventMonitoring(writeLog:=False)
         End Sub
 
+        ''' <summary>
+        ''' Step3MonitorDialog 画面を閉じた後にイベント購読解除とリソース解放を行う。
+        ''' </summary>
         Private Sub Step3MonitorDialog_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
             Try
                 If _exportWatchTimer IsNot Nothing Then
@@ -868,6 +1047,9 @@ Namespace Forms
 
 #Region "Luminar エクスポート完了監視・電源制御・Discord リモート操作"
 
+        ''' <summary>
+        ''' Completion・コントロール・パネルについて初期化して構築する。
+        ''' </summary>
         Private Sub InitializeCompletionControlPanel()
             _luminarSampler = New LuminarActivitySampler(_cfg.LuminarNeoExePath)
 
@@ -962,8 +1144,37 @@ Namespace Forms
                 .Interval = 1000
             }
             AddHandler _exportWatchTimer.Tick, AddressOf OnExportWatchTimerTick
+
+            ' Luminar連携が無効な場合（配布モードまたは現像OFF）
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsLuminarEnabled Then
+                _isInitializingUi = True
+                If _cmbAfterExportAction IsNot Nothing Then
+                    _cmbAfterExportAction.SelectedIndex = CInt(PostExportActionMode.NoneContinue)
+                    _cmbAfterExportAction.Enabled = False
+                End If
+                If _chkSendDiscordOnComplete IsNot Nothing Then
+                    _chkSendDiscordOnComplete.Checked = False
+                    _chkSendDiscordOnComplete.Enabled = False
+                End If
+                If _chkAbortOnUnsorted IsNot Nothing Then
+                    _chkAbortOnUnsorted.Enabled = False
+                End If
+                If _btnCancelRemoteWait IsNot Nothing Then
+                    _btnCancelRemoteWait.Enabled = False
+                End If
+                If _cfg.IsDistributionMode AndAlso _pnlCompletion IsNot Nothing Then
+                    ' 配布モード時は利用不可のLuminar完了監視パネルを非表示にする
+                    _pnlCompletion.Visible = False
+                Else
+                    UpdateExportWatchStatusText("Luminar 完了監視: 無効です（汎用フォルダ監視・自動振分のみ利用可能）", Color.FromArgb(100, 116, 139))
+                End If
+                _isInitializingUi = False
+            End If
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・Post・書き出し・アクションについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetSelectedPostExportAction() As PostExportActionMode
             If _cmbAfterExportAction Is Nothing OrElse _cmbAfterExportAction.SelectedIndex < 0 Then
                 Return PostExportActionMode.NoneContinue
@@ -971,6 +1182,9 @@ Namespace Forms
             Return CType(_cmbAfterExportAction.SelectedIndex, PostExportActionMode)
         End Function
 
+        ''' <summary>
+        ''' Discord・Readyが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Function IsDiscordReady() As Boolean
             If _cfg Is Nothing OrElse Not _cfg.DiscordEnabled Then Return False
             If String.IsNullOrWhiteSpace(_cfg.DiscordChannelId) Then Return False
@@ -978,6 +1192,9 @@ Namespace Forms
             Return DiscordRemoteService.HasBotToken(_cfg)
         End Function
 
+        ''' <summary>
+        ''' After・書き出し・アクション・Changedについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnAfterExportActionChanged(sender As Object, e As EventArgs)
             If _isInitializingUi Then Return
             Dim mode As PostExportActionMode = GetSelectedPostExportAction()
@@ -1007,6 +1224,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Send・Discord・Checked・Changedについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnSendDiscordCheckedChanged(sender As Object, e As EventArgs)
             If _isInitializingUi Then Return
             If _chkSendDiscordOnComplete.Checked AndAlso Not IsDiscordReady() Then
@@ -1021,7 +1241,16 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 書き出し・Completion・監視について処理・監視・タイマーを開始する。
+        ''' </summary>
         Private Sub StartExportCompletionWatcher()
+            ' Luminar連携が有効な場合（現像ONかつ通常モード）のみ実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsLuminarEnabled Then
+                If _exportWatchTimer IsNot Nothing Then _exportWatchTimer.Stop()
+                UpdateExportWatchStatusText("Luminar 完了監視: 配布モードでは無効です（汎用フォルダ監視・自動振分のみ利用可能）", Color.FromArgb(100, 116, 139))
+                Return
+            End If
             _hasExportActivitySinceMonitorStart = False
             _lastFileActivityUtc = DateTime.MinValue
             _soundDetectedUtc = Nothing
@@ -1033,23 +1262,36 @@ Namespace Forms
             UpdateExportWatchStatusText("Luminar 完了監視: 稼働中（最初の書き出しファイル到着後に完了判定を開始します）", Color.FromArgb(15, 118, 110))
         End Sub
 
+        ''' <summary>
+        ''' 書き出し・Completion・監視について処理・監視・タイマーを停止する。
+        ''' </summary>
         Private Sub StopExportCompletionWatcher()
             If _exportWatchTimer IsNot Nothing Then _exportWatchTimer.Stop()
             _hasExportActivitySinceMonitorStart = False
             _soundDetectedUtc = Nothing
             _idleSinceUtc = Nothing
+            ' Luminar連携が有効な場合（現像ONかつ通常モード）のみ実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsLuminarEnabled Then Return
             If Not IsDisposed AndAlso Not Disposing AndAlso _lblExportWatchStatus IsNot Nothing AndAlso Not _btnCancelRemoteWait.Visible Then
                 UpdateExportWatchStatusText("Luminar 完了監視: 停止中", Color.FromArgb(100, 116, 139))
             End If
         End Sub
 
+        ''' <summary>
+        ''' 書き出し・Watch・ステータス・文字列について状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateExportWatchStatusText(text As String, foreColor As Color)
             If IsDisposed OrElse Disposing OrElse _lblExportWatchStatus Is Nothing Then Return
             _lblExportWatchStatus.Text = text
             _lblExportWatchStatus.ForeColor = foreColor
         End Sub
 
+        ''' <summary>
+        ''' 書き出し・Watch・タイマー・Tickについて非同期でイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Async Sub OnExportWatchTimerTick(sender As Object, e As EventArgs)
+            ' Luminar連携が有効な場合（現像ONかつ通常モード）のみ実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsLuminarEnabled Then Return
             If Not _isMonitoring OrElse _isSamplingLuminar OrElse _isHandlingCompletion OrElse IsDisposed OrElse Disposing Then
                 Return
             End If
@@ -1057,6 +1299,7 @@ Namespace Forms
             _isSamplingLuminar = True
             Dim snap As LuminarActivitySnapshot = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 snap = Await Task.Run(Function() _luminarSampler.Sample())
             Catch
                 snap = Nothing
@@ -1147,6 +1390,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 書き出し・完了後段階について非同期でイベントまたは要求を処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Async Function HandleExportCompletedAsync(triggerReason As String) As Task
             If _isHandlingCompletion OrElse IsDisposed OrElse Disposing Then Return
             _isHandlingCompletion = True
@@ -1222,6 +1468,9 @@ Namespace Forms
             End Try
         End Function
 
+        ''' <summary>
+        ''' One・Way・Discord・お知らせについて非同期でメッセージまたは通知を送信する。
+        ''' </summary>
         Private Async Function SendOneWayDiscordNoticeAsync(messageText As String) As Task
             Try
                 Dim token As String = DiscordRemoteService.LoadBotToken(_cfg)
@@ -1238,6 +1487,9 @@ Namespace Forms
             End Try
         End Function
 
+        ''' <summary>
+        ''' Discord・リモート・Choice・Flowについて非同期で処理を実行する。
+        ''' </summary>
         Private Async Function RunDiscordRemoteChoiceFlowAsync(summaryLine As String) As Task
             If Not IsDiscordReady() Then
                 AppendScreenLog("[警告] Discord 設定が未完了のためリモート操作を開始できません。")
@@ -1384,6 +1636,9 @@ Namespace Forms
             End Try
         End Function
 
+        ''' <summary>
+        ''' カウントダウン・Execute・電源操作について非同期で処理を実行する。
+        ''' </summary>
         Private Async Function RunCountdownAndExecutePowerAsync(powerKind As ScheduledPowerActionKind,
                                                                  summaryText As String,
                                                                  enableDiscordAbort As Boolean,
@@ -1476,6 +1731,7 @@ Namespace Forms
                             Await Task.Delay(400)
                         End If
 
+                        ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                         Dim ok As Boolean = Await Task.Run(Function()
                                                                If isShutdown Then
                                                                    Return SystemPowerService.ExecuteShutdown(_cfg.LuminarNeoExePath)
@@ -1512,6 +1768,9 @@ Namespace Forms
             End Using
         End Function
 
+        ''' <summary>
+        ''' アクティブ・リモート・Waitについて実行中の処理にキャンセルを要求する。
+        ''' </summary>
         Private Sub CancelActiveRemoteWait(userInitiated As Boolean)
             Try
                 If _remoteCts IsNot Nothing AndAlso Not _remoteCts.IsCancellationRequested Then
@@ -1525,6 +1784,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' リモート・セッション・Resourcesについて使用中のアンマネージリソースやタイマー等を解放する。
+        ''' </summary>
         Private Sub DisposeRemoteSessionResources()
             Try
                 If _activeRemoteSession IsNot Nothing Then

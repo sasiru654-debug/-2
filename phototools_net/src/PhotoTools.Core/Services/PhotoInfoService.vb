@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 PhotoInfoService.vb
+'   各被写体フォルダ内の 写真情報.txt（人物・作品・キャラ・Xアカウント・各配布URL・送付状況）の解析・保存・同期を行うサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -10,12 +14,21 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' 各被写体フォルダ内の 写真情報.txt（人物・作品・キャラ・Xアカウント・各配布URL・送付状況）の解析・保存・同期を行うサービス。
+    ''' </summary>
     Public NotInheritable Class PhotoInfoService
+        ''' <summary>
+        ''' 静的ユーティリティクラス PhotoInfoService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
         Public Const PhotoInfoFileName As String = "写真情報.txt"
 
+        ''' <summary>
+        ''' X（旧Twitter）・アカウントについて表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Public Shared Function NormalizeXAccount(raw As String) As String
             If String.IsNullOrWhiteSpace(raw) Then Return String.Empty
             Dim s As String = raw.Trim()
@@ -36,12 +49,18 @@ Namespace Services
             Return If(String.IsNullOrWhiteSpace(clean), String.Empty, "@" & clean)
         End Function
 
+        ''' <summary>
+        ''' X（旧Twitter）・URLについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildXUrl(xAccountOrUrl As String) As String
             Dim norm As String = NormalizeXAccount(xAccountOrUrl)
             If String.IsNullOrWhiteSpace(norm) Then Return String.Empty
             Return "https://x.com/" & norm.TrimStart("@"c)
         End Function
 
+        ''' <summary>
+        ''' モデル（被写体）・名称について不要データや文字列をクレンジングする。
+        ''' </summary>
         Public Shared Function CleanModelName(rawName As String) As String
             If String.IsNullOrWhiteSpace(rawName) Then Return String.Empty
             Dim n As String = rawName.Trim()
@@ -59,6 +78,9 @@ Namespace Services
             Return n
         End Function
 
+        ''' <summary>
+        ''' 空について新規に生成する。
+        ''' </summary>
         Public Shared Function CreateEmpty(Optional folderPath As String = "") As PhotoInfoDocument
             Dim doc As New PhotoInfoDocument() With {
                 .FolderPath = If(folderPath, ""),
@@ -87,6 +109,9 @@ Namespace Services
             Return doc
         End Function
 
+        ''' <summary>
+        ''' データを読み取る。
+        ''' </summary>
         Public Shared Function Read(folderPath As String, Optional filePath As String = "") As PhotoInfoDocument
             Dim doc As PhotoInfoDocument = CreateEmpty(folderPath)
             Dim txtPath As String
@@ -138,6 +163,8 @@ Namespace Services
                             doc.EventName = val
                         Case "【MEGAリンク】", "【MEGA共有URL】"
                             doc.MegaLink = val
+                        Case "【Googleドライブリンク】", "【Googleドライブ】", "【GoogleドライブURL】", "【GoogleDriveLink】"
+                            doc.GoogleDriveLink = val
                         Case "【ギガファイル便リンク】", "【ギガファイル便URL】", "【共有URL】"
                             doc.GigaFileLink = val
                         Case "【DLパスワード】", "【パスワード】"
@@ -246,6 +273,9 @@ Namespace Services
             Return doc
         End Function
 
+        ''' <summary>
+        ''' データを書き出す。
+        ''' </summary>
         Public Shared Sub Write(doc As PhotoInfoDocument, targetFilePath As String)
             If doc Is Nothing Then Throw New ArgumentNullException(NameOf(doc))
             doc.UpdatedAt = DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")
@@ -257,6 +287,9 @@ Namespace Services
             sb.AppendLine("【イベント名】" & If(doc.EventName, "").Trim())
             sb.AppendLine("【データ送付状況】" & doc.SentStatus)
             sb.AppendLine("【MEGAリンク】" & If(doc.MegaLink, "").Trim())
+            If Not String.IsNullOrWhiteSpace(doc.GoogleDriveLink) Then
+                sb.AppendLine("【Googleドライブリンク】" & doc.GoogleDriveLink.Trim())
+            End If
             sb.AppendLine("【ギガファイル便リンク】" & If(doc.GigaFileLink, "").Trim())
             If Not String.IsNullOrWhiteSpace(doc.DlPassword) Then
                 sb.AppendLine("【DLパスワード】" & doc.DlPassword.Trim())
@@ -293,6 +326,9 @@ Namespace Services
             EncodingHelper.WriteAllTextUtf8BomCrlf(targetFilePath, sb.ToString())
         End Sub
 
+        ''' <summary>
+        ''' ハンドル・Charsについて対象から必要な情報を抽出する。
+        ''' </summary>
         Private Shared Function ExtractHandleChars(raw As String) As String
             Dim sb As New StringBuilder()
             For Each ch In raw

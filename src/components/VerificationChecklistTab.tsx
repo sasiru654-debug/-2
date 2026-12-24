@@ -123,15 +123,15 @@ const FEATURE_ITEMS: FeatureCheckItem[] = [
     number: '06',
     categoryKey: 'async',
     categoryLabel: '2. 非同期・安全制御',
-    title: 'アプローチA：Step2 / Step5 ヘルパーの別プロセス非同期実行',
-    targetFile: 'workflow/DailyWorkflow.ps1',
-    launchCommand: 'StartDailyWorkflow.bat →「Step2 RAW複製移動」または「Step5 アーカイブ移動」',
+    title: 'バックグラウンド非同期実行による UI フリーズ防止',
+    targetFile: 'phototools_net/src/PhotoTools.App/Forms/DailyWorkflowForm.vb',
+    launchCommand: 'PhotoTools.exe → 日次ワークフロー「Step3 RAW分離移動」または「Step7 次段階移動」',
     steps: [
-      'DailyWorkflow を開き、対象日付を選択した状態で Step2（または Step5）を実行します。',
-      '実行中に DailyWorkflow ウィンドウをドラッグ移動したりログ欄を確認したりします。',
+      '日次ワークフローを開き、対象日付を選択した状態で RAW 分離移動（または次段階移動）を実行します。',
+      '実行中にウィンドウをドラッグ移動したりログ欄を確認したりします。',
     ],
     expected:
-      '実ファイル移動処理が別 PowerShell プロセスで実行され、UIが「応答なし」で固まることなく完了後に移動件数ログが出力されること。',
+      '実ファイル移動処理がバックグラウンド非同期処理で実行され、UIが「応答なし」で固まることなく完了後に移動件数ログが出力されること。',
   },
   {
     id: 'async-07',
@@ -388,12 +388,12 @@ const FEATURE_ITEMS: FeatureCheckItem[] = [
     number: '23',
     categoryKey: 'master',
     categoryLabel: '1. PhotoTools Master',
-    title: 'VB.NET版 D:\\PhotoTools 統合インストール（本体・ギガ便共存 ＆ 設定/data/旧PS保護）',
+    title: 'D:\\PhotoTools 統合インストール（本体・ギガ便共存 ＆ 設定/data保護）',
     targetFile: 'phototools_net/src/PhotoTools.Core/Infrastructure/SingleFileInstallerService.vb',
     launchCommand: 'PhotoTools_Setup.exe / GigaFileUploader_Setup.exe → 既定配置先 D:\\PhotoTools',
     steps: [
       'PhotoTools_Setup.exe（本体）と GigaFileUploader_Setup.exe（ギガ便単体）の初期インストール先がどちらも D:\\PhotoTools になっていることを確認します。',
-      '両方を D:\\PhotoTools へ導入・上書き更新し、既存の settings.ini・data\\・旧PSスクリプトが消えず、PhotoTools.exe と GigaFileUploader.exe が個別マニフェストで安全に共存することを確認します。',
+      '両方を D:\\PhotoTools へ導入・上書き更新し、既存の settings.ini・data\\ が消えず、PhotoTools.exe と GigaFileUploader.exe が個別マニフェストで安全に共存することを確認します。',
     ],
     expected:
       '本体とギガ便単体を同一フォルダ D:\\PhotoTools へ統合配置しても設定やデータが一切失われず、片方の更新・アンインストール時にもう片方のEXEが誤削除されないこと。',
@@ -403,15 +403,15 @@ const FEATURE_ITEMS: FeatureCheckItem[] = [
     number: '24',
     categoryKey: 'master',
     categoryLabel: '1. PhotoTools Master',
-    title: 'VB.NET版 動作/エラーログ記録（D:\\PhotoTools\\data\\logs）・ログ確認UI・エラーコピーダイアログ',
+    title: '動作/エラーログ記録（D:\\PhotoTools\\data\\logs）・ログ確認UI・エラーコピーダイアログ',
     targetFile: 'phototools_net/src/PhotoTools.Core/Infrastructure/AppLogger.vb',
     launchCommand: 'PhotoTools.exe 上部ヘッダー「ログ確認」ボタン / D:\\PhotoTools\\data\\logs\\',
     steps: [
-      'PhotoTools.exe を起動し、主要操作（設定保存・Step1〜5・被写体保存・フォルダ名変更等）を実行したあと、上部ヘッダーの「ログ確認」ボタンを押します。',
+      'PhotoTools.exe を起動し、主要操作（設定保存・Step1〜7・被写体保存・フォルダ名変更等）を実行したあと、上部ヘッダーの「ログ確認」ボタンを押します。',
       'D:\\PhotoTools\\data\\logs\\ 配下に process_yyyyMMdd.log / error_yyyyMMdd.log / debug_error_*.log が生成され、ログ確認画面でフィルタ・コピー・フォルダを開く動作ができること、およびエラー発生時に「エラー内容をコピー」付きダイアログが出ることを確認します。',
     ],
     expected:
-      'PS版と同じ D:\\PhotoTools\\data\\logs\\ に動作ログとエラーログが記録され、30日超の古いログが起動時に自動整理され、マスター画面から最新エラーの確認・コピーが即座に行えること。',
+      'D:\\PhotoTools\\data\\logs\\ に動作ログとエラーログが記録され、30日超の古いログが起動時に自動整理され、マスター画面から最新エラーの確認・コピーが即座に行えること。',
   },
   {
     id: 'master-25',
@@ -553,17 +553,17 @@ interface SetupStep {
 const SETUP_STEPS: SetupStep[] = [
   {
     step: '01',
-    title: 'VB.NET版（標準）ZIPの取得とインストーラー生成・更新適用',
-    command: 'StartUpdater.bat  または  publish_single_installer.bat',
+    title: 'PhotoTools 本体 ZIPの取得と単一インストーラー生成・更新適用',
+    command: 'StartUpdater.bat  または  publish_installer.bat / publish_public_installer.bat',
     detail:
-      '右上の「VB.NET版 ZIP」から最新の PhotoTools_Net.zip を取得します。既存の作業フォルダがある場合は StartUpdater.bat でバックアップ・展開・ビルドを自動実行でき、publish_single_installer.bat で D:\\PhotoTools 向けの単独インストーラー（PhotoTools_Setup.exe / GigaFileUploader_Setup.exe）を生成できます。',
+      '右上の「PhotoTools ZIP」から最新の PhotoTools_Net_*.zip を取得します。既存の作業フォルダがある場合は StartUpdater.bat（PowerShell アップデータ）でバックアップ・展開・ビルドを自動実行でき、publish_installer.bat / publish_public_installer.bat で通常版・配布版・ギガ便単体の単一インストーラーを生成できます。',
   },
   {
     step: '02',
-    title: 'D:\\PhotoTools への統合インストール（既存設定・data\\ 保護）',
-    command: 'PhotoTools_Setup.exe  /  GigaFileUploader_Setup.exe',
+    title: '統合インストール（既存設定・data\\ 保護）',
+    command: 'PhotoTools_Setup.exe  /  PhotoTools_Public_Setup.exe  /  GigaFileUploader_Setup.exe',
     detail:
-      '本体・ギガ便単体ともに既定のインストール先は D:\\PhotoTools です（Dドライブが無いPCのみ %LocalAppData%\\Programs\\PhotoTools へ自動フォールバック）。既存の settings.ini・data\\・旧PS版ファイルはすべて保護され、アプリ別マニフェストにより本体とギガ便単体が安全に共存します。',
+      '通常版・ギガ便単体の既定のインストール先は D:\\PhotoTools（Dドライブが無いPCは %LocalAppData%\\Programs\\PhotoTools）、配布版は %LocalAppData%\\Programs\\PhotoTools_Public です。既存の settings.ini・data\\ はすべて保護され、アプリ別マニフェストにより安全に共存します。',
   },
   {
     step: '03',

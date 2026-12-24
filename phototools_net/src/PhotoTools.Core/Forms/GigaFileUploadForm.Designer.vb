@@ -1,4 +1,4 @@
-﻿Namespace Forms
+Namespace Forms
 
     <Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
     Partial Public Class GigaFileUploadForm
@@ -363,7 +363,7 @@
             Me.MaximizeBox = False
             Me.Name = "GigaFileUploadForm"
             Me.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen
-            Me.Text = "PhotoTools ギガファイル便アップローダー（VB.NET版）"
+            Me.Text = "PhotoTools ギガファイル便アップローダー"
             Me.ResumeLayout(False)
             Me.PerformLayout()
         End Sub

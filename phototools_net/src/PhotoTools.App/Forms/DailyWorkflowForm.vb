@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 DailyWorkflowForm.vb
+'   撮影日単位の日次作業ハブ画面。撮影シーン編集、Step1〜7のワークフロー実行、フォルダツリー管理、被写体プロパティ／送付作成への連携を提供する。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -18,8 +22,14 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 撮影日単位の日次作業ハブ画面。撮影シーン編集、Step1〜7のワークフロー実行、フォルダツリー管理、被写体プロパティ／送付作成への連携を提供する。
+    ''' </summary>
     Public Class DailyWorkflowForm
 
+        ''' <summary>
+        ''' フォルダツリー・ツリーノード・Meta（TreeNodeMeta）を表すクラス。
+        ''' </summary>
         Private Class TreeNodeMeta
             Public Property FolderPath As String = ""
             Public Property RelSubPath As String = ""
@@ -39,23 +49,36 @@ Namespace Forms
         Private _mnuCtxCopyImportMega As ToolStripMenuItem
         Private _pnlMegaStatusBar As Panel
         Private _lblMegaStatusBar As Label
+        Private _btnOpenPhotoStats As Button
 
+        ''' <summary>
+        ''' DailyWorkflowForm のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
             _initialPath = ""
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' DailyWorkflowForm のインスタンスを初期化する（引数: targetPath、cfg）。
+        ''' </summary>
         Public Sub New(targetPath As String, cfg As AppConfig)
             _cfg = If(cfg, ConfigService.Load())
             _initialPath = If(targetPath, "")
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' DailyWorkflowForm 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub DailyWorkflowForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
             InitializeExtraWorkflowUi()
-            AddHandler MegaBackgroundQueueService.StatusChanged, AddressOf OnMegaQueueStatusChanged
-            UpdateMegaQueueStatusLabel(MegaBackgroundQueueService.GetCurrentStatus())
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg.IsMegaEnabled Then
+                AddHandler MegaBackgroundQueueService.StatusChanged, AddressOf OnMegaQueueStatusChanged
+                UpdateMegaQueueStatusLabel(MegaBackgroundQueueService.GetCurrentStatus())
+            End If
 
             cmbCategory.SelectedIndex = 0
             UpdateSceneCategoryLabel()
@@ -65,12 +88,22 @@ Namespace Forms
             AppWindowManager.UpdateWorkflowRegistrationKey(Me)
             LoadScene()
             ReloadTree()
-            EnqueueCurrentDateDevFoldersForMega()
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg.IsMegaEnabled Then
+                EnqueueCurrentDateDevFoldersForMega()
+            End If
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' 追加・ワークフロー・UIについて初期化して構築する。
+        ''' </summary>
         Private Sub InitializeExtraWorkflowUi()
+            Dim showMega As Boolean = (_cfg Is Nothing OrElse _cfg.IsMegaEnabled)
             If ctxTreeMenu IsNot Nothing AndAlso _mnuCtxCopyImportMega Is Nothing Then
-                _mnuCtxCopyImportMega = New ToolStripMenuItem("取込後MEGAリンク取得（コピーのみ・非保存）")
+                _mnuCtxCopyImportMega = New ToolStripMenuItem("取込後MEGAリンク取得（コピーのみ・非保存）") With {
+                    .Visible = showMega
+                }
                 AddHandler _mnuCtxCopyImportMega.Click, AddressOf OnCtxCopyImportMegaClick
                 Dim insertIdx As Integer = ctxTreeMenu.Items.IndexOf(mnuCtxComposeMessage)
                 If insertIdx >= 0 Then
@@ -78,6 +111,8 @@ Namespace Forms
                 Else
                     ctxTreeMenu.Items.Add(_mnuCtxCopyImportMega)
                 End If
+            ElseIf _mnuCtxCopyImportMega IsNot Nothing Then
+                _mnuCtxCopyImportMega.Visible = showMega
             End If
 
             If _pnlMegaStatusBar Is Nothing Then
@@ -85,7 +120,8 @@ Namespace Forms
                     .Dock = DockStyle.Bottom,
                     .Height = 26,
                     .BackColor = Color.FromArgb(241, 245, 249),
-                    .Padding = New Padding(12, 0, 12, 0)
+                    .Padding = New Padding(12, 0, 12, 0),
+                    .Visible = showMega
                 }
                 _lblMegaStatusBar = New Label() With {
                     .Dock = DockStyle.Fill,
@@ -101,44 +137,99 @@ Namespace Forms
                 _pnlMegaStatusBar.BringToFront()
 
                 ' grpTree の下端が下部ステータスバーに重ならないよう DPI に応じて確実に余白を確保
-                If grpTree IsNot Nothing Then
+                If showMega AndAlso grpTree IsNot Nothing Then
                     Dim maxTreeBottom As Integer = Me.ClientSize.Height - _pnlMegaStatusBar.Height - 10
                     If grpTree.Bottom > maxTreeBottom Then
                         grpTree.Height = Math.Max(180, maxTreeBottom - grpTree.Top)
                     End If
                 End If
+            Else
+                _pnlMegaStatusBar.Visible = showMega
             End If
 
             HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicWorkflow)
-            If pnlHeader IsNot Nothing AndAlso btnOpenMaster IsNot Nothing AndAlso pnlHeader.Controls("btnContextHelp") Is Nothing Then
-                If lblDateBadge IsNot Nothing Then
-                    lblDateBadge.Left = Math.Max(290, lblDateBadge.Left - 92)
+            If pnlHeader IsNot Nothing AndAlso btnOpenMaster IsNot Nothing Then
+                Dim btnHelp As Button = TryCast(pnlHeader.Controls("btnContextHelp"), Button)
+                If btnHelp Is Nothing Then
+                    btnHelp = HelpCenterForm.CreateContextHelpButton(Me, HelpContentService.TopicWorkflow, "? ヘルプ", 84, 30, darkTheme:=True)
+                    btnHelp.Name = "btnContextHelp"
+                    btnHelp.Anchor = AnchorStyles.Top Or AnchorStyles.Right
+                    btnHelp.Location = New System.Drawing.Point(btnOpenMaster.Left - 92, btnOpenMaster.Top)
+                    pnlHeader.Controls.Add(btnHelp)
                 End If
-                Dim btnHelp As Button = HelpCenterForm.CreateContextHelpButton(Me, HelpContentService.TopicWorkflow, "? ヘルプ", 84, 30, darkTheme:=True)
-                btnHelp.Name = "btnContextHelp"
-                btnHelp.Anchor = AnchorStyles.Top Or AnchorStyles.Right
-                btnHelp.Location = New System.Drawing.Point(btnOpenMaster.Left - 92, btnOpenMaster.Top)
-                pnlHeader.Controls.Add(btnHelp)
+
+                Dim showPhotoStats As Boolean = (_cfg IsNot Nothing AndAlso _cfg.IsPhotoStatsEnabled)
+                If _btnOpenPhotoStats Is Nothing Then
+                    _btnOpenPhotoStats = New Button() With {
+                        .Name = "btnOpenPhotoStats",
+                        .Text = "撮影データ分析",
+                        .Size = New Size(108, 30),
+                        .Anchor = AnchorStyles.Top Or AnchorStyles.Right,
+                        .Location = New Point(btnHelp.Left - 116, btnOpenMaster.Top),
+                        .BackColor = Color.FromArgb(14, 116, 144),
+                        .ForeColor = Color.White,
+                        .FlatStyle = FlatStyle.Flat,
+                        .Font = New Font("Yu Gothic UI", 8.75F, FontStyle.Bold),
+                        .UseVisualStyleBackColor = False,
+                        .Visible = showPhotoStats
+                    }
+                    AddHandler _btnOpenPhotoStats.Click, AddressOf OnOpenPhotoStatsClick
+                    pnlHeader.Controls.Add(_btnOpenPhotoStats)
+                Else
+                    _btnOpenPhotoStats.Location = New Point(btnHelp.Left - 116, btnOpenMaster.Top)
+                    _btnOpenPhotoStats.Visible = showPhotoStats
+                End If
+
+                If lblDateBadge IsNot Nothing Then
+                    Dim rightAnchorX As Integer = If(showPhotoStats, _btnOpenPhotoStats.Left - 10, btnHelp.Left - 10)
+                    lblDateBadge.Left = Math.Max(260, rightAnchorX - lblDateBadge.Width)
+                End If
             End If
         End Sub
 
+        Private Sub OnOpenPhotoStatsClick(sender As Object, e As EventArgs)
+            If _cfg Is Nothing OrElse Not _cfg.IsPhotoStatsEnabled Then Return
+            Try
+                Dim dateKey As String = If(_pair IsNot Nothing, _pair.DateFolderName, "")
+                Dim frm As New PhotoStatsForm(_cfg, dateKey)
+                frm.Show(Me)
+            Catch ex As Exception
+                AppLogger.WriteError("DailyWorkflowForm", ex, "OnOpenPhotoStatsClick")
+                PhotoTools.Core.Forms.ErrorReportDialog.ShowError(Me, "撮影データ分析エラー", "撮影データ分析画面を開けませんでした。", ex, "DailyWorkflowForm.OnOpenPhotoStatsClick")
+            End Try
+        End Sub
+
+        ''' <summary>
+        ''' MEGA・キュー・ステータス・Changedについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnMegaQueueStatusChanged(snapshot As MegaQueueStatusSnapshot)
             If IsDisposed OrElse Disposing OrElse Not IsHandleCreated Then Return
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsMegaEnabled Then Return
             Try
                 BeginInvoke(New Action(Sub() UpdateMegaQueueStatusLabel(snapshot)))
             Catch
             End Try
         End Sub
 
+        ''' <summary>
+        ''' MEGA・キュー・ステータス・ラベルについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateMegaQueueStatusLabel(snapshot As MegaQueueStatusSnapshot)
             If _lblMegaStatusBar Is Nothing OrElse IsDisposed Then Return
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsMegaEnabled Then Return
             Dim text As String = If(snapshot IsNot Nothing, snapshot.SummaryText, "")
             _lblMegaStatusBar.Text = If(String.IsNullOrWhiteSpace(text), "MEGA自動取得: 待機中（実ファイルありの未取得フォルダを余裕時に自動補完）", text)
         End Sub
 
+        ''' <summary>
+        ''' 現在選択中・撮影日・現像後・Folders・MEGAについてバックグラウンド処理キューへ登録する。
+        ''' </summary>
         Private Sub EnqueueCurrentDateDevFoldersForMega()
-            If _pair Is Nothing OrElse _cfg Is Nothing Then Return
-            Dim devDir As String = _pair.DevFolder
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _pair Is Nothing OrElse _cfg Is Nothing OrElse Not _cfg.IsMegaEnabled Then Return
+            Dim devDir As String = If(_cfg.EnableDevelopWorkflow, _pair.DevFolder, _pair.ImportFolder)
             Dim cfgRef As AppConfig = _cfg
             If String.IsNullOrWhiteSpace(devDir) Then Return
             System.Threading.Tasks.Task.Run(Sub()
@@ -151,6 +242,9 @@ Namespace Forms
                                             End Sub)
         End Sub
 
+        ''' <summary>
+        ''' Navigation・撮影日・キーについて対象の値または情報を取得する。
+        ''' </summary>
         Public Function GetNavigationDateKey() As String
             If _pair IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(_pair.DateFolderName) Then
                 Return AppWindowManager.NormalizeDateKeyFromInput(_pair.DateFolderName)
@@ -158,15 +252,29 @@ Namespace Forms
             Return AppWindowManager.ResolveWorkflowDateKey(_initialPath, _cfg)
         End Function
 
+        ''' <summary>
+        ''' Preferred・撮影日・フォルダ・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Function GetPreferredDateFolderPath() As String
             If _pair IsNot Nothing Then
-                If Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso Directory.Exists(_pair.DevFolder) Then Return _pair.DevFolder
-                If Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso Directory.Exists(_pair.ImportFolder) Then Return _pair.ImportFolder
-                If Not String.IsNullOrWhiteSpace(_pair.RawFolder) AndAlso Directory.Exists(_pair.RawFolder) Then Return _pair.RawFolder
+                ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                If _cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow Then
+                    If Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso Directory.Exists(_pair.ImportFolder) Then Return _pair.ImportFolder
+                    ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                    If _cfg.EnableRawWorkflow AndAlso Not String.IsNullOrWhiteSpace(_pair.RawFolder) AndAlso Directory.Exists(_pair.RawFolder) Then Return _pair.RawFolder
+                Else
+                    If Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso Directory.Exists(_pair.DevFolder) Then Return _pair.DevFolder
+                    If Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso Directory.Exists(_pair.ImportFolder) Then Return _pair.ImportFolder
+                    ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                    If (_cfg Is Nothing OrElse _cfg.EnableRawWorkflow) AndAlso Not String.IsNullOrWhiteSpace(_pair.RawFolder) AndAlso Directory.Exists(_pair.RawFolder) Then Return _pair.RawFolder
+                End If
             End If
             Return If(_initialPath, "")
         End Function
 
+        ''' <summary>
+        ''' 外部アプリ・Navigationについて表示内容や一覧を最新状態へ再描画・更新する（エラー時はログ記録）。
+        ''' </summary>
         Public Sub RefreshFromExternalNavigation()
             If IsDisposed OrElse Disposing Then Return
             If InvokeRequired Then
@@ -183,15 +291,24 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' DailyWorkflowForm 画面を閉じた後にイベント購読解除とリソース解放を行う。
+        ''' </summary>
         Private Sub DailyWorkflowForm_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
             RemoveHandler MegaBackgroundQueueService.StatusChanged, AddressOf OnMegaQueueStatusChanged
             ' _rootBoldFont は Designer.vb の Dispose 内で TreeView 破棄後に安全に解放する
         End Sub
 
+        ''' <summary>
+        ''' 撮影区分（cmbCategory）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbCategory_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbCategory.SelectedIndexChanged
             UpdateSceneCategoryLabel()
         End Sub
 
+        ''' <summary>
+        ''' 撮影シーン・履歴・コンボボックスについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadSceneHistoryToCombo()
             Dim curText As String = cmbEventName.Text
             cmbEventName.Items.Clear()
@@ -203,6 +320,9 @@ Namespace Forms
             cmbEventName.Text = curText
         End Sub
 
+        ''' <summary>
+        ''' 撮影シーン・撮影区分・ラベルについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateSceneCategoryLabel()
             If cmbCategory Is Nothing OrElse lblEventName Is Nothing Then Return
             Dim cat As String = If(cmbCategory.SelectedItem IsNot Nothing, cmbCategory.SelectedItem.ToString(), "")
@@ -220,13 +340,24 @@ Namespace Forms
             End Select
         End Sub
 
+        ''' <summary>
+        ''' 各ルートフォルダについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Sub ResolveRoots()
             _pair = FolderPairService.ResolvePairedFolders(_initialPath, _cfg)
             lblDateBadge.Text = If(String.IsNullOrWhiteSpace(_pair.DateFolderName), "日付未指定", _pair.DateFolderName)
+            Dim baseTitle As String = If(String.IsNullOrWhiteSpace(_pair.DateFolderName), "日次ワークフロー (PhotoTools)", "日次ワークフロー - " & _pair.DateFolderName)
+            Me.Text = If(_cfg IsNot Nothing, _cfg.FormatWindowTitle(baseTitle), baseTitle)
+
+            Dim enRaw As Boolean = (_cfg Is Nothing OrElse _cfg.EnableRawWorkflow)
+            Dim enDev As Boolean = (_cfg Is Nothing OrElse _cfg.EnableDevelopWorkflow)
+            Dim enArch As Boolean = (_cfg Is Nothing OrElse _cfg.EnableArchiveWorkflow)
+            Dim enLum As Boolean = (_cfg Is Nothing OrElse _cfg.IsLuminarEnabled)
+            Dim hideUnavailable As Boolean = (_cfg IsNot Nothing AndAlso _cfg.IsDistributionMode)
 
             Dim hasImport As Boolean = Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso Directory.Exists(_pair.ImportFolder)
-            Dim hasRaw As Boolean = Not String.IsNullOrWhiteSpace(_pair.RawFolder) AndAlso Directory.Exists(_pair.RawFolder)
-            Dim hasDev As Boolean = Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso Directory.Exists(_pair.DevFolder)
+            Dim hasRaw As Boolean = enRaw AndAlso Not String.IsNullOrWhiteSpace(_pair.RawFolder) AndAlso Directory.Exists(_pair.RawFolder)
+            Dim hasDev As Boolean = enDev AndAlso Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso Directory.Exists(_pair.DevFolder)
 
             If hasImport Then
                 txtImpPath.Text = _pair.ImportFolder
@@ -238,7 +369,11 @@ Namespace Forms
                 txtImpPath.BackColor = Color.FromArgb(241, 245, 249)
             End If
 
-            If hasRaw Then
+            If Not enRaw Then
+                txtRawPath.Text = "(RAWデータ管理 OFF — 設定画面から変更可)"
+                txtRawPath.ForeColor = Color.FromArgb(100, 116, 139)
+                txtRawPath.BackColor = Color.FromArgb(241, 245, 249)
+            ElseIf hasRaw Then
                 txtRawPath.Text = _pair.RawFolder
                 txtRawPath.ForeColor = Color.FromArgb(15, 23, 42)
                 txtRawPath.BackColor = Color.White
@@ -248,7 +383,11 @@ Namespace Forms
                 txtRawPath.BackColor = Color.FromArgb(241, 245, 249)
             End If
 
-            If hasDev Then
+            If Not enDev Then
+                txtDevPath.Text = "(現像機能 OFF — 取込フォルダを直接管理・送付対象とします)"
+                txtDevPath.ForeColor = Color.FromArgb(100, 116, 139)
+                txtDevPath.BackColor = Color.FromArgb(241, 245, 249)
+            ElseIf hasDev Then
                 txtDevPath.Text = _pair.DevFolder
                 txtDevPath.ForeColor = Color.FromArgb(15, 23, 42)
                 txtDevPath.BackColor = Color.White
@@ -258,30 +397,93 @@ Namespace Forms
                 txtDevPath.BackColor = Color.FromArgb(241, 245, 249)
             End If
 
+            ' 配布モード時はOFF機能（RAW・現像）のルート表示行を非表示にして上下の余白を詰める
+            Dim showRawRow As Boolean = (Not hideUnavailable) OrElse enRaw
+            Dim showDevRow As Boolean = (Not hideUnavailable) OrElse enDev
+            If lblRawRoot IsNot Nothing Then lblRawRoot.Visible = showRawRow
+            If txtRawPath IsNot Nothing Then txtRawPath.Visible = showRawRow
+            If lblDevRoot IsNot Nothing Then lblDevRoot.Visible = showDevRow
+            If txtDevPath IsNot Nothing Then txtDevPath.Visible = showDevRow
+            If grpRoots IsNot Nothing Then
+                Dim nextRootY As Integer = 45
+                If showRawRow Then
+                    If lblRawRoot IsNot Nothing Then lblRawRoot.Top = nextRootY + 3
+                    If txtRawPath IsNot Nothing Then txtRawPath.Top = nextRootY
+                    nextRootY += 26
+                End If
+                If showDevRow Then
+                    If lblDevRoot IsNot Nothing Then lblDevRoot.Top = nextRootY + 3
+                    If txtDevPath IsNot Nothing Then txtDevPath.Top = nextRootY
+                    nextRootY += 26
+                End If
+                Dim targetRootsHeight As Integer = nextRootY + 5
+                Dim deltaH As Integer = targetRootsHeight - grpRoots.Height
+                If deltaH <> 0 Then
+                    grpRoots.Height = targetRootsHeight
+                    If grpScene IsNot Nothing Then grpScene.Top += deltaH
+                    If grpSteps IsNot Nothing Then grpSteps.Top += deltaH
+                    If grpTree IsNot Nothing Then
+                        grpTree.Top += deltaH
+                        grpTree.Height = Math.Max(180, grpTree.Height - deltaH)
+                    End If
+                End If
+            End If
+
+            Dim showStep5 As Boolean = True
             Select Case _pair.StageName
                 Case "Archive"
                     _currentStage = PhotoStage.Archive
                     btnStep5.Enabled = False
                     btnStep5.Text = "Step7: 長期アーカイブ済"
+                    showStep5 = Not hideUnavailable
                 Case "Completed"
                     _currentStage = PhotoStage.Completed
-                    btnStep5.Enabled = (hasDev OrElse hasRaw OrElse hasImport)
-                    btnStep5.Text = "Step7: 長期アーカイブへ移動"
+                    btnStep5.Enabled = enArch AndAlso (hasDev OrElse hasRaw OrElse hasImport)
+                    btnStep5.Text = "Step7: " & _cfg.GetStageDisplayLabel(PhotoStage.Archive) & "へ移動"
+                    showStep5 = (Not hideUnavailable) OrElse enArch
                 Case Else
-                    _currentStage = PhotoStage.Working
-                    btnStep5.Enabled = (hasImport OrElse hasRaw)
-                    btnStep5.Text = "Step7: 作業完了後(G:)へ移動"
+                    If _cfg IsNot Nothing AndAlso Not _cfg.IsWorkingStageEnabled Then
+                        _currentStage = PhotoStage.Completed
+                        btnStep5.Enabled = enArch AndAlso (hasDev OrElse hasRaw OrElse hasImport)
+                        btnStep5.Text = "Step7: " & _cfg.GetStageDisplayLabel(PhotoStage.Archive) & "へ移動"
+                        showStep5 = enArch
+                    Else
+                        _currentStage = PhotoStage.Working
+                        btnStep5.Enabled = (hasImport OrElse hasRaw) AndAlso Not String.IsNullOrWhiteSpace(_cfg.ImportRoot1)
+                        btnStep5.Text = "Step7: " & _cfg.GetStageDisplayLabel(PhotoStage.Completed) & "へ移動"
+                        showStep5 = True
+                    End If
             End Select
 
             Dim isNotArchive As Boolean = (_currentStage <> PhotoStage.Archive)
             btnStep1.Enabled = isNotArchive AndAlso (hasImport OrElse Not String.IsNullOrWhiteSpace(_cfg.ImportRoot1))
             btnImportSort.Enabled = isNotArchive AndAlso hasImport
-            btnStep2.Enabled = isNotArchive AndAlso hasImport
-            btnLaunchLuminarNeo.Enabled = (hasRaw OrElse hasImport)
-            btnStep3.Enabled = isNotArchive AndAlso hasDev
-            btnStep4.Enabled = isNotArchive AndAlso hasImport
+            btnStep2.Enabled = isNotArchive AndAlso enRaw AndAlso hasImport
+            btnLaunchLuminarNeo.Enabled = enLum AndAlso (hasRaw OrElse hasImport)
+            btnStep3.Enabled = isNotArchive AndAlso enDev AndAlso hasDev
+            btnStep4.Enabled = isNotArchive AndAlso enDev AndAlso hasImport
+
+            ' 配布モード時は非対応（Luminar）や機能OFF（RAW・現像・アーカイブ）のステップボタンを非表示にし左詰め配置する
+            btnStep1.Visible = True
+            btnImportSort.Visible = True
+            btnStep2.Visible = (Not hideUnavailable) OrElse enRaw
+            btnLaunchLuminarNeo.Visible = (Not hideUnavailable) OrElse enLum
+            btnStep3.Visible = (Not hideUnavailable) OrElse enDev
+            btnStep4.Visible = (Not hideUnavailable) OrElse enDev
+            btnStep5.Visible = showStep5
+
+            Dim nextStepX As Integer = 10
+            For Each stepBtn As Button In New Button() {btnStep1, btnImportSort, btnStep2, btnLaunchLuminarNeo, btnStep3, btnStep4, btnStep5}
+                If stepBtn IsNot Nothing AndAlso stepBtn.Visible Then
+                    stepBtn.Left = nextStepX
+                    nextStepX += stepBtn.Width + 5
+                End If
+            Next
         End Sub
 
+        ''' <summary>
+        ''' Pattern・B・対象・子・Relについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetPatternBTargetChildRel() As String
             If Not String.IsNullOrWhiteSpace(_selectedChildSceneRel) Then
                 Dim parts As String() = _selectedChildSceneRel.Trim().Trim("\"c, "/"c).Split("\"c, "/"c)
@@ -296,6 +498,9 @@ Namespace Forms
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 撮影シーン・Inputs・対象について読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadSceneInputsForTarget(relSubPath As String)
             _isUpdatingSceneUi = True
             Try
@@ -325,6 +530,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 撮影シーン・モード・UIについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateSceneModeUi(reloadContent As Boolean)
             If rdoPatternA.Checked Then
                 Dim dateLeaf As String = If(_pair IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(_pair.DateFolderName), _pair.DateFolderName, "(日付)")
@@ -346,6 +554,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 撮影シーンについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadScene()
             Dim childNames As List(Of String) = GetMergedChildDirNames("")
             Dim foundChildRel As String = ""
@@ -374,20 +585,41 @@ Namespace Forms
             UpdateSceneModeUi(True)
         End Sub
 
+        ''' <summary>
+        ''' Pattern・A（rdoPatternA）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Sub rdoPatternA_CheckedChanged(sender As Object, e As EventArgs) Handles rdoPatternA.CheckedChanged
             If _isUpdatingSceneUi OrElse Not rdoPatternA.Checked Then Return
             UpdateSceneModeUi(True)
         End Sub
 
+        ''' <summary>
+        ''' Pattern・B（rdoPatternB）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Sub rdoPatternB_CheckedChanged(sender As Object, e As EventArgs) Handles rdoPatternB.CheckedChanged
             If _isUpdatingSceneUi OrElse Not rdoPatternB.Checked Then Return
             UpdateSceneModeUi(True)
         End Sub
 
+        ''' <summary>
+        ''' アクティブ・Basesについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetActiveBases() As List(Of String)
             Dim list As New List(Of String)()
             If _pair Is Nothing Then Return list
-            For Each r In New String() {_pair.DevFolder, _pair.ImportFolder, _pair.RawFolder}
+            Dim ordered As New List(Of String)()
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If _cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow Then
+                ordered.Add(_pair.ImportFolder)
+                ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                If _cfg.EnableRawWorkflow Then ordered.Add(_pair.RawFolder)
+            Else
+                ordered.Add(_pair.DevFolder)
+                ordered.Add(_pair.ImportFolder)
+                ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                If _cfg Is Nothing OrElse _cfg.EnableRawWorkflow Then ordered.Add(_pair.RawFolder)
+            End If
+            For Each r In ordered
                 If Not String.IsNullOrWhiteSpace(r) Then
                     Dim norm As String = r.Trim().TrimEnd("\"c, "/"c)
                     If Not String.IsNullOrWhiteSpace(norm) AndAlso Not list.Contains(norm, StringComparer.OrdinalIgnoreCase) Then
@@ -398,6 +630,9 @@ Namespace Forms
             Return list
         End Function
 
+        ''' <summary>
+        ''' Preferred・サブ・フォルダ・パスについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Function ResolvePreferredSubFolderPath(relSubPath As String) As String
             Dim cleanRel As String = If(relSubPath, "").Trim().Trim("\"c, "/"c)
             Dim bases As List(Of String) = GetActiveBases()
@@ -411,6 +646,9 @@ Namespace Forms
             Return If(_initialPath, "")
         End Function
 
+        ''' <summary>
+        ''' 既存・写真・写真情報・Txtが条件に一致する項目を検索して取得する（写真情報.txt を操作）。
+        ''' </summary>
         Private Function FindExistingPhotoInfoTxt(relSubPath As String) As String
             Dim cleanRel As String = If(relSubPath, "").Trim().Trim("\"c, "/"c)
             Dim bestPath As String = ""
@@ -438,6 +676,9 @@ Namespace Forms
             Return bestPath
         End Function
 
+        ''' <summary>
+        ''' 既存・撮影シーン・Paired・Dirsが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Private Function FindExistingSceneInPairedDirs(relSubPath As String) As SceneDocument
             Dim cleanRel As String = If(relSubPath, "").Trim().Trim("\"c, "/"c)
             For Each b In GetActiveBases()
@@ -454,6 +695,9 @@ Namespace Forms
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' Merged・子・ディレクトリ・名称群について対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetMergedChildDirNames(relParent As String) As List(Of String)
             Dim cleanRel As String = If(relParent, "").Trim().Trim("\"c, "/"c)
             Dim names As New SortedSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -471,6 +715,9 @@ Namespace Forms
             Return names.ToList()
         End Function
 
+        ''' <summary>
+        ''' 送付済み・ラベルについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Shared Function FormatSentLabel(info As PhotoInfoDocument) As String
             If info Is Nothing Then Return "未送付"
             If info.IsSent OrElse String.Equals(info.SentStatus, "送付済み", StringComparison.OrdinalIgnoreCase) OrElse String.Equals(info.SentStatus, "送付済", StringComparison.OrdinalIgnoreCase) Then
@@ -479,6 +726,9 @@ Namespace Forms
             Return "未送付"
         End Function
 
+        ''' <summary>
+        ''' 写真情報・表示・ツリーノードについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Sub BuildInfoDisplayForNode(baseLabel As String,
                                                    info As PhotoInfoDocument,
                                                    ByRef outText As String,
@@ -507,6 +757,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' サブ・フォルダ・Nodesについて項目を追加する（写真情報.txt を操作）。
+        ''' </summary>
         Private Sub AddSubFolderNodes(parentNode As TreeNode, relParent As String, depth As Integer, topChildRel As String, nodeByRel As Dictionary(Of String, TreeNode))
             Dim childNames As List(Of String) = GetMergedChildDirNames(relParent)
             For Each childName As String In childNames
@@ -514,13 +767,16 @@ Namespace Forms
                 Dim curTopChild As String = If(depth = 1, childName, topChildRel)
                 Dim prefDir As String = ResolvePreferredSubFolderPath(curRel)
 
-                Dim hasDev As Boolean = Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso Directory.Exists(Path.Combine(_pair.DevFolder, curRel))
+                Dim hasDev As Boolean = (_cfg Is Nothing OrElse _cfg.EnableDevelopWorkflow) AndAlso Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso Directory.Exists(Path.Combine(_pair.DevFolder, curRel))
                 Dim hasImp As Boolean = Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso Directory.Exists(Path.Combine(_pair.ImportFolder, curRel))
                 Dim locTag As String = ""
-                If hasDev AndAlso Not hasImp Then
-                    locTag = " [現像のみ]"
-                ElseIf hasImp AndAlso Not hasDev Then
-                    locTag = " [取込のみ]"
+                ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                If _cfg Is Nothing OrElse _cfg.EnableDevelopWorkflow Then
+                    If hasDev AndAlso Not hasImp Then
+                        locTag = " [現像のみ]"
+                    ElseIf hasImp AndAlso Not hasDev Then
+                        locTag = " [取込のみ]"
+                    End If
                 End If
 
                 Dim txtFile As String = FindExistingPhotoInfoTxt(curRel)
@@ -574,6 +830,9 @@ Namespace Forms
             Next
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリーについて最新の状態を再読み込みして更新する（写真情報.txt を操作）。
+        ''' </summary>
         Private Sub ReloadTree(Optional preferredSelectRel As String = "")
             Dim prevRel As String = preferredSelectRel
             If String.IsNullOrWhiteSpace(prevRel) AndAlso tvFolders.SelectedNode IsNot Nothing Then
@@ -670,12 +929,18 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・ツリーノード・Metaについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetSelectedNodeMeta() As TreeNodeMeta
             Dim sel As TreeNode = tvFolders.SelectedNode
             If sel Is Nothing Then Return Nothing
             Return TryCast(sel.Tag, TreeNodeMeta)
         End Function
 
+        ''' <summary>
+        ''' Input・ダイアログについて画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Function ShowInputDialog(promptText As String, title As String, defaultValue As String) As String
             Using dlg As New Form()
                 dlg.Text = title
@@ -724,6 +989,9 @@ Namespace Forms
             End Using
         End Function
 
+        ''' <summary>
+        ''' Add・子・フォルダ（btnAddChildFolder）のクリック時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnAddChildFolder_Click(sender As Object, e As EventArgs) Handles btnAddChildFolder.Click
             If _pair Is Nothing OrElse String.IsNullOrWhiteSpace(_pair.DateFolderName) Then Return
             Dim rawName As String = ShowInputDialog("作成する子フォルダ名を入力してください（例: 01 / 前半_スタジオ）:", "子フォルダ作成", "")
@@ -770,6 +1038,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Save・撮影シーン（btnSaveScene）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSaveScene_Click(sender As Object, e As EventArgs) Handles btnSaveScene.Click
             If _pair Is Nothing Then Return
             Dim catVal As String = If(cmbCategory.SelectedItem IsNot Nothing, cmbCategory.SelectedItem.ToString(), "イベント")
@@ -860,6 +1131,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Step1（SD取込）（btnStep1）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnStep1_Click(sender As Object, e As EventArgs) Handles btnStep1.Click
             If _pair Is Nothing OrElse String.IsNullOrWhiteSpace(_pair.ImportFolder) Then
                 MessageBox.Show(Me, "取込元フォルダが解決できないため連番フォルダを作成できません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -883,6 +1157,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 取込元・Sort・ダイアログについて対象フォルダ・画面・外部ツールを開く（ImportSortDialog を開く）。
+        ''' </summary>
         Private Sub OpenImportSortDialog()
             If _pair Is Nothing OrElse String.IsNullOrWhiteSpace(_pair.ImportFolder) OrElse Not Directory.Exists(_pair.ImportFolder) Then
                 MessageBox.Show(Me, "取込元フォルダが見つかりません: " & If(_pair IsNot Nothing, _pair.ImportFolder, ""), "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -901,10 +1178,16 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 取込元・Sort（btnImportSort）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnImportSort_Click(sender As Object, e As EventArgs) Handles btnImportSort.Click
             OpenImportSortDialog()
         End Sub
 
+        ''' <summary>
+        ''' 空・Folders・確認・ダイアログについて画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Function ShowEmptyFoldersConfirmDialog(emptyRelPaths As List(Of String), ByRef selectedToDelete As List(Of String)) As DialogResult
             selectedToDelete = New List(Of String)()
             Using dlg As New Form()
@@ -1019,7 +1302,12 @@ Namespace Forms
             End Using
         End Function
 
+        ''' <summary>
+        ''' Step2（RAW分離・構成複製）（btnStep2）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnStep2_Click(sender As Object, e As EventArgs) Handles btnStep2.Click
+            ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+            If _cfg IsNot Nothing AndAlso Not _cfg.EnableRawWorkflow Then Return
             If _pair Is Nothing OrElse String.IsNullOrWhiteSpace(_pair.ImportFolder) OrElse Not Directory.Exists(_pair.ImportFolder) Then
                 MessageBox.Show(Me, "取込元フォルダが見つかりません: " & If(_pair IsNot Nothing, _pair.ImportFolder, ""), "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
@@ -1068,7 +1356,12 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Launch・Luminar Neo（btnLaunchLuminarNeo）のクリック時イベントを処理する（SettingsForm を開く）。
+        ''' </summary>
         Private Sub btnLaunchLuminarNeo_Click(sender As Object, e As EventArgs) Handles btnLaunchLuminarNeo.Click
+            ' Luminar連携が有効な場合（現像ONかつ通常モード）のみ実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsLuminarEnabled Then Return
             If _pair Is Nothing Then Return
             Try
                 Dim res As LuminarNeoLaunchResult = LuminarNeoLauncherService.LaunchForDateFolder(_pair.RawFolder, _pair.ImportFolder, _cfg, copyPathToClipboard:=True)
@@ -1106,7 +1399,12 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Step5（書き出し監視・自動仕分け）（btnStep3）のクリック時イベントを処理する（Step3MonitorDialog を開く）。
+        ''' </summary>
         Private Sub btnStep3_Click(sender As Object, e As EventArgs) Handles btnStep3.Click
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If _cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow Then Return
             If _pair Is Nothing Then Return
             Try
                 AppLogger.Write("DailyWorkflowForm", "Step5 監視画面を開きました: " & _pair.DevFolder, "INFO")
@@ -1119,7 +1417,12 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Step6（取込・現像後比較）（btnStep4）のクリック時イベントを処理する（Step4CompareDialog を開く）。
+        ''' </summary>
         Private Sub btnStep4_Click(sender As Object, e As EventArgs) Handles btnStep4.Click
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If _cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow Then Return
             If _pair Is Nothing Then Return
             Try
                 AppLogger.Write("DailyWorkflowForm", "Step6 比較画面を開きました: " & _pair.DevFolder, "INFO")
@@ -1131,8 +1434,13 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Step7（次段階移動）（btnStep5）のクリック時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnStep5_Click(sender As Object, e As EventArgs) Handles btnStep5.Click
             If _pair Is Nothing OrElse _currentStage = PhotoStage.Archive Then Return
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If _currentStage = PhotoStage.Completed AndAlso _cfg IsNot Nothing AndAlso Not _cfg.EnableArchiveWorkflow Then Return
             If AppWindowManager.IsDateMoving(_pair.DateFolderName) Then
                 Dim activeDlg As ArchiveMoveProgressDialog = AppWindowManager.FindActiveMoveDialogForDate(_pair.DateFolderName)
                 MessageBox.Show(Me, "この日付フォルダは現在アーカイブ移動を実行中です。", "アーカイブ移動中", MessageBoxButtons.OK, MessageBoxIcon.Information)
@@ -1142,7 +1450,7 @@ Namespace Forms
                 Return
             End If
 
-            Dim nextStageLabel As String = If(_currentStage = PhotoStage.Working, "作業完了後 (G:)", "長期アーカイブ (J:/L:)")
+            Dim nextStageLabel As String = If(_currentStage = PhotoStage.Working, _cfg.GetStageDisplayLabel(PhotoStage.Completed), _cfg.GetStageDisplayLabel(PhotoStage.Archive))
             Dim ans As DialogResult = MessageBox.Show(Me,
                                                       String.Format("この日付フォルダ（{0}）を「{1}」へ移動し、SQLite DB・Excel台帳を更新しますか？{2}（移動は別ウィンドウで実行され、移動中も他画面を操作できます）",
                                                                     _pair.DateFolderName, nextStageLabel, Environment.NewLine),
@@ -1184,6 +1492,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・写真・写真情報・エディタについて対象フォルダ・画面・外部ツールを開く。
+        ''' </summary>
         Private Sub OpenSelectedPhotoInfoEditor()
             Dim meta As TreeNodeMeta = GetSelectedNodeMeta()
             Dim pathStr As String = If(meta IsNot Nothing, meta.FolderPath, "")
@@ -1200,6 +1511,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・写真・ギャラリーについて対象フォルダ・画面・外部ツールを開く（PhotoThumbnailGalleryDialog を開く・エラー時はログ記録）。
+        ''' </summary>
         Private Sub OpenSelectedPhotoGallery()
             Dim meta As TreeNodeMeta = GetSelectedNodeMeta()
             Dim relSub As String = If(meta IsNot Nothing AndAlso Not meta.IsDateRoot AndAlso Not String.IsNullOrWhiteSpace(meta.RelSubPath),
@@ -1236,7 +1550,8 @@ Namespace Forms
                                            String.Format("{0}\{1}", galleryPair.DateFolderName, relSub),
                                            galleryPair.DateFolderName)
             Try
-                Using dlg As New PhotoThumbnailGalleryDialog(galleryPair, pathStr, "", 0, titleSuffix)
+                Dim initSrc As String = If(_cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow, "Import", "")
+                Using dlg As New PhotoThumbnailGalleryDialog(galleryPair, pathStr, initSrc, 0, titleSuffix)
                     dlg.ShowDialog(Me)
                 End Using
             Catch ex As Exception
@@ -1245,6 +1560,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・ギガファイル便についてメッセージまたは通知を送信する（GigaFileUploadForm を開く）。
+        ''' </summary>
         Private Sub SendSelectedToGigaFile()
             Dim meta As TreeNodeMeta = GetSelectedNodeMeta()
             Dim pathStr As String = If(meta IsNot Nothing, meta.FolderPath, ResolvePreferredSubFolderPath(""))
@@ -1269,6 +1587,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・Picolinについてメッセージまたは通知を送信する（PicolinAssistDialog を開く）。
+        ''' </summary>
         Private Sub SendSelectedToPicolin()
             Dim meta As TreeNodeMeta = GetSelectedNodeMeta()
             Dim pathStr As String = If(meta IsNot Nothing, meta.FolderPath, ResolvePreferredSubFolderPath(""))
@@ -1293,6 +1614,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・エクスプローラーについて対象フォルダ・画面・外部ツールを開く（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub OpenSelectedInExplorer()
             Dim meta As TreeNodeMeta = GetSelectedNodeMeta()
             Dim pathStr As String = If(meta IsNot Nothing, meta.FolderPath, ResolvePreferredSubFolderPath(""))
@@ -1307,6 +1631,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・サブ・フォルダについてファイルまたはフォルダ名を変更する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub RenameSelectedSubFolder()
             If _pair Is Nothing Then Return
             Dim meta As TreeNodeMeta = GetSelectedNodeMeta()
@@ -1338,6 +1665,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・リネーム・被写体（人物）・ダイアログについて対象フォルダ・画面・外部ツールを開く（FolderRenameDialog を開く・エラー時はログ記録）。
+        ''' </summary>
         Private Sub OpenFolderRenameByPersonDialog(preselectSelectedNodeOnly As Boolean)
             If _pair Is Nothing OrElse String.IsNullOrWhiteSpace(_pair.DateFolderName) Then Return
 
@@ -1397,7 +1727,12 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Ctx・Copy・取込元・MEGA・Clickについて非同期でイベント発生時の後続処理を実行する（クリップボード操作を行う・エラー時はログ記録）。
+        ''' </summary>
         Private Async Sub OnCtxCopyImportMegaClick(sender As Object, e As EventArgs)
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsMegaEnabled Then Return
             Dim meta As TreeNodeMeta = GetSelectedNodeMeta()
             Dim relSub As String = If(meta IsNot Nothing, If(meta.RelSubPath, "").Trim().Trim("\"c, "/"c), "")
             Dim importDir As String = ""
@@ -1449,6 +1784,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Real・Folders・Recursiveについて対象データを収集する。
+        ''' </summary>
         Private Sub CollectRealFoldersRecursive(node As TreeNode, folderList As List(Of String), seen As HashSet(Of String))
             If node Is Nothing Then Return
             Dim meta As TreeNodeMeta = TryCast(node.Tag, TreeNodeMeta)
@@ -1479,6 +1817,9 @@ Namespace Forms
             Next
         End Sub
 
+        ''' <summary>
+        ''' 送付メッセージ・送付メッセージ作成・撮影日について対象フォルダ・画面・外部ツールを開く（MessageComposerForm を開く・エラー時はログ記録）。
+        ''' </summary>
         Private Sub OpenMessageComposerForDate()
             Dim folderList As New List(Of String)()
             Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -1507,6 +1848,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Folders（tvFolders）のツリーノード選択確定時イベントを処理する。
+        ''' </summary>
         Private Sub tvFolders_AfterSelect(sender As Object, e As TreeViewEventArgs) Handles tvFolders.AfterSelect
             If e Is Nothing OrElse e.Node Is Nothing Then Return
             Dim meta As TreeNodeMeta = TryCast(e.Node.Tag, TreeNodeMeta)
@@ -1519,12 +1863,18 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Folders（tvFolders）のツリーノードクリック時イベントを処理する。
+        ''' </summary>
         Private Sub tvFolders_NodeMouseClick(sender As Object, e As TreeNodeMouseClickEventArgs) Handles tvFolders.NodeMouseClick
             If e.Button = MouseButtons.Right AndAlso e.Node IsNot Nothing Then
                 tvFolders.SelectedNode = e.Node
             End If
         End Sub
 
+        ''' <summary>
+        ''' Folders（tvFolders）のツリーノードダブルクリック時イベントを処理する。
+        ''' </summary>
         Private Sub tvFolders_NodeMouseDoubleClick(sender As Object, e As TreeNodeMouseClickEventArgs) Handles tvFolders.NodeMouseDoubleClick
             If e.Button <> MouseButtons.Left Then Return
             If e.Node IsNot Nothing Then tvFolders.SelectedNode = e.Node
@@ -1534,78 +1884,135 @@ Namespace Forms
                         End Sub)
         End Sub
 
+        ''' <summary>
+        ''' Edit・写真・写真情報（btnEditPhotoInfo）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnEditPhotoInfo_Click(sender As Object, e As EventArgs) Handles btnEditPhotoInfo.Click
             OpenSelectedPhotoInfoEditor()
         End Sub
 
+        ''' <summary>
+        ''' 写真・ギャラリー（btnPhotoGallery）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnPhotoGallery_Click(sender As Object, e As EventArgs) Handles btnPhotoGallery.Click
             OpenSelectedPhotoGallery()
         End Sub
 
+        ''' <summary>
+        ''' Send・ギガファイル便（btnSendGiga）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSendGiga_Click(sender As Object, e As EventArgs) Handles btnSendGiga.Click
             SendSelectedToGigaFile()
         End Sub
 
+        ''' <summary>
+        ''' Send・Picolin（btnSendPicolin）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSendPicolin_Click(sender As Object, e As EventArgs) Handles btnSendPicolin.Click
             SendSelectedToPicolin()
         End Sub
 
+        ''' <summary>
+        ''' Compose・送付メッセージ（btnComposeMessage）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnComposeMessage_Click(sender As Object, e As EventArgs) Handles btnComposeMessage.Click
             OpenMessageComposerForDate()
         End Sub
 
+        ''' <summary>
+        ''' Open・エクスプローラー（btnOpenExplorer）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenExplorer_Click(sender As Object, e As EventArgs) Handles btnOpenExplorer.Click
             OpenSelectedInExplorer()
         End Sub
 
+        ''' <summary>
+        ''' リネーム・サブ（btnRenameSub）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRenameSub_Click(sender As Object, e As EventArgs) Handles btnRenameSub.Click
             RenameSelectedSubFolder()
         End Sub
 
+        ''' <summary>
+        ''' リネーム・被写体（人物）（btnRenameByPerson）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRenameByPerson_Click(sender As Object, e As EventArgs) Handles btnRenameByPerson.Click
             OpenFolderRenameByPersonDialog(preselectSelectedNodeOnly:=False)
         End Sub
 
+        ''' <summary>
+        ''' Reload・フォルダツリー（btnReloadTree）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnReloadTree_Click(sender As Object, e As EventArgs) Handles btnReloadTree.Click
             ReloadTree()
         End Sub
 
+        ''' <summary>
+        ''' Ctx・Edit・写真・写真情報（mnuCtxEditPhotoInfo）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuCtxEditPhotoInfo_Click(sender As Object, e As EventArgs) Handles mnuCtxEditPhotoInfo.Click
             OpenSelectedPhotoInfoEditor()
         End Sub
 
+        ''' <summary>
+        ''' Ctx・写真・ギャラリー（mnuCtxPhotoGallery）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuCtxPhotoGallery_Click(sender As Object, e As EventArgs) Handles mnuCtxPhotoGallery.Click
             OpenSelectedPhotoGallery()
         End Sub
 
+        ''' <summary>
+        ''' Ctx・取込元・Sort（mnuCtxImportSort）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuCtxImportSort_Click(sender As Object, e As EventArgs) Handles mnuCtxImportSort.Click
             OpenImportSortDialog()
         End Sub
 
+        ''' <summary>
+        ''' Ctx・Send・ギガファイル便（mnuCtxSendGiga）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuCtxSendGiga_Click(sender As Object, e As EventArgs) Handles mnuCtxSendGiga.Click
             SendSelectedToGigaFile()
         End Sub
 
+        ''' <summary>
+        ''' Ctx・Send・Picolin（mnuCtxSendPicolin）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuCtxSendPicolin_Click(sender As Object, e As EventArgs) Handles mnuCtxSendPicolin.Click
             SendSelectedToPicolin()
         End Sub
 
+        ''' <summary>
+        ''' Ctx・Compose・送付メッセージ（mnuCtxComposeMessage）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuCtxComposeMessage_Click(sender As Object, e As EventArgs) Handles mnuCtxComposeMessage.Click
             OpenMessageComposerForDate()
         End Sub
 
+        ''' <summary>
+        ''' Ctx・Open・エクスプローラー（mnuCtxOpenExplorer）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuCtxOpenExplorer_Click(sender As Object, e As EventArgs) Handles mnuCtxOpenExplorer.Click
             OpenSelectedInExplorer()
         End Sub
 
+        ''' <summary>
+        ''' Ctx・リネーム・サブ（mnuCtxRenameSub）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuCtxRenameSub_Click(sender As Object, e As EventArgs) Handles mnuCtxRenameSub.Click
             RenameSelectedSubFolder()
         End Sub
 
+        ''' <summary>
+        ''' Ctx・リネーム・被写体（人物）（mnuCtxRenameByPerson）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuCtxRenameByPerson_Click(sender As Object, e As EventArgs) Handles mnuCtxRenameByPerson.Click
             OpenFolderRenameByPersonDialog(preselectSelectedNodeOnly:=True)
         End Sub
 
+        ''' <summary>
+        ''' Open・マスター管理（btnOpenMaster）のクリック時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnOpenMaster_Click(sender As Object, e As EventArgs) Handles btnOpenMaster.Click
             Try
                 Dim focusDate As String = If(_pair IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(_pair.DateFolderName),

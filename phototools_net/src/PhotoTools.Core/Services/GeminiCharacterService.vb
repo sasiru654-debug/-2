@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 GeminiCharacterService.vb
+'   Google Gemini API へ顔マスク済みサンプル画像を送信し、コスプレ作品名・キャラクター名候補を推定する AI 支援サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -21,12 +25,18 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' Gemini AI・モデル（被写体）・写真情報（GeminiModelInfo）を表すクラス。
+    ''' </summary>
     Public Class GeminiModelInfo
         Public Property ModelName As String = ""
         Public Property DisplayName As String = ""
         Public Property Score As Integer = 90
     End Class
 
+    ''' <summary>
+    ''' Gemini AI・接続・Test・結果（GeminiConnectionTestResult）を表すクラス。
+    ''' </summary>
     Public Class GeminiConnectionTestResult
         Public Property Success As Boolean = False
         Public Property ModelName As String = ""
@@ -37,13 +47,16 @@ Namespace Services
     End Class
 
     ''' <summary>
-    ''' 6層漏洩対策付き AI キャラクター名判定サービス（PS版 GeminiCharacterHelper.ps1 完全互換）
+    ''' 6層漏洩対策付き AI キャラクター名判定サービス
     ''' ・APIキーは Win32 DPAPI (同一 Entropy) で data\gemini_api_key.dat に暗号化保存
     ''' ・画像はメモリ上のみで Exif 向き補正・全メタデータ除去・顔マスク適用・長辺縮小（一時ファイル非生成）
     ''' ・モデル名/X/日付/ファイル名等の個人情報ゼロ送信
     ''' ・x-goog-api-key ヘッダ送信・APIキー自動マスク・構造化JSONスキーマ・404/429多段自動フォールバック＆自己修復
     ''' </summary>
     Public NotInheritable Class GeminiCharacterService
+        ''' <summary>
+        ''' 静的ユーティリティクラス GeminiCharacterService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -64,11 +77,17 @@ Namespace Services
             "gemini-2.5-flash-lite"
         }
 
+        ''' <summary>
+        ''' Redact・API・キーに関する処理を実行する。
+        ''' </summary>
         Public Shared Function RedactApiKey(raw As String) As String
             If String.IsNullOrEmpty(raw) Then Return String.Empty
             Return Regex.Replace(raw, "AIza[0-9A-Za-z\-_]+", "[REDACTED_KEY]")
         End Function
 
+        ''' <summary>
+        ''' 設定について読み込み、画面または内部状態へ反映する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function LoadSettings(settingsPath As String) As GeminiCharacterSettings
             Dim def As New GeminiCharacterSettings()
             If String.IsNullOrWhiteSpace(settingsPath) OrElse Not File.Exists(settingsPath) Then Return def
@@ -87,6 +106,9 @@ Namespace Services
             Return def
         End Function
 
+        ''' <summary>
+        ''' 設定について現在の内容を保存する。
+        ''' </summary>
         Public Shared Sub SaveSettings(settingsPath As String, settings As GeminiCharacterSettings)
             If String.IsNullOrWhiteSpace(settingsPath) OrElse settings Is Nothing Then Return
             settings.ModelName = NormalizeModelName(settings.ModelName)
@@ -94,6 +116,9 @@ Namespace Services
             EncodingHelper.WriteAllTextUtf8BomCrlf(settingsPath, json)
         End Sub
 
+        ''' <summary>
+        ''' モデル（被写体）・名称について表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Public Shared Function NormalizeModelName(raw As String) As String
             If String.IsNullOrWhiteSpace(raw) Then Return "gemini-4-hydrogen"
             Dim parts As String() = raw.Trim().Split(New Char() {" "c, ControlChars.Tab}, StringSplitOptions.RemoveEmptyEntries)
@@ -104,6 +129,9 @@ Namespace Services
             Return If(String.IsNullOrWhiteSpace(m), "gemini-4-hydrogen", m)
         End Function
 
+        ''' <summary>
+        ''' モデル（被写体）・Priority・スコアについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetModelPriorityScore(modelId As String) As Integer
             Dim m As String = If(modelId, "").Trim().ToLowerInvariant()
             If m = "gemini-4-hydrogen" Then Return 10
@@ -124,10 +152,16 @@ Namespace Services
             Return 90
         End Function
 
+        ''' <summary>
+        ''' Stored・API・キーについて対象を保持・存在するかどうかを判定する。
+        ''' </summary>
         Public Shared Function HasStoredApiKey(keyPath As String) As Boolean
             Return Not String.IsNullOrWhiteSpace(keyPath) AndAlso File.Exists(keyPath) AndAlso New FileInfo(keyPath).Length > 0
         End Function
 
+        ''' <summary>
+        ''' API・キーについて現在の内容を保存する。
+        ''' </summary>
         Public Shared Sub SaveApiKey(keyPath As String, apiKey As String)
             If String.IsNullOrWhiteSpace(keyPath) Then Throw New ArgumentException("KeyPath が空です。")
             If String.IsNullOrWhiteSpace(apiKey) Then Throw New ArgumentException("APIキーが空です。")
@@ -137,6 +171,9 @@ Namespace Services
             File.WriteAllBytes(keyPath, cipher)
         End Sub
 
+        ''' <summary>
+        ''' API・キーについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Public Shared Function LoadApiKey(keyPath As String) As String
             If Not HasStoredApiKey(keyPath) Then Return String.Empty
             Dim cipher As Byte() = File.ReadAllBytes(keyPath)
@@ -144,6 +181,9 @@ Namespace Services
             Return Encoding.UTF8.GetString(plain).Trim()
         End Function
 
+        ''' <summary>
+        ''' API・キーについて対象を削除する。
+        ''' </summary>
         Public Shared Sub DeleteApiKey(keyPath As String)
             If Not String.IsNullOrWhiteSpace(keyPath) AndAlso File.Exists(keyPath) Then
                 File.Delete(keyPath)
@@ -231,6 +271,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Friendly・API・エラーについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatFriendlyApiError(statusCode As Integer, rawBody As String, modelName As String, Optional ex As Exception = Nothing) As String
             Dim safeBody As String = RedactApiKey(If(rawBody, "").Trim())
             Dim apiMsg As String = ""
@@ -276,6 +319,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' Available・モデル一覧について非同期で対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Async Function GetAvailableModelsAsync(apiKey As String, Optional ct As CancellationToken = Nothing) As Task(Of List(Of GeminiModelInfo))
             If String.IsNullOrWhiteSpace(apiKey) Then
                 Throw New InvalidOperationException("APIキーが入力されていません。")
@@ -293,6 +339,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Sort・Preferred・モデル一覧が条件で一覧を絞り込む。
+        ''' </summary>
         Private Shared Function FilterAndSortPreferredModels(modelsJson As String) As List(Of GeminiModelInfo)
             Dim result As New List(Of GeminiModelInfo)()
             If String.IsNullOrWhiteSpace(modelsJson) Then Return result
@@ -348,6 +397,9 @@ Namespace Services
             Return result.OrderBy(Function(x) x.Score).ThenByDescending(Function(x) x.ModelName, StringComparer.OrdinalIgnoreCase).ToList()
         End Function
 
+        ''' <summary>
+        ''' 接続について非同期で接続・機能の動作テストを実行する。
+        ''' </summary>
         Public Shared Async Function TestConnectionAsync(apiKey As String, modelName As String, Optional ct As CancellationToken = Nothing) As Task(Of GeminiConnectionTestResult)
             If String.IsNullOrWhiteSpace(apiKey) Then
                 Throw New InvalidOperationException("APIキーが入力されていません。")
@@ -399,6 +451,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Identify・キャラクターに関する非同期で処理を実行する。
+        ''' </summary>
         Public Shared Async Function IdentifyCharacterAsync(sanitizedJpeg As Byte(), settings As GeminiCharacterSettings, keyPath As String, settingsPath As String, Optional ct As CancellationToken = Nothing) As Task(Of List(Of CharacterCandidate))
             If settings Is Nothing Then Throw New ArgumentNullException(NameOf(settings))
             If Not settings.PaidTierConfirmed Then
@@ -457,6 +512,9 @@ Namespace Services
             Return ParseCandidatesFromResponse(responseBody)
         End Function
 
+        ''' <summary>
+        ''' フォールバック・モデル（被写体）・一覧について非同期で必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Async Function BuildFallbackModelListAsync(apiKey As String, failedModel As String, ct As CancellationToken) As Task(Of List(Of String))
             Dim result As New List(Of String)()
             Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -483,6 +541,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' Call・Generate・内容に関する非同期で処理を実行する。
+        ''' </summary>
         Private Shared Async Function CallGenerateContentAsync(modelName As String, apiKey As String, jpegBytes As Byte(), ct As CancellationToken) As Task(Of Tuple(Of HttpStatusCode, String))
             Dim endpoint As String = String.Format("https://generativelanguage.googleapis.com/v1beta/models/{0}:generateContent",
                                                    Uri.EscapeDataString(modelName))
@@ -540,6 +601,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' 候補一覧・レスポンスについて文字列やデータを解析して構造化する（エラー時はログ記録）。
+        ''' </summary>
         Private Shared Function ParseCandidatesFromResponse(apiJson As String) As List(Of CharacterCandidate)
             Dim result As New List(Of CharacterCandidate)()
             Try
@@ -607,6 +671,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' EXIF情報・回転向きについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Shared Sub ApplyExifOrientation(target As Bitmap, source As Bitmap)
             Try
                 Const OrientationId As Integer = &H112
@@ -630,6 +697,9 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Mosaicについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Shared Sub ApplyMosaic(bmp As Bitmap, area As Rectangle, blockSize As Integer)
             For y As Integer = area.Top To area.Bottom - 1 Step blockSize
                 For x As Integer = area.Left To area.Right - 1 Step blockSize

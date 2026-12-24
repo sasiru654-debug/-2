@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 DeliveryLogRepository.vb
+'   SQLite データベース上の送付履歴ログ（ギガファイル便・Picolin・MEGA・X DM等）の登録・参照・集計を行うリポジトリ。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -16,6 +20,9 @@ Namespace Services
     ''' ギガファイル便送信完了時およびメッセージ作成コピー時に URL・パスワード・期限・日時を自動追記します。
     ''' </summary>
     Public NotInheritable Class DeliveryLogRepository
+        ''' <summary>
+        ''' 静的ユーティリティクラス DeliveryLogRepository の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -58,6 +65,7 @@ Namespace Services
                     Dim modelIds As New List(Of Long?)()
                     Dim nowStr As String = SqliteDbService.NowIso()
 
+                    ' DB更新の整合性を保つためトランザクションを開始する
                     Using tx As SqliteTransaction = conn.BeginTransaction()
                         ' 宛先が明示されていれば該当モデルを優先解決
                         If Not String.IsNullOrWhiteSpace(recipientName) OrElse Not String.IsNullOrWhiteSpace(recipientX) Then
@@ -125,6 +133,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' 送付履歴・Logsについて対象の値または情報を取得する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Function GetDeliveryLogs(cfg As AppConfig,
                                                Optional modelId As Long = 0L,
                                                Optional folderId As Long = 0L,

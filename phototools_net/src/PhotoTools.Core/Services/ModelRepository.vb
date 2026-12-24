@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 ModelRepository.vb
+'   SQLite データベース上の被写体（モデル）マスタ・別名（エイリアス）・撮影履歴の検索・登録・統合・削除を行うリポジトリ。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -16,6 +20,9 @@ Namespace Services
     ''' すべての SQL はパラメータ化クエリで実行します。
     ''' </summary>
     Public NotInheritable Class ModelRepository
+        ''' <summary>
+        ''' 静的ユーティリティクラス ModelRepository の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -104,11 +111,17 @@ Namespace Services
             Return list
         End Function
 
+        ''' <summary>
+        ''' モデル（被写体）・Idについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetModelById(cfg As AppConfig, modelId As Long) As DbModelRecord
             If cfg Is Nothing OrElse modelId <= 0L Then Return Nothing
             Return GetAllModels(cfg).FirstOrDefault(Function(m) m.Id = modelId)
         End Function
 
+        ''' <summary>
+        ''' モデル（被写体）について新規に生成する（SQLite DB へアクセス・写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function CreateModel(cfg As AppConfig, displayName As String, xHandle As String, notes As String) As Long
             If cfg Is Nothing Then Return 0L
             Dim cleanName As String = PhotoInfoService.CleanModelName(displayName)
@@ -150,6 +163,7 @@ Namespace Services
             Dim xUrl As String = If(Not String.IsNullOrWhiteSpace(normX), PhotoInfoService.BuildXUrl(normX), "")
 
             Using conn As SqliteConnection = SqliteDbService.OpenConnection(cfg)
+                ' DB更新の整合性を保つためトランザクションを開始する
                 Using tx As SqliteTransaction = conn.BeginTransaction()
                     Dim oldName As String = ""
                     Dim oldX As String = ""
@@ -191,6 +205,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' モデル（被写体）・別名一覧について対象の値または情報を取得する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Function GetModelAliases(cfg As AppConfig, modelId As Long) As List(Of DbModelAliasRecord)
             Dim list As New List(Of DbModelAliasRecord)()
             If cfg Is Nothing OrElse modelId <= 0L Then Return list
@@ -215,6 +232,9 @@ Namespace Services
             Return list
         End Function
 
+        ''' <summary>
+        ''' 別名について項目を追加する（SQLite DB へアクセス・写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function AddAlias(cfg As AppConfig, modelId As Long, aliasName As String, aliasXHandle As String) As Long
             If cfg Is Nothing OrElse modelId <= 0L Then Return 0L
             Dim cleanName As String = PhotoInfoService.CleanModelName(aliasName)
@@ -222,6 +242,7 @@ Namespace Services
             If String.IsNullOrWhiteSpace(cleanName) AndAlso String.IsNullOrWhiteSpace(normX) Then Return 0L
 
             Using conn As SqliteConnection = SqliteDbService.OpenConnection(cfg)
+                ' DB更新の整合性を保つためトランザクションを開始する
                 Using tx As SqliteTransaction = conn.BeginTransaction()
                     Dim newId As Long = InsertAliasInternal(conn, tx, modelId, cleanName, normX)
                     tx.Commit()
@@ -230,6 +251,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' 別名についてデータを挿入する（SQLite DB へアクセス）。
+        ''' </summary>
         Private Shared Function InsertAliasInternal(conn As SqliteConnection, tx As SqliteTransaction, modelId As Long, aliasName As String, aliasXHandle As String) As Long
             Dim nm As String = If(aliasName, "").Trim()
             Dim xh As String = If(aliasXHandle, "").Trim()
@@ -261,6 +285,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' 別名について対象を削除する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Function DeleteAlias(cfg As AppConfig, aliasId As Long) As Boolean
             If cfg Is Nothing OrElse aliasId <= 0L Then Return False
             Using conn As SqliteConnection = SqliteDbService.OpenConnection(cfg)
@@ -282,6 +309,7 @@ Namespace Services
             End If
 
             Using conn As SqliteConnection = SqliteDbService.OpenConnection(cfg)
+                ' DB更新の整合性を保つためトランザクションを開始する
                 Using tx As SqliteTransaction = conn.BeginTransaction()
                     Dim srcName As String = ""
                     Dim srcX As String = ""
@@ -385,6 +413,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Recalculate・モデル（被写体）・Shoot・撮影日・キャッシュに関する処理を実行する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Sub RecalculateModelShootDateCache(conn As SqliteConnection, tx As SqliteTransaction, modelId As Long)
             Using cmd As SqliteCommand = conn.CreateCommand()
                 cmd.Transaction = tx

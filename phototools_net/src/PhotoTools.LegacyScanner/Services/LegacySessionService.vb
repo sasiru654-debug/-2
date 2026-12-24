@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 LegacySessionService.vb
+'   長時間の過去フォルダ解析作業を中断・再開できるよう、セッション状態 JSON の読込・保存・エクスポートを行う永続化サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -14,7 +18,13 @@ Imports PhotoTools.LegacyScanner.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' 長時間の過去フォルダ解析作業を中断・再開できるよう、セッション状態 JSON の読込・保存・エクスポートを行う永続化サービス。
+    ''' </summary>
     Public NotInheritable Class LegacySessionService
+        ''' <summary>
+        ''' 静的ユーティリティクラス LegacySessionService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -33,11 +43,17 @@ Namespace Services
             "@canon", "@nikon", "@sony", "@fujifilm", "@lumix", "@adobe"
         }
 
+        ''' <summary>
+        ''' セッション・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetSessionPath(cfg As AppConfig) As String
             Dim dataDir As String = If(cfg IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(cfg.DataDir), cfg.DataDir, "D:\PhotoTools\data")
             Return Path.Combine(dataDir, SessionFileName)
         End Function
 
+        ''' <summary>
+        ''' 読み込み、画面または内部状態へ反映する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function Load(cfg As AppConfig) As LegacyScanSession
             Dim pathStr As String = GetSessionPath(cfg)
             Dim session As LegacyScanSession = Nothing
@@ -60,6 +76,9 @@ Namespace Services
             Return session
         End Function
 
+        ''' <summary>
+        ''' 現在の内容を保存する。
+        ''' </summary>
         Public Shared Sub Save(cfg As AppConfig, session As LegacyScanSession)
             If session Is Nothing Then Return
             NormalizeSessionCollections(session)
@@ -80,6 +99,9 @@ Namespace Services
             File.Move(tmpPath, pathStr)
         End Sub
 
+        ''' <summary>
+        ''' セッション・Collectionsについて表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Public Shared Sub NormalizeSessionCollections(session As LegacyScanSession)
             If session.Options Is Nothing Then session.Options = New ScanOptionsConfig()
             If session.FolderFindings Is Nothing Then session.FolderFindings = New List(Of FolderFindingRecord)()
@@ -107,6 +129,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' ハンドル・Ignoredが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsHandleIgnored(session As LegacyScanSession, handle As String) As Boolean
             If session Is Nothing OrElse session.IgnoreRules Is Nothing OrElse String.IsNullOrWhiteSpace(handle) Then Return False
             Dim norm As String = handle.Trim()
@@ -114,6 +139,9 @@ Namespace Services
             Return session.IgnoreRules.IgnoredHandles.Any(Function(h) String.Equals(h, norm, StringComparison.OrdinalIgnoreCase))
         End Function
 
+        ''' <summary>
+        ''' Ignored・ハンドルについて項目を追加する。
+        ''' </summary>
         Public Shared Sub AddIgnoredHandle(session As LegacyScanSession, handle As String)
             If session Is Nothing OrElse String.IsNullOrWhiteSpace(handle) Then Return
             NormalizeSessionCollections(session)
@@ -124,11 +152,17 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' 画像・Ignoredが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsImageIgnored(session As LegacyScanSession, fullPath As String) As Boolean
             If session Is Nothing OrElse session.IgnoreRules Is Nothing OrElse String.IsNullOrWhiteSpace(fullPath) Then Return False
             Return session.IgnoreRules.IgnoredImagePaths.Any(Function(p) String.Equals(p, fullPath, StringComparison.OrdinalIgnoreCase))
         End Function
 
+        ''' <summary>
+        ''' Ignored・画像について項目を追加する。
+        ''' </summary>
         Public Shared Sub AddIgnoredImage(session As LegacyScanSession, fullPath As String)
             If session Is Nothing OrElse String.IsNullOrWhiteSpace(fullPath) Then Return
             NormalizeSessionCollections(session)
@@ -137,11 +171,17 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' Non・写真・Ignoredが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsNonPhotoIgnored(session As LegacyScanSession, fullPath As String) As Boolean
             If session Is Nothing OrElse session.IgnoreRules Is Nothing OrElse String.IsNullOrWhiteSpace(fullPath) Then Return False
             Return session.IgnoreRules.IgnoredNonPhotoPaths.Any(Function(p) String.Equals(p, fullPath, StringComparison.OrdinalIgnoreCase))
         End Function
 
+        ''' <summary>
+        ''' Ignored・Non・写真について項目を追加する。
+        ''' </summary>
         Public Shared Sub AddIgnoredNonPhoto(session As LegacyScanSession, fullPath As String)
             If session Is Nothing OrElse String.IsNullOrWhiteSpace(fullPath) Then Return
             NormalizeSessionCollections(session)
@@ -150,6 +190,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' Create・フォルダ・検出レコードが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Public Shared Function FindOrCreateFolderFinding(session As LegacyScanSession, folderKey As String) As FolderFindingRecord
             NormalizeSessionCollections(session)
             Dim existing As FolderFindingRecord = session.FolderFindings.FirstOrDefault(Function(f) String.Equals(f.FolderKey, folderKey, StringComparison.OrdinalIgnoreCase))
@@ -162,6 +205,9 @@ Namespace Services
             Return created
         End Function
 
+        ''' <summary>
+        ''' Upsert・候補・フォルダに関する処理を実行する。
+        ''' </summary>
         Public Shared Sub UpsertCandidateOnFolder(finding As FolderFindingRecord, candidate As DetectedAccountCandidate)
             If finding Is Nothing OrElse candidate Is Nothing OrElse String.IsNullOrWhiteSpace(candidate.Handle) Then Return
             If finding.Candidates Is Nothing Then finding.Candidates = New List(Of DetectedAccountCandidate)()
@@ -189,6 +235,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' CSV・レポートについてデータを外部形式へ出力・エクスポートする。
+        ''' </summary>
         Public Shared Function ExportCsvReport(session As LegacyScanSession, outputPath As String) As Integer
             If session Is Nothing OrElse String.IsNullOrWhiteSpace(outputPath) Then Return 0
             Dim sb As New StringBuilder()
@@ -216,6 +265,9 @@ Namespace Services
             Return count
         End Function
 
+        ''' <summary>
+        ''' CSVについて特殊文字をエスケープする。
+        ''' </summary>
         Private Shared Function EscapeCsv(val As String) As String
             Dim s As String = If(val, "")
             If s.Contains(","c) OrElse s.Contains(""""c) OrElse s.Contains(ControlChars.Cr) OrElse s.Contains(ControlChars.Lf) Then

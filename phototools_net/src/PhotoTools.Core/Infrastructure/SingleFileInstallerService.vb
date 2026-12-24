@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 SingleFileInstallerService.vb
+'   単体EXEインストーラー（通常版・配布版・ギガファイル便・旧スキャナー）の配備・更新・アンインストール登録・manifest/edition_mode.json 管理を担う導入基盤。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -15,6 +19,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Infrastructure
 
+    ''' <summary>
+    ''' 単体インストーラーの動作種別（新規インストール／上書き更新／修復・再導入）を表す列挙型。
+    ''' </summary>
     Public Enum InstallerActionMode
         FreshInstall = 0
         Upgrade = 1
@@ -22,6 +29,9 @@ Namespace Infrastructure
         Downgrade = 3
     End Enum
 
+    ''' <summary>
+    ''' インストーラー EXE に埋め込まれた対象アプリ情報（アプリID・表示名・バージョン・配布版フラグ等）。
+    ''' </summary>
     Public Class InstallerPackageMetadata
         Public Property AppId As String = "PhotoTools_Net"
         Public Property TargetKind As String = "App"
@@ -33,6 +43,9 @@ Namespace Infrastructure
         Public Property BuildTimestamp As String = ""
     End Class
 
+    ''' <summary>
+    ''' 導入先フォルダへ書き出すインストール済みアプリの構成マニフェスト。
+    ''' </summary>
     Public Class InstalledAppManifest
         Public Property AppId As String = ""
         Public Property TargetKind As String = ""
@@ -47,6 +60,9 @@ Namespace Infrastructure
         Public Property ManagedFiles As New List(Of String)()
     End Class
 
+    ''' <summary>
+    ''' 現在ユーザーの導入先パスやエディションを記録するポインタ情報。
+    ''' </summary>
     Public Class InstallRecordPointer
         Public Property AppId As String = ""
         Public Property InstallDir As String = ""
@@ -54,6 +70,9 @@ Namespace Infrastructure
         Public Property UpdatedAt As String = ""
     End Class
 
+    ''' <summary>
+    ''' 既存インストールの検出結果（導入先・バージョン・アップグレード可否など）。
+    ''' </summary>
     Public Class ExistingInstallInfo
         Public Property IsInstalled As Boolean = False
         Public Property InstallDir As String = ""
@@ -62,6 +81,9 @@ Namespace Infrastructure
         Public Property Manifest As InstalledAppManifest = Nothing
     End Class
 
+    ''' <summary>
+    ''' インストーラー実行時のユーザー選択オプション（導入先・ショートカット・右クリック登録・完了後起動など）。
+    ''' </summary>
     Public Class InstallExecutionOptions
         Public Property InstallDir As String = ""
         Public Property CreateDesktopShortcut As Boolean = True
@@ -73,9 +95,11 @@ Namespace Infrastructure
         Public Property RegisterGigaFileContextMenu As Boolean = True
         Public Property RegisterGigaFileShortcuts As Boolean = True
         Public Property RegisterWindowsStartup As Boolean = True
-        Public Property CleanupLegacyPsFiles As Boolean = False
     End Class
 
+    ''' <summary>
+    ''' インストール・更新処理の実行結果（成否・配備先・メッセージ・エラー詳細）。
+    ''' </summary>
     Public Class InstallExecutionResult
         Public Property Success As Boolean = False
         Public Property ActionMode As InstallerActionMode = InstallerActionMode.FreshInstall
@@ -86,8 +110,6 @@ Namespace Infrastructure
         Public Property DeployedFileCount As Integer = 0
         Public Property RemovedObsoleteFileCount As Integer = 0
         Public Property RegisteredItems As New List(Of String)()
-        Public Property LegacyClickOnceEntries As New List(Of String)()
-        Public Property RemovedLegacyPsItems As New List(Of String)()
         Public Property ErrorMessage As String = ""
     End Class
 
@@ -95,12 +117,16 @@ Namespace Infrastructure
     ''' 単一ファイルインストーラー (.exe) の導入・自動アップデート判定・HKCU アプリ登録・アンインストール管理
     ''' </summary>
     Public NotInheritable Class SingleFileInstallerService
+        ''' <summary>
+        ''' SingleFileInstallerService のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Private Sub New()
         End Sub
 
         Public Const ManifestFileName As String = "install_manifest.json"
         Public Const DefaultUnifiedInstallDir As String = "D:\PhotoTools"
         Public Const AppIdPhotoTools As String = "PhotoTools_Net"
+        Public Const AppIdPhotoToolsPublic As String = "PhotoTools_Public"
         Public Const AppIdGigaFile As String = "PhotoTools_GigaFile"
         Public Const AppIdLegacyScanner As String = "PhotoTools_LegacyScanner"
 
@@ -110,6 +136,9 @@ Namespace Infrastructure
             .Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         }
 
+        ''' <summary>
+        ''' マニフェスト・ファイル・名称について対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetManifestFileName(appId As String) As String
             If String.IsNullOrWhiteSpace(appId) Then Return ManifestFileName
             Dim safe As String = appId.Trim()
@@ -119,23 +148,35 @@ Namespace Infrastructure
             Return "install_manifest_" & safe & ".json"
         End Function
 
+        ''' <summary>
+        ''' アンインストール・レジストリ・キー・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetUninstallRegistryKeyPath(appId As String) As String
             Dim safeId As String = If(String.IsNullOrWhiteSpace(appId), AppIdPhotoTools, appId.Trim())
             Return "Software\Microsoft\Windows\CurrentVersion\Uninstall\" & safeId
         End Function
 
+        ''' <summary>
+        ''' インストール・レコード・導入先ポインタ・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetInstallRecordPointerPath(appId As String) As String
             Dim safeId As String = If(String.IsNullOrWhiteSpace(appId), AppIdPhotoTools, appId.Trim())
             Return Path.Combine(ConfigService.GetPersistentAppDataDir(), "installer_record_" & safeId & ".json")
         End Function
 
-        Public Shared Function GetDefaultInstallDir(defaultFolderName As String) As String
-            Try
-                If Directory.Exists(DefaultUnifiedInstallDir) OrElse Directory.Exists("D:\") Then
-                    Return DefaultUnifiedInstallDir
-                End If
-            Catch
-            End Try
+        ''' <summary>
+        ''' 既定値・インストール・ディレクトリについて対象の値または情報を取得する。
+        ''' </summary>
+        Public Shared Function GetDefaultInstallDir(defaultFolderName As String, Optional targetKind As String = "") As String
+            Dim isPublic As Boolean = String.Equals(targetKind, "PublicApp", StringComparison.OrdinalIgnoreCase)
+            If Not isPublic Then
+                Try
+                    If Directory.Exists(DefaultUnifiedInstallDir) OrElse Directory.Exists("D:\") Then
+                        Return DefaultUnifiedInstallDir
+                    End If
+                Catch
+                End Try
+            End If
             Dim folderName As String = If(String.IsNullOrWhiteSpace(defaultFolderName), "PhotoTools", defaultFolderName.Trim())
             Dim localAppData As String = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
             If String.IsNullOrWhiteSpace(localAppData) Then
@@ -145,15 +186,8 @@ Namespace Infrastructure
         End Function
 
         ''' <summary>
-        ''' ClickOnce キャッシュ領域 (\Apps\2.0\) 配下のパスかどうかを判定する
+        ''' アプリ・Desktop・ショートカット・パスについて対象の値または情報を取得する。
         ''' </summary>
-        Public Shared Function IsClickOncePath(pathStr As String) As Boolean
-            If String.IsNullOrWhiteSpace(pathStr) Then Return False
-            Dim norm As String = pathStr.Replace("/"c, "\"c)
-            Return norm.IndexOf("\Apps\2.0\", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                   norm.EndsWith("\Apps\2.0", StringComparison.OrdinalIgnoreCase)
-        End Function
-
         Public Shared Function GetAppDesktopShortcutPath(meta As InstallerPackageMetadata) As String
             Dim desktopDir As String = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
             Dim label As String
@@ -161,22 +195,32 @@ Namespace Infrastructure
                 label = "ギガファイル便アップローダー.lnk"
             ElseIf String.Equals(meta.TargetKind, "LegacyScanner", StringComparison.OrdinalIgnoreCase) Then
                 label = "PhotoTools 過去アカウント発掘ツール.lnk"
+            ElseIf String.Equals(meta.TargetKind, "PublicApp", StringComparison.OrdinalIgnoreCase) Then
+                label = "PhotoTools.lnk"
             Else
-                label = "PhotoTools (VB.NET).lnk"
+                label = "PhotoTools.lnk"
             End If
             Return Path.Combine(desktopDir, label)
         End Function
 
+        ''' <summary>
+        ''' アプリ・Start・メニュー・ショートカット・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetAppStartMenuShortcutPath(meta As InstallerPackageMetadata) As String
             Dim programsDir As String = Environment.GetFolderPath(Environment.SpecialFolder.Programs)
             If String.Equals(meta.TargetKind, "GigaFile", StringComparison.OrdinalIgnoreCase) Then
                 Return Path.Combine(programsDir, "PhotoTools", "ギガファイル便アップローダー (単体).lnk")
             ElseIf String.Equals(meta.TargetKind, "LegacyScanner", StringComparison.OrdinalIgnoreCase) Then
                 Return Path.Combine(programsDir, "PhotoTools", "過去フォルダ Xアカウント発掘ツール.lnk")
+            ElseIf String.Equals(meta.TargetKind, "PublicApp", StringComparison.OrdinalIgnoreCase) Then
+                Return Path.Combine(programsDir, "PhotoTools", "PhotoTools.lnk")
             End If
-            Return Path.Combine(programsDir, "PhotoTools", "PhotoTools (VB.NET).lnk")
+            Return Path.Combine(programsDir, "PhotoTools", "PhotoTools.lnk")
         End Function
 
+        ''' <summary>
+        ''' バージョン・安全処理について文字列やデータを解析して構造化する。
+        ''' </summary>
         Public Shared Function ParseVersionSafe(raw As String) As Version
             If String.IsNullOrWhiteSpace(raw) Then Return New Version(0, 0, 0, 0)
             Dim s As String = raw.Trim()
@@ -208,6 +252,9 @@ Namespace Infrastructure
             Return vCur.CompareTo(vNew)
         End Function
 
+        ''' <summary>
+        ''' Action・モードが条件から動作方針・種別を判定する。
+        ''' </summary>
         Public Shared Function DetermineActionMode(existing As ExistingInstallInfo, incomingVersion As String) As InstallerActionMode
             If existing Is Nothing OrElse Not existing.IsInstalled Then
                 Return InstallerActionMode.FreshInstall
@@ -221,6 +268,9 @@ Namespace Infrastructure
             Return InstallerActionMode.Downgrade
         End Function
 
+        ''' <summary>
+        ''' マニフェスト・ファイル・安全処理についてデータを読み取る（エラー時はログ記録）。
+        ''' </summary>
         Private Shared Function ReadManifestFileSafe(manifestPath As String) As InstalledAppManifest
             If String.IsNullOrWhiteSpace(manifestPath) OrElse Not File.Exists(manifestPath) Then Return Nothing
             Try
@@ -233,6 +283,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' マニフェストについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Public Shared Function LoadManifest(installDir As String, Optional appId As String = "") As InstalledAppManifest
             If String.IsNullOrWhiteSpace(installDir) Then Return Nothing
             If Not String.IsNullOrWhiteSpace(appId) Then
@@ -252,9 +305,14 @@ Namespace Infrastructure
             If primary IsNot Nothing Then Return primary
             Dim appMf As InstalledAppManifest = ReadManifestFileSafe(Path.Combine(installDir, GetManifestFileName(AppIdPhotoTools)))
             If appMf IsNot Nothing Then Return appMf
+            Dim pubMf As InstalledAppManifest = ReadManifestFileSafe(Path.Combine(installDir, GetManifestFileName(AppIdPhotoToolsPublic)))
+            If pubMf IsNot Nothing Then Return pubMf
             Return ReadManifestFileSafe(Path.Combine(installDir, GetManifestFileName(AppIdGigaFile)))
         End Function
 
+        ''' <summary>
+        ''' マニフェストについて現在の内容を保存する。
+        ''' </summary>
         Public Shared Sub SaveManifest(installDir As String, manifest As InstalledAppManifest)
             If String.IsNullOrWhiteSpace(installDir) OrElse manifest Is Nothing Then Return
             Dim manifestPath As String = Path.Combine(installDir, GetManifestFileName(manifest.AppId))
@@ -275,6 +333,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Sibling・Managed・ファイル群について対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetSiblingManagedFiles(installDir As String, excludeAppId As String) As HashSet(Of String)
             Dim result As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
             If String.IsNullOrWhiteSpace(installDir) OrElse Not Directory.Exists(installDir) Then Return result
@@ -297,160 +358,23 @@ Namespace Infrastructure
             Return result
         End Function
 
+        ''' <summary>
+        ''' Protected・User・Relative・パスが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsProtectedUserRelativePath(relPath As String) As Boolean
             If String.IsNullOrWhiteSpace(relPath) Then Return True
             Dim norm As String = relPath.Replace("/"c, "\"c).TrimStart("\"c)
             Dim fileName As String = Path.GetFileName(norm)
             If String.Equals(fileName, "settings.ini", StringComparison.OrdinalIgnoreCase) Then Return True
             If norm.StartsWith("data\", StringComparison.OrdinalIgnoreCase) Then Return True
-            If norm.StartsWith("common\", StringComparison.OrdinalIgnoreCase) Then Return True
-            If norm.StartsWith("editor\", StringComparison.OrdinalIgnoreCase) Then Return True
-            If norm.StartsWith("workflow\", StringComparison.OrdinalIgnoreCase) Then Return True
-            If norm.StartsWith("gigafile\", StringComparison.OrdinalIgnoreCase) Then Return True
-            Dim ext As String = Path.GetExtension(fileName)
-            If String.Equals(ext, ".ps1", StringComparison.OrdinalIgnoreCase) OrElse
-               String.Equals(ext, ".bat", StringComparison.OrdinalIgnoreCase) OrElse
-               String.Equals(ext, ".vbs", StringComparison.OrdinalIgnoreCase) Then
-                Return True
-            End If
+            If norm.StartsWith("logs\", StringComparison.OrdinalIgnoreCase) Then Return True
+            If norm.StartsWith("backup\", StringComparison.OrdinalIgnoreCase) Then Return True
             Return False
         End Function
 
-        Private Shared ReadOnly _legacyPsRootFileNames As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {
-            "PhotoToolsMaster.ps1",
-            "LedgerViewer.ps1",
-            "MakePhotoInfo.bat",
-            "RegisterContextMenu.bat",
-            "RegisterProtocol.bat",
-            "RunTestManager.bat",
-            "StartDailyWorkflow.bat",
-            "StartLedgerViewer.bat",
-            "StartPhotoToolsMaster.bat",
-            "SyncExcelFromTxt.bat",
-            "UnblockFiles.bat",
-            "StartUpdater.bat"
-        }
-
-        Private Shared ReadOnly _legacyPsDirNames As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {
-            "common",
-            "editor",
-            "workflow",
-            "gigafile",
-            "icons",
-            "tests"
-        }
-
-        Private Shared Function IsLegacyPsRootVbsName(fileName As String) As Boolean
-            If String.IsNullOrWhiteSpace(fileName) Then Return False
-            If Not fileName.EndsWith(".vbs", StringComparison.OrdinalIgnoreCase) Then Return False
-            Return fileName.StartsWith("StartPhotoTools", StringComparison.OrdinalIgnoreCase) OrElse
-                   fileName.StartsWith("StartDailyWorkflow", StringComparison.OrdinalIgnoreCase) OrElse
-                   fileName.StartsWith("StartLedgerViewer", StringComparison.OrdinalIgnoreCase) OrElse
-                   fileName.StartsWith("MakePhotoInfo", StringComparison.OrdinalIgnoreCase)
-        End Function
-
-        Private Shared Function IsLegacyPsUpdaterDir(updaterDirPath As String) As Boolean
-            If String.IsNullOrWhiteSpace(updaterDirPath) OrElse Not Directory.Exists(updaterDirPath) Then Return False
-            ' VB.NET版アップデータが存在するフォルダは絶対に削除対象にしない
-            If File.Exists(Path.Combine(updaterDirPath, "PhotoToolsNetUpdater.ps1")) OrElse
-               File.Exists(Path.Combine(updaterDirPath, "BuildSingleFileInstaller.ps1")) Then
-                Return False
-            End If
-            Return File.Exists(Path.Combine(updaterDirPath, "PhotoToolsUpdater.ps1")) OrElse
-                   File.Exists(Path.Combine(updaterDirPath, "StartPhotoToolsUpdater.vbs"))
-        End Function
-
         ''' <summary>
-        ''' インストール先フォルダ (D:\PhotoTools 等) 内に残存する旧PowerShell版の不要ファイル／フォルダ一覧を返す。
-        ''' settings.ini・data\・logs\・backup\・VB.NETアプリファイル・ユーザー独自ファイルは一切対象にしない。
+        ''' Existing・インストールについて状態や対象を自動検出する（エラー時はログ記録）。
         ''' </summary>
-        Public Shared Function FindLegacyPowerShellArtifacts(installDir As String) As List(Of String)
-            Dim found As New List(Of String)()
-            If String.IsNullOrWhiteSpace(installDir) OrElse Not Directory.Exists(installDir) Then Return found
-
-            ' .NET ソースリポジトリ誤操作防止ガード
-            If File.Exists(Path.Combine(installDir, "PhotoTools.sln")) Then Return found
-
-            Dim managedFiles As HashSet(Of String) = GetSiblingManagedFiles(installDir, "")
-
-            Try
-                For Each f In Directory.EnumerateFiles(installDir, "*", SearchOption.TopDirectoryOnly)
-                    Dim name As String = Path.GetFileName(f)
-                    If String.IsNullOrWhiteSpace(name) Then Continue For
-                    If String.Equals(name, "settings.ini", StringComparison.OrdinalIgnoreCase) Then Continue For
-                    If name.EndsWith(".ini", StringComparison.OrdinalIgnoreCase) Then Continue For
-                    If managedFiles.Contains(name) Then Continue For
-
-                    If _legacyPsRootFileNames.Contains(name) OrElse IsLegacyPsRootVbsName(name) Then
-                        found.Add(name)
-                    End If
-                Next
-            Catch
-            End Try
-
-            Try
-                For Each d In Directory.EnumerateDirectories(installDir, "*", SearchOption.TopDirectoryOnly)
-                    Dim dirName As String = Path.GetFileName(d)
-                    If String.IsNullOrWhiteSpace(dirName) Then Continue For
-                    If String.Equals(dirName, "data", StringComparison.OrdinalIgnoreCase) OrElse
-                       String.Equals(dirName, "logs", StringComparison.OrdinalIgnoreCase) OrElse
-                       String.Equals(dirName, "backup", StringComparison.OrdinalIgnoreCase) Then
-                        Continue For
-                    End If
-
-                    If _legacyPsDirNames.Contains(dirName) Then
-                        found.Add(dirName & "\")
-                    ElseIf String.Equals(dirName, "updater", StringComparison.OrdinalIgnoreCase) AndAlso IsLegacyPsUpdaterDir(d) Then
-                        found.Add(dirName & "\")
-                    End If
-                Next
-            Catch
-            End Try
-
-            found.Sort(StringComparer.OrdinalIgnoreCase)
-            Return found
-        End Function
-
-        ''' <summary>
-        ''' 旧PowerShell版の不要ファイル／フォルダのみを安全に削除する（settings.ini・data\・VB.NET本体・ユーザー独自ファイルは完全保護）
-        ''' </summary>
-        Public Shared Function CleanupLegacyPowerShellArtifacts(installDir As String) As List(Of String)
-            Dim removed As New List(Of String)()
-            Dim targets As List(Of String) = FindLegacyPowerShellArtifacts(installDir)
-            If targets.Count = 0 Then Return removed
-
-            For Each rel In targets
-                Dim isDir As Boolean = rel.EndsWith("\", StringComparison.Ordinal)
-                Dim cleanRel As String = rel.TrimEnd("\"c)
-                Dim fullPath As String = Path.Combine(installDir, cleanRel)
-                Try
-                    If isDir Then
-                        If Directory.Exists(fullPath) Then
-                            FolderInfoTipService.ClearAttributesRecursive(fullPath)
-                            Directory.Delete(fullPath, True)
-                            removed.Add(rel)
-                        End If
-                    Else
-                        If File.Exists(fullPath) Then
-                            Try
-                                File.SetAttributes(fullPath, FileAttributes.Normal)
-                            Catch
-                            End Try
-                            File.Delete(fullPath)
-                            removed.Add(rel)
-                        End If
-                    End If
-                Catch ex As Exception
-                    AppLogger.WriteError("SingleFileInstallerService", ex, "CleanupLegacyPowerShellArtifacts:" & fullPath)
-                End Try
-            Next
-
-            If removed.Count > 0 Then
-                AppLogger.Write("SingleFileInstallerService", String.Format("旧PS版不要ファイル整理完了: Dir={0}, Removed={1}", installDir, removed.Count), "INFO")
-            End If
-            Return removed
-        End Function
-
         Public Shared Function DetectExistingInstall(meta As InstallerPackageMetadata,
                                                      Optional overrideDefaultDir As String = "",
                                                      Optional skipSystemLookup As Boolean = False) As ExistingInstallInfo
@@ -458,13 +382,13 @@ Namespace Infrastructure
             If meta Is Nothing Then Return result
 
             If Not skipSystemLookup Then
-                ' 1. HKCU Uninstall レジストリから検出（最優先・ClickOnceキャッシュ領域は除外）
+                ' 1. HKCU Uninstall レジストリから検出（最優先）
                 Try
                     Using key As RegistryKey = Registry.CurrentUser.OpenSubKey(GetUninstallRegistryKeyPath(meta.AppId), False)
                         If key IsNot Nothing Then
                             Dim regLoc As String = TryCast(key.GetValue("InstallLocation"), String)
                             Dim regVer As String = TryCast(key.GetValue("DisplayVersion"), String)
-                            If Not String.IsNullOrWhiteSpace(regLoc) AndAlso Not IsClickOncePath(regLoc) AndAlso Directory.Exists(regLoc) Then
+                            If Not String.IsNullOrWhiteSpace(regLoc) AndAlso Directory.Exists(regLoc) Then
                                 Dim mf As InstalledAppManifest = LoadManifest(regLoc, meta.AppId)
                                 Dim exePath As String = Path.Combine(regLoc, meta.MainExeName)
                                 If mf IsNot Nothing OrElse File.Exists(exePath) Then
@@ -482,13 +406,13 @@ Namespace Infrastructure
                     AppLogger.WriteError("SingleFileInstallerService", ex, "DetectExistingInstall.Registry")
                 End Try
 
-                ' 2. 永続ポインタファイルから検出（ClickOnceキャッシュ領域は除外）
+                ' 2. 永続ポインタファイルから検出
                 Try
                     Dim ptrPath As String = GetInstallRecordPointerPath(meta.AppId)
                     If File.Exists(ptrPath) Then
                         Dim raw As String = EncodingHelper.ReadAllTextUtf8(ptrPath)
                         Dim ptr As InstallRecordPointer = JsonSerializer.Deserialize(Of InstallRecordPointer)(raw, _jsonOpts)
-                        If ptr IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(ptr.InstallDir) AndAlso Not IsClickOncePath(ptr.InstallDir) AndAlso Directory.Exists(ptr.InstallDir) Then
+                        If ptr IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(ptr.InstallDir) AndAlso Directory.Exists(ptr.InstallDir) Then
                             Dim mf As InstalledAppManifest = LoadManifest(ptr.InstallDir, meta.AppId)
                             Dim exePath As String = Path.Combine(ptr.InstallDir, meta.MainExeName)
                             If mf IsNot Nothing OrElse File.Exists(exePath) Then
@@ -507,11 +431,14 @@ Namespace Infrastructure
             End If
 
             ' 3. 既定インストールフォルダに既存ファイルがあるか検出
-            Dim defaultDir As String = If(String.IsNullOrWhiteSpace(overrideDefaultDir), GetDefaultInstallDir(meta.DefaultInstallFolderName), overrideDefaultDir)
+            Dim isPublicKind As Boolean = String.Equals(meta.TargetKind, "PublicApp", StringComparison.OrdinalIgnoreCase)
+            Dim defaultDir As String = If(String.IsNullOrWhiteSpace(overrideDefaultDir), GetDefaultInstallDir(meta.DefaultInstallFolderName, meta.TargetKind), overrideDefaultDir)
             If Not String.IsNullOrWhiteSpace(defaultDir) AndAlso Directory.Exists(defaultDir) Then
                 Dim mf As InstalledAppManifest = LoadManifest(defaultDir, meta.AppId)
                 Dim exePath As String = Path.Combine(defaultDir, meta.MainExeName)
-                If mf IsNot Nothing OrElse File.Exists(exePath) Then
+                Dim exeMatchesKind As Boolean = File.Exists(exePath) AndAlso
+                    (Not isPublicKind OrElse File.Exists(Path.Combine(defaultDir, ConfigService.EditionModeFileName)))
+                If mf IsNot Nothing OrElse exeMatchesKind Then
                     result.IsInstalled = True
                     result.InstallDir = defaultDir.TrimEnd("\"c)
                     result.Manifest = mf
@@ -532,6 +459,9 @@ Namespace Infrastructure
             Return result
         End Function
 
+        ''' <summary>
+        ''' Running・対象・Processesが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Public Shared Function FindRunningTargetProcesses(mainExeName As String, Optional installDir As String = "") As List(Of Process)
             Dim hits As New List(Of Process)()
             If String.IsNullOrWhiteSpace(mainExeName) Then Return hits
@@ -564,152 +494,8 @@ Namespace Infrastructure
         End Function
 
         ''' <summary>
-        ''' 旧 ClickOnce キャッシュ (\Apps\2.0\) から起動中の対象プロセスを検出する
+        ''' Close・Processes・Gracefullyについて例外を抑止しつつ安全に取得・実行を試みる。
         ''' </summary>
-        Public Shared Function FindRunningClickOnceProcesses(mainExeName As String) As List(Of Process)
-            Dim hits As New List(Of Process)()
-            If String.IsNullOrWhiteSpace(mainExeName) Then Return hits
-            Dim procName As String = Path.GetFileNameWithoutExtension(mainExeName)
-            Dim currentPid As Integer = Process.GetCurrentProcess().Id
-            Try
-                For Each p In Process.GetProcessesByName(procName)
-                    If p.Id = currentPid Then Continue For
-                    Try
-                        Dim modPath As String = p.MainModule?.FileName
-                        If IsClickOncePath(modPath) Then
-                            hits.Add(p)
-                        End If
-                    Catch
-                    End Try
-                Next
-            Catch
-            End Try
-            Return hits
-        End Function
-
-        Private Shared Function IsMatchingClickOnceShortcutFile(filePath As String, isGiga As Boolean) As Boolean
-            If String.IsNullOrWhiteSpace(filePath) Then Return False
-            Dim name As String = Path.GetFileName(filePath)
-            If Not name.EndsWith(".appref-ms", StringComparison.OrdinalIgnoreCase) Then Return False
-            Dim stem As String = Path.GetFileNameWithoutExtension(name)
-            If isGiga Then
-                Return stem.IndexOf("ギガファイル", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                       stem.IndexOf("GigaFile", StringComparison.OrdinalIgnoreCase) >= 0
-            End If
-            Dim isPhotoTools As Boolean = stem.IndexOf("PhotoTools", StringComparison.OrdinalIgnoreCase) >= 0
-            Dim isGigaName As Boolean = stem.IndexOf("ギガファイル", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                                        stem.IndexOf("GigaFile", StringComparison.OrdinalIgnoreCase) >= 0
-            Return isPhotoTools AndAlso Not isGigaName
-        End Function
-
-        ''' <summary>
-        ''' 旧 ClickOnce が作成したデスクトップ／スタートメニューの .appref-ms ショートカットを整理する
-        ''' </summary>
-        Public Shared Function CleanupLegacyClickOnceShortcuts(targetKind As String,
-                                                               Optional desktopDirOverride As String = "",
-                                                               Optional startMenuProgramsDirOverride As String = "") As List(Of String)
-            Dim removed As New List(Of String)()
-            Dim isGiga As Boolean = String.Equals(targetKind, "GigaFile", StringComparison.OrdinalIgnoreCase)
-            Dim desktopDir As String = If(String.IsNullOrWhiteSpace(desktopDirOverride),
-                                          Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                                          desktopDirOverride)
-            Dim programsDir As String = If(String.IsNullOrWhiteSpace(startMenuProgramsDirOverride),
-                                           Environment.GetFolderPath(Environment.SpecialFolder.Programs),
-                                           startMenuProgramsDirOverride)
-
-            Dim scanDirs As New List(Of String)()
-            If Not String.IsNullOrWhiteSpace(desktopDir) AndAlso Directory.Exists(desktopDir) Then
-                scanDirs.Add(desktopDir)
-            End If
-            If Not String.IsNullOrWhiteSpace(programsDir) AndAlso Directory.Exists(programsDir) Then
-                scanDirs.Add(programsDir)
-                Try
-                    For Each subDir In Directory.EnumerateDirectories(programsDir, "*", SearchOption.TopDirectoryOnly)
-                        Dim dirName As String = Path.GetFileName(subDir)
-                        If dirName.IndexOf("PhotoTools", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                           dirName.IndexOf("ギガファイル", StringComparison.OrdinalIgnoreCase) >= 0 Then
-                            scanDirs.Add(subDir)
-                        End If
-                    Next
-                Catch
-                End Try
-            End If
-
-            For Each dirPath In scanDirs
-                Try
-                    For Each f In Directory.EnumerateFiles(dirPath, "*.appref-ms", SearchOption.TopDirectoryOnly)
-                        If Not IsMatchingClickOnceShortcutFile(f, isGiga) Then Continue For
-                        Try
-                            File.Delete(f)
-                            removed.Add("旧ClickOnceショートカット削除: " & Path.GetFileName(f))
-                        Catch ex As Exception
-                            AppLogger.WriteError("SingleFileInstallerService", ex, "CleanupLegacyClickOnceShortcuts:" & f)
-                        End Try
-                    Next
-                Catch
-                End Try
-            Next
-
-            ' Start Menu 配下で空になった PhotoTools 以外の旧 ClickOnce サブフォルダがあれば整理
-            If Not String.IsNullOrWhiteSpace(programsDir) AndAlso Directory.Exists(programsDir) Then
-                Try
-                    For Each subDir In Directory.EnumerateDirectories(programsDir, "*", SearchOption.TopDirectoryOnly)
-                        Dim dirName As String = Path.GetFileName(subDir)
-                        If dirName.IndexOf("PhotoTools", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                           dirName.IndexOf("ギガファイル", StringComparison.OrdinalIgnoreCase) >= 0 Then
-                            If Directory.GetFileSystemEntries(subDir).Length = 0 Then
-                                Directory.Delete(subDir, False)
-                            End If
-                        End If
-                    Next
-                Catch
-                End Try
-            End If
-
-            Return removed
-        End Function
-
-        ''' <summary>
-        ''' Windows「インストールされているアプリ」に残存している旧 ClickOnce 登録を検出する
-        ''' </summary>
-        Public Shared Function FindLegacyClickOnceUninstallEntries(targetKind As String) As List(Of String)
-            Dim found As New List(Of String)()
-            Dim isGiga As Boolean = String.Equals(targetKind, "GigaFile", StringComparison.OrdinalIgnoreCase)
-            Try
-                Using rootKey As RegistryKey = Registry.CurrentUser.OpenSubKey("Software\Microsoft\Windows\CurrentVersion\Uninstall", False)
-                    If rootKey Is Nothing Then Return found
-                    For Each subName In rootKey.GetSubKeyNames()
-                        Try
-                            Using subKey As RegistryKey = rootKey.OpenSubKey(subName, False)
-                                If subKey Is Nothing Then Continue For
-                                Dim uninstallStr As String = If(TryCast(subKey.GetValue("UninstallString"), String), "")
-                                If uninstallStr.IndexOf("dfshim.dll", StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
-                                Dim dispName As String = If(TryCast(subKey.GetValue("DisplayName"), String), "")
-                                If String.IsNullOrWhiteSpace(dispName) Then Continue For
-                                Dim matches As Boolean
-                                If isGiga Then
-                                    matches = dispName.IndexOf("ギガファイル", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
-                                              dispName.IndexOf("GigaFile", StringComparison.OrdinalIgnoreCase) >= 0
-                                Else
-                                    matches = dispName.IndexOf("PhotoTools", StringComparison.OrdinalIgnoreCase) >= 0 AndAlso
-                                              dispName.IndexOf("ギガファイル", StringComparison.OrdinalIgnoreCase) < 0 AndAlso
-                                              dispName.IndexOf("GigaFile", StringComparison.OrdinalIgnoreCase) < 0
-                                End If
-                                If matches Then
-                                    Dim dispVer As String = If(TryCast(subKey.GetValue("DisplayVersion"), String), "")
-                                    Dim label As String = If(String.IsNullOrWhiteSpace(dispVer), dispName, String.Format("{0} (v{1})", dispName, dispVer))
-                                    found.Add(label)
-                                End If
-                            End Using
-                        Catch
-                        End Try
-                    Next
-                End Using
-            Catch
-            End Try
-            Return found
-        End Function
-
         Public Shared Function TryCloseProcessesGracefully(procs As IEnumerable(Of Process),
                                                            Optional timeoutMs As Integer = 5000,
                                                            Optional forceKillAfterTimeout As Boolean = True) As Boolean
@@ -771,6 +557,9 @@ Namespace Infrastructure
             Return True
         End Function
 
+        ''' <summary>
+        ''' インストール・ディレクトリについて入力値や前提条件の妥当性を検証する。
+        ''' </summary>
         Public Shared Function ValidateInstallDir(installDir As String) As String
             If String.IsNullOrWhiteSpace(installDir) Then
                 Return "インストール先フォルダを指定してください。"
@@ -790,12 +579,12 @@ Namespace Infrastructure
                String.Equals(full.TrimEnd("\"c), userProfile.TrimEnd("\"c), StringComparison.OrdinalIgnoreCase) Then
                 Return "ユーザーフォルダ直下にはインストールできません。サブフォルダを指定してください。"
             End If
-            If IsClickOncePath(full) Then
-                Return "ClickOnce キャッシュフォルダ (\Apps\2.0\) はインストール先に指定できません。D:\PhotoTools などの通常フォルダを指定してください。"
-            End If
             Return ""
         End Function
 
+        ''' <summary>
+        ''' インストール・更新についてメイン処理を実行する。
+        ''' </summary>
         Public Shared Function ExecuteInstallOrUpdate(payloadZipStream As Stream,
                                                       meta As InstallerPackageMetadata,
                                                       existing As ExistingInstallInfo,
@@ -914,7 +703,7 @@ Namespace Infrastructure
                     report(pct, "配置中: " & rel)
                 Next
 
-                ' 旧バージョンで管理されていた不要ファイルのみ整理（settings.ini・data\・旧PS資産・共存アプリのファイルは絶対に保護）
+                ' 旧バージョンで管理されていた不要ファイルのみ整理（settings.ini・data\・共存アプリのファイルは絶対に保護）
                 Dim newRelSet As New HashSet(Of String)(deployedRelPaths, StringComparer.OrdinalIgnoreCase)
                 Dim removedCount As Integer = 0
                 If previousManifest IsNot Nothing AndAlso previousManifest.ManagedFiles IsNot Nothing Then
@@ -937,12 +726,14 @@ Namespace Infrastructure
                 res.DeployedFileCount = deployedRelPaths.Count
                 res.RemovedObsoleteFileCount = removedCount
 
-                If opts.CleanupLegacyPsFiles Then
-                    report(78, "旧PowerShell版の不要ファイルを整理中（settings.ini・data等は保護）...")
-                    Dim removedLegacy As List(Of String) = CleanupLegacyPowerShellArtifacts(targetDir)
-                    If removedLegacy.Count > 0 Then
-                        res.RemovedLegacyPsItems.AddRange(removedLegacy)
-                        res.RegisteredItems.Add(String.Format("旧PowerShell版の不要ファイル {0} 件を整理（settings.ini・data等は保護）", removedLegacy.Count))
+                ' 配布版（PublicApp）は配布モード固定マーカー edition_mode.json を確実に配置
+                If String.Equals(meta.TargetKind, "PublicApp", StringComparison.OrdinalIgnoreCase) Then
+                    Dim editionMarkerPath As String = Path.Combine(targetDir, ConfigService.EditionModeFileName)
+                    If Not File.Exists(editionMarkerPath) Then
+                        EncodingHelper.WriteAllTextUtf8BomCrlf(editionMarkerPath, "{""Edition"":""ThirdParty""}")
+                    End If
+                    If Not deployedRelPaths.Any(Function(p) String.Equals(p, ConfigService.EditionModeFileName, StringComparison.OrdinalIgnoreCase)) Then
+                        deployedRelPaths.Add(ConfigService.EditionModeFileName)
                     End If
                 End If
 
@@ -973,13 +764,6 @@ Namespace Infrastructure
                     ElseIf previousManifest IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(previousManifest.StartMenuShortcutPath) Then
                         startMenuLnk = previousManifest.StartMenuShortcutPath
                     End If
-
-                    ' 旧 ClickOnce 版の .appref-ms ショートカットが残っていると旧パス (Apps\2.0) が起動するため自動で整理
-                    Dim removedClickOnceShortcuts As List(Of String) = CleanupLegacyClickOnceShortcuts(meta.TargetKind)
-                    If removedClickOnceShortcuts.Count > 0 Then
-                        res.RegisteredItems.AddRange(removedClickOnceShortcuts)
-                    End If
-                    res.LegacyClickOnceEntries = FindLegacyClickOnceUninstallEntries(meta.TargetKind)
 
                     If String.Equals(meta.TargetKind, "LegacyScanner", StringComparison.OrdinalIgnoreCase) Then
                         ' 独立過去データ補完ツールはOS右クリック連携等を変更せず共存導入
@@ -1074,6 +858,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' アンインストール・エントリについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Shared Sub RegisterUninstallEntry(meta As InstallerPackageMetadata,
                                                  installDir As String,
                                                  mainExePath As String,
@@ -1093,6 +880,9 @@ Namespace Infrastructure
             End Using
         End Sub
 
+        ''' <summary>
+        ''' アンインストール・エントリについてOS・レジストリ・管理テーブルから登録解除する。
+        ''' </summary>
         Public Shared Sub UnregisterUninstallEntry(appId As String)
             Try
                 Registry.CurrentUser.DeleteSubKeyTree(GetUninstallRegistryKeyPath(appId), False)
@@ -1100,6 +890,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' インストール・レコード・導入先ポインタについて現在の内容を保存する（エラー時はログ記録）。
+        ''' </summary>
         Private Shared Sub SaveInstallRecordPointer(appId As String, installDir As String, version As String)
             Try
                 Dim ptr As New InstallRecordPointer() With {
@@ -1115,6 +908,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' ディレクトリ・サイズ・Kbについて計算処理を行う。
+        ''' </summary>
         Private Shared Function CalculateDirectorySizeKb(dirPath As String) As Integer
             Try
                 Dim totalBytes As Long = 0
@@ -1140,6 +936,7 @@ Namespace Infrastructure
             Dim actions As New List(Of String)()
             Dim isGiga As Boolean = String.Equals(appId, AppIdGigaFile, StringComparison.OrdinalIgnoreCase)
             Dim isLegacy As Boolean = String.Equals(appId, AppIdLegacyScanner, StringComparison.OrdinalIgnoreCase)
+            Dim isPublic As Boolean = String.Equals(appId, AppIdPhotoToolsPublic, StringComparison.OrdinalIgnoreCase)
             Dim mf As InstalledAppManifest = LoadManifest(installDir, appId)
             Dim siblingManaged As HashSet(Of String) = GetSiblingManagedFiles(installDir, appId)
             AppLogger.Write("SingleFileInstallerService", String.Format("アンインストール開始: AppId={0}, Dir={1}, RemoveUserData={2}", appId, installDir, removeUserData), "INFO")
@@ -1162,7 +959,7 @@ Namespace Infrastructure
             ' 2. アプリショートカット削除
             Dim dummyMeta As New InstallerPackageMetadata() With {
                 .AppId = appId,
-                .TargetKind = If(isLegacy, "LegacyScanner", If(isGiga, "GigaFile", "App"))
+                .TargetKind = If(isLegacy, "LegacyScanner", If(isGiga, "GigaFile", If(isPublic, "PublicApp", "App")))
             }
             Dim shortcutCandidates As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
             shortcutCandidates.Add(GetAppDesktopShortcutPath(dummyMeta))
@@ -1199,12 +996,13 @@ Namespace Infrastructure
             Catch
             End Try
 
-            ' 4. 任意：ユーザー設定データ削除（%LocalAppData%\PhotoTools_Net のみ。D:\PhotoTools は絶対保護）
+            ' 4. 任意：ユーザー設定データ削除（%LocalAppData%\PhotoTools_Net または PhotoTools_Public のみ。D:\PhotoTools は絶対保護）
             If removeUserData Then
                 Try
                     Dim persistentDir As String = ConfigService.GetPersistentAppDataDir()
                     If Directory.Exists(persistentDir) AndAlso
-                       persistentDir.IndexOf("\PhotoTools_Net", StringComparison.OrdinalIgnoreCase) >= 0 Then
+                       (persistentDir.IndexOf("\PhotoTools_Net", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
+                        persistentDir.IndexOf("\PhotoTools_Public", StringComparison.OrdinalIgnoreCase) >= 0) Then
                         Directory.Delete(persistentDir, True)
                         actions.Add("ユーザー設定データ削除: " & persistentDir)
                     End If
@@ -1228,6 +1026,9 @@ Namespace Infrastructure
             Return actions
         End Function
 
+        ''' <summary>
+        ''' Managed・Cleanup・Scriptについて遅延実行または定期実行を予約する（外部アプリまたはエクスプローラーを起動・エラー時はログ記録）。
+        ''' </summary>
         Private Shared Sub ScheduleManagedCleanupScript(installDir As String,
                                                         mf As InstalledAppManifest,
                                                         appId As String,
@@ -1275,6 +1076,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Delete・ディレクトリ・安全処理について例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Sub TryDeleteDirectorySafe(dirPath As String)
             Try
                 If Not String.IsNullOrWhiteSpace(dirPath) AndAlso Directory.Exists(dirPath) Then

@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 GitHubUpdateService.vb
+'   GitHub Releases API から最新リリース情報を取得し、更新有無の比較・インストーラーダウンロード・自動適用を行う更新サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -9,6 +13,7 @@ Imports System.Linq
 Imports System.Net
 Imports System.Net.Http
 Imports System.Net.Http.Headers
+Imports System.Reflection
 Imports System.Text
 Imports System.Text.Json
 Imports System.Text.RegularExpressions
@@ -18,6 +23,9 @@ Imports PhotoTools.Core.Infrastructure
 
 Namespace Services
 
+    ''' <summary>
+    ''' GitHub Releases 確認結果（最新バージョン・更新有無・リリースノート・アセットURL）。
+    ''' </summary>
     Public Class GitHubUpdateCheckResult
         Public Property Success As Boolean = False
         Public Property Repository As String = ""
@@ -42,6 +50,9 @@ Namespace Services
         End Property
     End Class
 
+    ''' <summary>
+    ''' GitHub・Download・進捗（GitHubDownloadProgress）を表すクラス。
+    ''' </summary>
     Public Class GitHubDownloadProgress
         Public Property BytesReceived As Long
         Public Property TotalBytes As Long
@@ -54,6 +65,9 @@ Namespace Services
     ''' 更新元リポジトリは settings.ini とは分離した専用ファイル (github_update.json) に保存する。
     ''' </summary>
     Public NotInheritable Class GitHubUpdateService
+        ''' <summary>
+        ''' 静的ユーティリティクラス GitHubUpdateService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -64,10 +78,13 @@ Namespace Services
         Private Shared ReadOnly _versionExtractRegex As New Regex("(\d+\.\d+(?:\.\d+){0,2})", RegexOptions.Compiled)
         Private Shared ReadOnly _httpClient As HttpClient = CreateHttpClient()
 
+        ''' <summary>
+        ''' HTTP通信・クライアントについて新規に生成する。
+        ''' </summary>
         Private Shared Function CreateHttpClient() As HttpClient
             Dim client As New HttpClient()
             client.Timeout = TimeSpan.FromSeconds(20)
-            Dim verText As String = FormatVersionShort(ClickOnceUpdateService.GetCurrentRunningVersion())
+            Dim verText As String = FormatVersionShort(GetCurrentRunningVersion())
             client.DefaultRequestHeaders.UserAgent.Clear()
             client.DefaultRequestHeaders.UserAgent.Add(New ProductInfoHeaderValue("PhotoTools", verText))
             client.DefaultRequestHeaders.Accept.Clear()
@@ -75,6 +92,20 @@ Namespace Services
             Return client
         End Function
 
+        ''' <summary>
+        ''' 現在実行中のエントリアセンブリからバージョン情報を取得する。
+        ''' </summary>
+        Public Shared Function GetCurrentRunningVersion() As Version
+            Dim entryAsm As Assembly = Assembly.GetEntryAssembly()
+            If entryAsm IsNot Nothing AndAlso entryAsm.GetName().Version IsNot Nothing Then
+                Return entryAsm.GetName().Version
+            End If
+            Return New Version(1, 0, 0, 0)
+        End Function
+
+        ''' <summary>
+        ''' バージョン・Shortについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatVersionShort(v As Version) As String
             If v Is Nothing Then Return "1.0.0.0"
             Dim maj As Integer = Math.Max(0, v.Major)
@@ -84,10 +115,16 @@ Namespace Services
             Return String.Format("{0}.{1}.{2}.{3}", maj, min, bld, rev)
         End Function
 
+        ''' <summary>
+        ''' 設定・ファイル・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetConfigFilePath() As String
             Return Path.Combine(ConfigService.GetPersistentAppDataDir(), ConfigFileName)
         End Function
 
+        ''' <summary>
+        ''' Bundled・設定・ファイル・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetBundledConfigFilePath() As String
             Dim baseDir As String = If(AppDomain.CurrentDomain.BaseDirectory, "")
             If String.IsNullOrWhiteSpace(baseDir) Then Return ""
@@ -166,6 +203,9 @@ Namespace Services
             Return repo
         End Function
 
+        ''' <summary>
+        ''' Read・リポジトリ・ファイルについて例外を抑止しつつ安全に取得・実行を試みる（エラー時はログ記録）。
+        ''' </summary>
         Private Shared Function TryReadRepositoryFromFile(filePath As String) As String
             If String.IsNullOrWhiteSpace(filePath) OrElse Not File.Exists(filePath) Then Return ""
             Try
@@ -221,6 +261,9 @@ Namespace Services
             Return norm
         End Function
 
+        ''' <summary>
+        ''' リリース・バージョンについて文字列やデータを解析して構造化する。
+        ''' </summary>
         Public Shared Function ParseReleaseVersion(tagOrName As String) As Version
             If String.IsNullOrWhiteSpace(tagOrName) Then Return Nothing
             Dim m As Match = _versionExtractRegex.Match(tagOrName.Trim())
@@ -232,6 +275,9 @@ Namespace Services
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' バージョン・4について表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Public Shared Function NormalizeVersion4(v As Version) As Version
             If v Is Nothing Then Return New Version(0, 0, 0, 0)
             Return New Version(
@@ -241,6 +287,9 @@ Namespace Services
                 Math.Max(0, v.Revision))
         End Function
 
+        ''' <summary>
+        ''' Versionsについて対象同士の差分を比較する。
+        ''' </summary>
         Public Shared Function CompareVersions(leftVer As Version, rightVer As Version) As Integer
             Dim l As Version = NormalizeVersion4(leftVer)
             Dim r As Version = NormalizeVersion4(rightVer)
@@ -255,7 +304,7 @@ Namespace Services
             Optional ct As CancellationToken = Nothing) As Task(Of GitHubUpdateCheckResult)
 
             Dim result As New GitHubUpdateCheckResult()
-            result.CurrentVersion = NormalizeVersion4(ClickOnceUpdateService.GetCurrentRunningVersion())
+            result.CurrentVersion = NormalizeVersion4(GetCurrentRunningVersion())
 
             Dim repo As String = If(String.IsNullOrWhiteSpace(repositoryOverride), LoadRepository(True), NormalizeRepository(repositoryOverride))
             If String.IsNullOrWhiteSpace(repo) Then
@@ -339,6 +388,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Latest・リリース・JSONについて文字列やデータを解析して構造化する。
+        ''' </summary>
         Private Shared Sub ParseLatestReleaseJson(jsonBody As String, result As GitHubUpdateCheckResult)
             Using doc As JsonDocument = JsonDocument.Parse(jsonBody)
                 Dim root As JsonElement = doc.RootElement
@@ -386,6 +438,9 @@ Namespace Services
             End Using
         End Sub
 
+        ''' <summary>
+        ''' インストーラー・Assetについて候補の一致スコアを算出する。
+        ''' </summary>
         Private Shared Function ScoreInstallerAsset(assetName As String) As Integer
             Dim lower As String = assetName.ToLowerInvariant()
             If Not lower.EndsWith(".exe", StringComparison.Ordinal) Then Return -1
@@ -396,6 +451,9 @@ Namespace Services
             Return 30
         End Function
 
+        ''' <summary>
+        ''' JSON・文字列についてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadJsonString(el As JsonElement, propName As String) As String
             Dim p As JsonElement
             If el.TryGetProperty(propName, p) AndAlso p.ValueKind = JsonValueKind.String Then
@@ -496,6 +554,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Download・ステータスについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Shared Function FormatDownloadStatus(received As Long, total As Long, pct As Integer) As String
             Dim recMb As Double = received / (1024.0 * 1024.0)
             If total > 0 Then
@@ -505,6 +566,9 @@ Namespace Services
             Return String.Format("ダウンロード中... {0:0.0} MB", recMb)
         End Function
 
+        ''' <summary>
+        ''' ファイル・名称について禁止文字や不正文字を安全な文字列へ変換する。
+        ''' </summary>
         Private Shared Function SanitizeFileName(name As String) As String
             If String.IsNullOrWhiteSpace(name) Then Return ""
             Dim justName As String = Path.GetFileName(name.Trim())
@@ -514,6 +578,9 @@ Namespace Services
             Return justName
         End Function
 
+        ''' <summary>
+        ''' インストーラーについて外部アプリケーションまたは子画面を起動する（外部アプリまたはエクスプローラーを起動・エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function LaunchInstaller(installerPath As String) As Boolean
             If String.IsNullOrWhiteSpace(installerPath) OrElse Not File.Exists(installerPath) Then Return False
             Try
@@ -528,6 +595,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' URL・ブラウザについて対象フォルダ・画面・外部ツールを開く（外部アプリまたはエクスプローラーを起動・エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function OpenUrlInBrowser(url As String) As Boolean
             If String.IsNullOrWhiteSpace(url) Then Return False
             Dim u As Uri = Nothing

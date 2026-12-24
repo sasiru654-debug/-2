@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 FolderRenameDialog.vb
+'   日付フォルダ配下の子・孫フォルダ名変更プレビューを表示し、取込・RAW・現像後・Excel台帳・DB への一括連動リネームを実行するダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -13,12 +17,21 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 日付フォルダ配下の子・孫フォルダ名変更プレビューを表示し、取込・RAW・現像後・Excel台帳・DB への一括連動リネームを実行するダイアログ。
+    ''' </summary>
     Partial Public Class FolderRenameDialog
         Inherits Form
 
+        ''' <summary>
+        ''' コンボボックス・オプション・項目（ComboOptionItem）を表すクラス。
+        ''' </summary>
         Private Class ComboOptionItem
             Public Property Label As String = ""
             Public Property Value As Object
+            ''' <summary>
+            ''' デバッグや一覧表示向けの文字列表現を返す。
+            ''' </summary>
             Public Overrides Function ToString() As String
                 Return Label
             End Function
@@ -40,6 +53,9 @@ Namespace Forms
             End Get
         End Property
 
+        ''' <summary>
+        ''' FolderRenameDialog のインスタンスを初期化する（引数: dateKey、importDateDir、rawDateDir、devDateDir）。
+        ''' </summary>
         Public Sub New(dateKey As String,
                        importDateDir As String,
                        rawDateDir As String,
@@ -78,8 +94,12 @@ Namespace Forms
 
             InitOptionControls()
             BindPlansToGrid()
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' オプション・コントロール群について初期化する。
+        ''' </summary>
         Private Sub InitOptionControls()
             _isBinding = True
             Try
@@ -129,6 +149,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 現在選択中・オプション設定について対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetCurrentOptions() As FolderRenameOptions
             Dim opts As New FolderRenameOptions() With {
                 .KeepNumberPrefix = chkKeepNumberPrefix.Checked,
@@ -150,6 +173,9 @@ Namespace Forms
             Return opts
         End Function
 
+        ''' <summary>
+        ''' 変更計画一覧・一覧グリッドについてデータを画面コントロールへバインド表示する。
+        ''' </summary>
         Private Sub BindPlansToGrid()
             _isBinding = True
             Try
@@ -177,6 +203,9 @@ Namespace Forms
             UpdateSummaryAndButton()
         End Sub
 
+        ''' <summary>
+        ''' 一覧グリッド・Rows・Placeについて表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshGridRowsInPlace()
             If _plans Is Nothing OrElse dgvPlans Is Nothing Then Return
             _isBinding = True
@@ -197,6 +226,9 @@ Namespace Forms
             UpdateSummaryAndButton()
         End Sub
 
+        ''' <summary>
+        ''' 行・書式スタイルについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Sub ApplyRowStyle(row As DataGridViewRow, item As FolderRenamePlanItem)
             row.Cells(colProposedLeaf.Index).Style.BackColor = Color.FromArgb(254, 252, 232)
             row.Cells(colProposedLeaf.Index).Style.ForeColor = Color.FromArgb(15, 23, 42)
@@ -214,6 +246,9 @@ Namespace Forms
             End Select
         End Sub
 
+        ''' <summary>
+        ''' サマリー・ボタンについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateSummaryAndButton()
             Dim readyChecked As Integer = 0
             Dim problemChecked As Integer = 0
@@ -246,6 +281,9 @@ Namespace Forms
             btnExecute.Enabled = (readyChecked > 0)
         End Sub
 
+        ''' <summary>
+        ''' Pattern（cmbPattern）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub OnOptionChanged(sender As Object, e As EventArgs) Handles cmbPattern.SelectedIndexChanged, cmbMultiPerson.SelectedIndexChanged, chkKeepNumberPrefix.CheckedChanged, chkUseEventNameForChild.CheckedChanged
             If _isBinding OrElse _plans Is Nothing OrElse dgvPlans Is Nothing Then Return
             Dim opts As FolderRenameOptions = GetCurrentOptions()
@@ -262,6 +300,9 @@ Namespace Forms
             RefreshGridRowsInPlace()
         End Sub
 
+        ''' <summary>
+        ''' Reapply・全体（btnReapplyAll）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnReapplyAll_Click(sender As Object, e As EventArgs) Handles btnReapplyAll.Click
             Dim opts As FolderRenameOptions = GetCurrentOptions()
             FolderRenameService.RegenerateProposedNames(_plans, opts, _importDateDir, _rawDateDir, _devDateDir, overwriteManuallyEdited:=True)
@@ -271,6 +312,9 @@ Namespace Forms
             RefreshGridRowsInPlace()
         End Sub
 
+        ''' <summary>
+        ''' Select・Ready（btnSelectReady）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSelectReady_Click(sender As Object, e As EventArgs) Handles btnSelectReady.Click
             FolderRenameService.ValidatePlanList(_plans, _importDateDir, _rawDateDir, _devDateDir)
             For Each item In _plans
@@ -279,6 +323,9 @@ Namespace Forms
             RefreshGridRowsInPlace()
         End Sub
 
+        ''' <summary>
+        ''' Unselect・全体（btnUnselectAll）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnUnselectAll_Click(sender As Object, e As EventArgs) Handles btnUnselectAll.Click
             For Each item In _plans
                 item.IsSelected = False
@@ -286,6 +333,9 @@ Namespace Forms
             RefreshGridRowsInPlace()
         End Sub
 
+        ''' <summary>
+        ''' dgv・変更計画一覧・現在選択中・セル・Dirtyに関する処理を実行する。
+        ''' </summary>
         Private Sub dgvPlans_CurrentCellDirtyStateChanged(sender As Object, e As EventArgs) Handles dgvPlans.CurrentCellDirtyStateChanged
             If _isBinding Then Return
             If dgvPlans.IsCurrentCellDirty AndAlso dgvPlans.CurrentCell IsNot Nothing AndAlso dgvPlans.CurrentCell.ColumnIndex = colSelect.Index Then
@@ -293,6 +343,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 変更計画一覧（dgvPlans）のセル値変更時イベントを処理する。
+        ''' </summary>
         Private Sub dgvPlans_CellValueChanged(sender As Object, e As DataGridViewCellEventArgs) Handles dgvPlans.CellValueChanged
             If _isBinding OrElse e.RowIndex < 0 OrElse e.RowIndex >= _plans.Count Then Return
             Dim item As FolderRenamePlanItem = _plans(e.RowIndex)
@@ -316,6 +369,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Execute（btnExecute）のクリック時イベントを処理する（settings.ini へ保存・エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnExecute_Click(sender As Object, e As EventArgs) Handles btnExecute.Click
             dgvPlans.EndEdit()
             FolderRenameService.ValidatePlanList(_plans, _importDateDir, _rawDateDir, _devDateDir)

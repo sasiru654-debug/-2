@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 ExcelLedgerService.vb
+'   撮影データ管理用の Excel 台帳（.xlsx）の生成・増分更新・セル書式整備・全ルート再スキャン同期を行う台帳サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -20,10 +24,13 @@ Namespace Services
     ''' Excel COM 非依存・外部 NuGet ゼロの OpenXML 22列高速台帳エンジン（REV-66/67 100% 互換）。
     ''' ・A〜V列（O/P/Q ベースパス分離 + T/U/V HYPERLINK数式列）
     ''' ・旧18列フルパス台帳の自動移行
-    ''' ・readOnlyRecommended + OS名前付きMutex（PowerShell版と同一名）+ 指数バックオフ10回リトライ + 閲覧用コピー自動出力
+    ''' ・readOnlyRecommended + OS名前付きMutex + 指数バックオフ10回リトライ + 閲覧用コピー自動出力
     ''' ・全8ルート横断スキャンによる未現像補完・空欄補完・リンク切れ自動修復（セルフヒーリング）
     ''' </summary>
     Public NotInheritable Class ExcelLedgerService
+        ''' <summary>
+        ''' 静的ユーティリティクラス ExcelLedgerService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -43,6 +50,9 @@ Namespace Services
             20, 36, 36, 36
         }
 
+        ''' <summary>
+        ''' ビューア・Copy・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetViewerCopyPath(xlsxPath As String) As String
             If String.IsNullOrWhiteSpace(xlsxPath) Then Return String.Empty
             Dim dir As String = Path.GetDirectoryName(xlsxPath)
@@ -54,6 +64,9 @@ Namespace Services
             Return If(String.IsNullOrWhiteSpace(dir), viewerFile, Path.Combine(dir, viewerFile))
         End Function
 
+        ''' <summary>
+        ''' Mutex・名称について計算値を算出する。
+        ''' </summary>
         Public Shared Function ComputeMutexName(xlsxPath As String) As String
             Dim normKey As String = xlsxPath
             Try
@@ -68,6 +81,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' 管理台帳・Lockについてメイン処理を実行する。
+        ''' </summary>
         Public Shared Function ExecuteWithLedgerLock(Of T)(xlsxPath As String, action As Func(Of T), Optional timeoutMs As Integer = 15000) As T
             Dim mutexName As String = ComputeMutexName(xlsxPath)
             Dim acquired As Boolean = False
@@ -93,6 +109,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Rowsについてデータを読み取る。
+        ''' </summary>
         Public Shared Function ReadRows(xlsxPath As String, Optional cfg As AppConfig = Nothing) As List(Of LedgerRow)
             Dim rows As New List(Of LedgerRow)()
             If String.IsNullOrWhiteSpace(xlsxPath) OrElse Not File.Exists(xlsxPath) Then Return rows
@@ -214,6 +233,9 @@ Namespace Services
             Return rows
         End Function
 
+        ''' <summary>
+        ''' Rowsについてデータを書き出す。
+        ''' </summary>
         Public Shared Function WriteRows(xlsxPath As String, rows As List(Of LedgerRow)) As Boolean
             If String.IsNullOrWhiteSpace(xlsxPath) Then Throw New ArgumentException("ExcelPath が空です。", NameOf(xlsxPath))
             Dim dir As String = Path.GetDirectoryName(xlsxPath)
@@ -257,6 +279,9 @@ Namespace Services
                                                    End Function)
         End Function
 
+        ''' <summary>
+        ''' ビューア・Copyについて関連データや画面状態を同期する（Excel台帳と連携）。
+        ''' </summary>
         Public Shared Function SyncViewerCopy(xlsxPath As String) As Boolean
             Dim viewerPath As String = GetViewerCopyPath(xlsxPath)
             If String.IsNullOrWhiteSpace(viewerPath) OrElse Not File.Exists(xlsxPath) Then Return False
@@ -269,6 +294,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Upsert・写真・写真情報・Rowsに関する処理を実行する（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Sub UpsertPhotoInfoRows(doc As PhotoInfoDocument, pair As FolderPair, cfg As AppConfig)
             If doc Is Nothing OrElse pair Is Nothing OrElse cfg Is Nothing OrElse String.IsNullOrWhiteSpace(cfg.ExcelPath) Then Return
             Dim rows As List(Of LedgerRow) = ReadRows(cfg.ExcelPath, cfg)
@@ -317,6 +345,9 @@ Namespace Services
             WriteRows(cfg.ExcelPath, rows)
         End Sub
 
+        ''' <summary>
+        ''' Paths・After・Moveについて状態を最新の内容へ更新する。
+        ''' </summary>
         Public Shared Sub UpdatePathsAfterMove(oldDateRel As String, newImportBase As String, newDevBase As String, newRawBase As String, cfg As AppConfig)
             If String.IsNullOrWhiteSpace(oldDateRel) OrElse cfg Is Nothing OrElse String.IsNullOrWhiteSpace(cfg.ExcelPath) OrElse Not File.Exists(cfg.ExcelPath) Then Return
             Dim rows As List(Of LedgerRow) = ReadRows(cfg.ExcelPath, cfg)
@@ -344,16 +375,34 @@ Namespace Services
             Dim index As New AllRootsIndex()
             If cfg Is Nothing Then Return index
 
-            Dim rootSpecs As New List(Of Tuple(Of String, String, Boolean, Integer))() From {
-                Tuple.Create(cfg.DevelopedRoot, "Dev", False, 10),
-                Tuple.Create(cfg.DevelopedArchiveRoot, "Dev", True, 20),
-                Tuple.Create(cfg.ImportRoot2, "Import", False, 10),
-                Tuple.Create(cfg.ImportRoot1, "Import", False, 20),
-                Tuple.Create(cfg.ImportArchiveRoot, "Import", True, 30),
-                Tuple.Create(cfg.RawSaveRoot2, "Raw", False, 10),
-                Tuple.Create(cfg.RawSaveRoot, "Raw", False, 20),
-                Tuple.Create(cfg.RawArchiveRoot, "Raw", True, 30)
-            }
+            Dim rootSpecs As New List(Of Tuple(Of String, String, Boolean, Integer))()
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If cfg.EnableDevelopWorkflow Then
+                rootSpecs.Add(Tuple.Create(cfg.DevelopedRoot, "Dev", False, 10))
+                ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+                If cfg.EnableArchiveWorkflow Then
+                    rootSpecs.Add(Tuple.Create(cfg.DevelopedArchiveRoot, "Dev", True, 20))
+                End If
+            End If
+            If cfg.IsWorkingStageEnabled Then
+                rootSpecs.Add(Tuple.Create(cfg.ImportRoot2, "Import", False, 10))
+            End If
+            rootSpecs.Add(Tuple.Create(cfg.ImportRoot1, "Import", False, 20))
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If cfg.EnableArchiveWorkflow Then
+                rootSpecs.Add(Tuple.Create(cfg.ImportArchiveRoot, "Import", True, 30))
+            End If
+            ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+            If cfg.EnableRawWorkflow Then
+                If cfg.IsWorkingStageEnabled Then
+                    rootSpecs.Add(Tuple.Create(cfg.RawSaveRoot2, "Raw", False, 10))
+                End If
+                rootSpecs.Add(Tuple.Create(cfg.RawSaveRoot, "Raw", False, 20))
+                ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+                If cfg.EnableArchiveWorkflow Then
+                    rootSpecs.Add(Tuple.Create(cfg.RawArchiveRoot, "Raw", True, 30))
+                End If
+            End If
 
             For Each spec In rootSpecs
                 Dim rootPath As String = ConfigService.NormalizeDirPath(spec.Item1)
@@ -380,6 +429,9 @@ Namespace Services
             Return index
         End Function
 
+        ''' <summary>
+        ''' 完全・Backfill・HealについてUIスレッド同期またはコールバック呼び出しを行う。
+        ''' </summary>
         Public Shared Function InvokeFullBackfillAndHeal(cfg As AppConfig, Optional progressLog As Action(Of String) = Nothing) As BackfillHealResult
             Dim result As New BackfillHealResult()
             If cfg Is Nothing OrElse String.IsNullOrWhiteSpace(cfg.ExcelPath) Then Return result
@@ -515,7 +567,13 @@ Namespace Services
                 index.ImportByRel.TryGetValue(rel, impEntry)
                 index.RawByRel.TryGetValue(rel, rawEntry)
 
-                Dim primaryFolder As String = If(devEntry IsNot Nothing, devEntry.FullFolderPath, If(impEntry IsNot Nothing, impEntry.FullFolderPath, rawEntry.FullFolderPath))
+                Dim primaryFolder As String
+                ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                If cfg.EnableDevelopWorkflow Then
+                    primaryFolder = If(devEntry IsNot Nothing, devEntry.FullFolderPath, If(impEntry IsNot Nothing, impEntry.FullFolderPath, rawEntry.FullFolderPath))
+                Else
+                    primaryFolder = If(impEntry IsNot Nothing, impEntry.FullFolderPath, If(devEntry IsNot Nothing, devEntry.FullFolderPath, rawEntry.FullFolderPath))
+                End If
                 Dim doc As PhotoInfoDocument = PhotoInfoService.Read(primaryFolder)
                 If String.IsNullOrWhiteSpace(doc.EventName) Then
                     Dim sc As SceneDocument = SceneService.ResolveForFolder(primaryFolder)
@@ -574,6 +632,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' 有効・Shoot・撮影日・文字列が条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsValidShootDateText(rawDate As String) As Boolean
             If String.IsNullOrWhiteSpace(rawDate) Then Return False
             Dim s As String = rawDate.Trim()
@@ -597,6 +658,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Shoot・撮影日・Rel・パスについて対象パスや設定値を解決する。
+        ''' </summary>
         Public Shared Function ResolveShootDateFromRelPath(relPath As String) As String
             If String.IsNullOrWhiteSpace(relPath) Then Return String.Empty
             Dim parts As String() = relPath.Trim().Trim("\"c, "/"c).Split(New Char() {"\"c, "/"c}, StringSplitOptions.RemoveEmptyEntries)
@@ -609,6 +673,9 @@ Namespace Services
             Return String.Empty
         End Function
 
+        ''' <summary>
+        ''' Shoot・撮影日・Any・パスについて対象パスや設定値を解決する。
+        ''' </summary>
         Public Shared Function ResolveShootDateFromAnyPath(ParamArray paths As String()) As String
             If paths Is Nothing Then Return String.Empty
             For Each p In paths
@@ -619,6 +686,9 @@ Namespace Services
             Return String.Empty
         End Function
 
+        ''' <summary>
+        ''' 空・Metadata・行が条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsEmptyMetadataRow(r As LedgerRow) As Boolean
             If r Is Nothing Then Return False
             If String.Equals(If(r.SentStatus, "").Trim(), "送付済み", StringComparison.Ordinal) OrElse
@@ -635,6 +705,9 @@ Namespace Services
                    String.IsNullOrWhiteSpace(r.GigaFileLink)
         End Function
 
+        ''' <summary>
+        ''' Rel・被写体（人物）・キーについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Function BuildRelPersonKey(r As LedgerRow) As String
             If r Is Nothing Then Return String.Empty
             Dim rel As String = If(r.RelativePath, "").Trim().Trim("\"c, "/"c)
@@ -643,6 +716,9 @@ Namespace Services
             Return rel.ToLowerInvariant() & "|" & pIdx
         End Function
 
+        ''' <summary>
+        ''' Extract・基準・Rel・基準・Columnsについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryExtractBaseAndRelFromBaseColumns(r As LedgerRow, ByRef extractedBase As String, ByRef extractedRel As String) As Boolean
             extractedBase = ""
             extractedRel = ""
@@ -655,6 +731,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' Extract・基準・Rel・パスについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryExtractBaseAndRelFromPath(fullPath As String, ByRef extractedBase As String, ByRef extractedRel As String) As Boolean
             extractedBase = ""
             extractedRel = ""
@@ -687,6 +766,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' 基準・After・Rel・Repairについて不要データや文字列をクレンジングする。
+        ''' </summary>
         Private Shared Function CleanBaseAfterRelRepair(rawBase As String, repairedRel As String) As String
             If String.IsNullOrWhiteSpace(rawBase) Then Return String.Empty
             Dim norm As String = ConfigService.NormalizeDirPath(rawBase)
@@ -702,6 +784,9 @@ Namespace Services
             Return norm
         End Function
 
+        ''' <summary>
+        ''' 単体・基準・列について欠損・不整合データを自動修復する。
+        ''' </summary>
         Private Shared Sub HealSingleBaseColumn(ByRef currentBase As String, relPath As String, map As Dictionary(Of String, RootResolvedEntry), res As BackfillHealResult)
             Dim resolved As RootResolvedEntry = Nothing
             Dim found As Boolean = map.TryGetValue(relPath, resolved)
@@ -726,6 +811,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' ルート・Into・インデックスについてフォルダやデータを走査・スキャンする（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Sub ScanRootIntoIndex(rootPath As String, isArchive As Boolean, priority As Integer, targetDict As Dictionary(Of String, RootResolvedEntry), allRels As HashSet(Of String))
             Dim baseDirs As New List(Of String)()
             If isArchive Then
@@ -766,6 +854,9 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' エントリについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Private Shared Sub RegisterEntry(relPath As String, baseDir As String, fullPath As String, priority As Integer, dict As Dictionary(Of String, RootResolvedEntry), allRels As HashSet(Of String))
             allRels.Add(relPath)
             Dim existing As RootResolvedEntry = Nothing
@@ -779,6 +870,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' 安全・Get・Directoriesに関する処理を実行する。
+        ''' </summary>
         Private Shared Function SafeGetDirectories(pathDir As String) As String()
             Try
                 Return Directory.GetDirectories(pathDir)
@@ -787,6 +881,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' 相対・Suffixについて不要な接頭辞・記号を取り除く。
+        ''' </summary>
         Private Shared Function StripRelativeSuffix(rawPath As String, relPath As String) As String
             If String.IsNullOrWhiteSpace(rawPath) Then Return String.Empty
             Dim norm As String = ConfigService.NormalizeDirPath(rawPath)
@@ -799,6 +896,9 @@ Namespace Services
             Return norm
         End Function
 
+        ''' <summary>
+        ''' 基準・Relについて複数要素を結合する。
+        ''' </summary>
         Public Shared Function JoinBaseAndRel(basePath As String, relPath As String) As String
             Dim b As String = If(basePath, "").Trim()
             Dim r As String = If(relPath, "").Trim().TrimStart("\"c, "/"c)
@@ -806,6 +906,9 @@ Namespace Services
             Return If(b.EndsWith("\"), b & r, b & "\" & r)
         End Function
 
+        ''' <summary>
+        ''' Hyperlink・数式について必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Function BuildHyperlinkFormula(baseCol As String, relCol As String, rowNum As Integer) As String
             Dim bRef As String = baseCol & rowNum.ToString()
             Dim rRef As String = relCol & rowNum.ToString()
@@ -813,6 +916,9 @@ Namespace Services
             Return "IF(AND(" & bRef & "<>""""," & rRef & "<>""""),HYPERLINK(" & combinedExpr & "," & combinedExpr & "),"""")"
         End Function
 
+        ''' <summary>
+        ''' Open・XML・Xlsxについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Sub BuildOpenXmlXlsx(destPath As String, rows As List(Of LedgerRow))
             If File.Exists(destPath) Then File.Delete(destPath)
             Using zip As ZipArchive = ZipFile.Open(destPath, ZipArchiveMode.Create)
@@ -946,6 +1052,9 @@ Namespace Services
             End Using
         End Sub
 
+        ''' <summary>
+        ''' ZIP書庫・エントリについてデータを書き出す。
+        ''' </summary>
         Private Shared Sub WriteZipEntry(zip As ZipArchive, entryName As String, xmlText As String)
             Dim entry As ZipArchiveEntry = zip.CreateEntry(entryName, CompressionLevel.Fastest)
             Using sw As New StreamWriter(entry.Open(), EncodingHelper.Utf8NoBom)
@@ -953,6 +1062,9 @@ Namespace Services
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Inline・Str・セルについてデータを書き出す。
+        ''' </summary>
         Private Shared Sub WriteInlineStrCell(xw As XmlWriter, cellRef As String, value As String, styleIdx As String)
             xw.WriteStartElement("c")
             xw.WriteAttributeString("r", cellRef)
@@ -970,6 +1082,9 @@ Namespace Services
             xw.WriteEndElement()
         End Sub
 
+        ''' <summary>
+        ''' 数式・セルについてデータを書き出す。
+        ''' </summary>
         Private Shared Sub WriteFormulaCell(xw As XmlWriter, cellRef As String, formula As String, cachedValue As String, styleIdx As String)
             xw.WriteStartElement("c")
             xw.WriteAttributeString("r", cellRef)
@@ -980,6 +1095,9 @@ Namespace Services
             xw.WriteEndElement()
         End Sub
 
+        ''' <summary>
+        ''' XML・文字列について不要データや文字列をクレンジングする。
+        ''' </summary>
         Public Shared Function CleanXmlText(text As String) As String
             If String.IsNullOrEmpty(text) Then Return String.Empty
             Dim sb As New StringBuilder(text.Length)
@@ -1011,6 +1129,9 @@ Namespace Services
             Return sb.ToString()
         End Function
 
+        ''' <summary>
+        ''' Col・名称について対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetColName(colIndex1Based As Integer) As String
             Dim name As String = ""
             Dim n As Integer = colIndex1Based
@@ -1022,6 +1143,9 @@ Namespace Services
             Return name
         End Function
 
+        ''' <summary>
+        ''' Col・インデックスについて文字列やデータを解析して構造化する。
+        ''' </summary>
         Public Shared Function ParseColIndex(cellRef As String) As Integer
             If String.IsNullOrWhiteSpace(cellRef) Then Return 0
             Dim sum As Integer = 0

@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 XAccountTextExtractor.vb
+'   フォルダ名・テキストファイル・メモ等から正規表現で X（@ID / URL）・被写体名・作品キャラ候補を抽出するテキスト解析サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -11,6 +15,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Services
 
+    ''' <summary>
+    ''' テキスト・フォルダ名からの Xアカウント・被写体名・キャラ名抽出結果。
+    ''' </summary>
     Public Class TextExtractionResult
         Public Property ExtractedHandles As List(Of String) = New List(Of String)()
         Public Property EstimatedName As String = ""
@@ -21,6 +28,9 @@ Namespace Services
     ''' ファイル名・フォルダ名・任意テキスト・.url/.lnk・OCR生テキストから X アカウント (@handle) を抽出するユーティリティ。
     ''' </summary>
     Public NotInheritable Class XAccountTextExtractor
+        ''' <summary>
+        ''' 静的ユーティリティクラス XAccountTextExtractor の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -59,6 +69,9 @@ Namespace Services
 
         Private Shared ReadOnly PureHandleRegex As New Regex("^[A-Za-z0-9_]{1,15}$", RegexOptions.Compiled)
 
+        ''' <summary>
+        ''' 文字列・Readable・拡張子が条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsTextReadableExtension(ext As String) As Boolean
             If String.IsNullOrWhiteSpace(ext) Then Return False
             Dim norm As String = ext.Trim()
@@ -66,6 +79,9 @@ Namespace Services
             Return TextExtensions.Contains(norm)
         End Function
 
+        ''' <summary>
+        ''' 有効・厳格・ハンドルが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsValidStrictHandle(raw As String) As Boolean
             If String.IsNullOrWhiteSpace(raw) Then Return False
             Dim clean As String = raw.Trim().TrimStart("@"c, "＠"c)
@@ -76,6 +92,9 @@ Namespace Services
             Return True
         End Function
 
+        ''' <summary>
+        ''' 厳格・ハンドルについて表記ゆれ・パス形式を正規化する（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function NormalizeStrictHandle(raw As String) As String
             Dim norm As String = PhotoInfoService.NormalizeXAccount(raw)
             If String.IsNullOrWhiteSpace(norm) Then Return ""
@@ -84,6 +103,9 @@ Namespace Services
             Return "@" & bare
         End Function
 
+        ''' <summary>
+        ''' 名称・文字列について対象から必要な情報を抽出する。
+        ''' </summary>
         Public Shared Function ExtractFromNameString(nameOrPath As String) As TextExtractionResult
             Dim res As New TextExtractionResult()
             If String.IsNullOrWhiteSpace(nameOrPath) Then Return res
@@ -103,6 +125,9 @@ Namespace Services
             Return res
         End Function
 
+        ''' <summary>
+        ''' ファイルについて対象から必要な情報を抽出する。
+        ''' </summary>
         Public Shared Function ExtractFromFile(fullPath As String) As TextExtractionResult
             Dim res As New TextExtractionResult()
             If String.IsNullOrWhiteSpace(fullPath) OrElse Not File.Exists(fullPath) Then Return res
@@ -147,6 +172,9 @@ Namespace Services
             Return res
         End Function
 
+        ''' <summary>
+        ''' Handles・文字列について対象から必要な情報を抽出する。
+        ''' </summary>
         Public Shared Function ExtractHandlesFromText(rawText As String, Optional isOcrText As Boolean = False) As List(Of String)
             Dim result As New List(Of String)()
             If String.IsNullOrWhiteSpace(rawText) Then Return result
@@ -191,6 +219,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' Estimate・名称・文字列・内容に関する処理を実行する（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function EstimateNameFromTextContent(rawText As String, extractedHandles As List(Of String)) As String
             If String.IsNullOrWhiteSpace(rawText) Then Return ""
             Dim lines As String() = rawText.Split(New String() {ControlChars.CrLf, ControlChars.Lf}, StringSplitOptions.RemoveEmptyEntries)
@@ -227,6 +258,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 文字列・自動・Encodingについてデータを読み取る。
+        ''' </summary>
         Public Shared Function ReadTextWithAutoEncoding(fullPath As String, Optional maxBytes As Integer = 524288) As String
             Try
                 Dim fi As New FileInfo(fullPath)
@@ -269,6 +303,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Printable・Ascii・Binaryについて対象から必要な情報を抽出する。
+        ''' </summary>
         Private Shared Function ExtractPrintableAsciiFromBinary(fullPath As String, maxBytes As Integer) As String
             Try
                 Dim fi As New FileInfo(fullPath)
@@ -294,6 +331,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' 有効について項目を追加する。
+        ''' </summary>
         Private Shared Sub AddIfValid(rawBare As String, seen As HashSet(Of String), result As List(Of String))
             If Not IsValidStrictHandle(rawBare) Then Return
             Dim formatted As String = "@" & rawBare.Trim().TrimStart("@"c, "＠"c)
@@ -302,6 +342,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' 完全・幅・Asciiについて表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Private Shared Function NormalizeFullWidthAscii(src As String) As String
             If String.IsNullOrEmpty(src) Then Return ""
             Dim sb As New StringBuilder(src.Length)
@@ -318,6 +361,9 @@ Namespace Services
             Return sb.ToString()
         End Function
 
+        ''' <summary>
+        ''' Truncate・Snippetに関する処理を実行する。
+        ''' </summary>
         Public Shared Function TruncateSnippet(src As String, maxLen As Integer) As String
             If String.IsNullOrWhiteSpace(src) Then Return ""
             Dim oneLine As String = Regex.Replace(src.Trim(), "[\r\n\t]+", " ")

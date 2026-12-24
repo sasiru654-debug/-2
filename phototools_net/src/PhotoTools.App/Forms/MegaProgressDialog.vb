@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 MegaProgressDialog.vb
+'   単一フォルダの MEGA 共有リンク取得進捗・ログ表示および中断制御を行う進捗ダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.ComponentModel
@@ -10,6 +14,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 単一フォルダの MEGA 共有リンク取得進捗・ログ表示および中断制御を行う進捗ダイアログ。
+    ''' </summary>
     Public Class MegaProgressDialog
 
         Private ReadOnly _folderPath As String
@@ -20,18 +27,28 @@ Namespace Forms
         <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
         Public Property ExportResult As MegaExportResult = Nothing
 
+        ''' <summary>
+        ''' MegaProgressDialog のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _folderPath = ""
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' MegaProgressDialog のインスタンスを初期化する（引数: folderPath、cfg）。
+        ''' </summary>
         Public Sub New(folderPath As String, cfg As AppConfig)
             _folderPath = If(folderPath, "")
             _cfg = If(cfg, ConfigService.Load())
             InitializeComponent()
+            PhotoTools.Core.Infrastructure.UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' ログについて末尾へ追記する。
+        ''' </summary>
         Private Sub AppendLog(line As String)
             If IsDisposed OrElse Disposing Then Return
             If InvokeRequired Then
@@ -46,6 +63,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' MegaProgressDialog 画面の初回表示完了時に後続の初期処理を実行する。
+        ''' </summary>
         Private Async Sub MegaProgressDialog_Shown(sender As Object, e As EventArgs) Handles MyBase.Shown
             _cts = New CancellationTokenSource()
             Using MegaBackgroundQueueService.BeginBusyScope()
@@ -74,6 +94,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Cancel・Op（btnCancelOp）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCancelOp_Click(sender As Object, e As EventArgs) Handles btnCancelOp.Click
             If btnCancelOp.Text = "閉じる" Then
                 DialogResult = DialogResult.Cancel
@@ -86,6 +109,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' MegaProgressDialog 画面を閉じた後にイベント購読解除とリソース解放を行う。
+        ''' </summary>
         Private Sub MegaProgressDialog_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
             If _cts IsNot Nothing Then _cts.Dispose()
         End Sub

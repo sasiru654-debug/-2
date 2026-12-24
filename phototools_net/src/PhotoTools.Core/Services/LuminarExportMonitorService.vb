@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 LuminarExportMonitorService.vb
+'   Luminar Neo の書き出しフォルダ・プロセス稼働・音声/静止完了を監視し、書き出されたJPEGを元フォルダ構造へ自動仕分け＆完了後電源制御するサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -53,13 +57,20 @@ Namespace Services
         Private Const WriteBusyThresholdBytesPerSec As Double = 32768.0
         Private Const AudioPeakActiveThreshold As Single = 0.0025F
 
+        ''' <summary>
+        ''' LuminarActivitySampler のインスタンスを初期化する（引数: configuredExePath）。
+        ''' </summary>
         Public Sub New(Optional configuredExePath As String = "")
             _configuredExePath = If(configuredExePath, "").Trim()
         End Sub
 
+        ''' <summary>
+        ''' 状態を初期値へリセットする。
+        ''' </summary>
         Public Sub Reset()
             _prevCpuByPid.Clear()
             _prevWriteByPid.Clear()
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _pdhLock
                 ClosePdhGpuQueryLocked()
                 _gpuMissingPidStreak = 0
@@ -67,23 +78,36 @@ Namespace Services
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' 使用中のコントロール・タイマー・イベント購読・アンマネージリソースを安全に解放する。
+        ''' </summary>
         Public Sub Dispose() Implements IDisposable.Dispose
             Dispose(True)
             GC.SuppressFinalize(Me)
         End Sub
 
+        ''' <summary>
+        ''' 使用中のコントロール・タイマー・イベント購読・アンマネージリソースを安全に解放する。
+        ''' </summary>
         Protected Overridable Sub Dispose(disposing As Boolean)
             If _disposed Then Return
             _disposed = True
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _pdhLock
                 ClosePdhGpuQueryLocked()
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' Finalizeに関する処理を実行する。
+        ''' </summary>
         Protected Overrides Sub Finalize()
             Dispose(False)
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像に関する処理を実行する。
+        ''' </summary>
         Public Function Sample() As LuminarActivitySnapshot
             Dim nowUtc As DateTime = DateTime.UtcNow
             Dim snap As New LuminarActivitySnapshot() With {
@@ -202,6 +226,7 @@ Namespace Services
             If alivePids.Count > 0 Then
                 SampleLuminarGpuPercent(alivePids, nowUtc, gpuAvailable, gpuPercent)
             Else
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _pdhLock
                     _gpuMissingPidStreak = 0
                 End SyncLock
@@ -229,6 +254,9 @@ Namespace Services
             Return snap
         End Function
 
+        ''' <summary>
+        ''' Prune・Dead・Pidsに関する処理を実行する。
+        ''' </summary>
         Private Shared Sub PruneDeadPids(Of T)(dict As Dictionary(Of Integer, T), alivePids As HashSet(Of Integer))
             If dict.Count = 0 Then Return
             Dim toRemove As New List(Of Integer)()
@@ -247,6 +275,9 @@ Namespace Services
         Private Const TH32CS_SNAPPROCESS As UInteger = &H2UI
         Private Shared ReadOnly INVALID_HANDLE_VALUE As New IntPtr(-1)
 
+        ''' <summary>
+        ''' PROCESSENTRY・32・W（PROCESSENTRY32W）を表す構造体。
+        ''' </summary>
         <StructLayout(LayoutKind.Sequential, CharSet:=CharSet.Unicode)>
         Private Structure PROCESSENTRY32W
             Public dwSize As UInteger
@@ -262,22 +293,37 @@ Namespace Services
             Public szExeFile As String
         End Structure
 
+        ''' <summary>
+        ''' Windows ネイティブ API「CreateToolhelp32Snapshot」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("kernel32.dll", SetLastError:=True)>
         Private Shared Function CreateToolhelp32Snapshot(dwFlags As UInteger, th32ProcessID As UInteger) As IntPtr
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「Process32FirstW」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("kernel32.dll", EntryPoint:="Process32FirstW", SetLastError:=True, CharSet:=CharSet.Unicode)>
         Private Shared Function Process32FirstW(hSnapshot As IntPtr, ByRef lppe As PROCESSENTRY32W) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「Process32NextW」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("kernel32.dll", EntryPoint:="Process32NextW", SetLastError:=True, CharSet:=CharSet.Unicode)>
         Private Shared Function Process32NextW(hSnapshot As IntPtr, ByRef lppe As PROCESSENTRY32W) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「CloseHandle」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("kernel32.dll", SetLastError:=True)>
         Private Shared Function CloseHandle(hObject As IntPtr) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Expand・Descendant・Pidsに関する処理を実行する。
+        ''' </summary>
         Private Shared Function ExpandWithDescendantPids(rootPids As HashSet(Of Integer)) As HashSet(Of Integer)
             Dim result As New HashSet(Of Integer)(rootPids)
             If rootPids Is Nothing OrElse rootPids.Count = 0 Then Return result
@@ -335,6 +381,9 @@ Namespace Services
         Private Const PDH_CSTATUS_NEW_DATA As UInteger = 1UI
         Private Const GpuEngineCounterPath As String = "\GPU Engine(*)\Utilization Percentage"
 
+        ''' <summary>
+        ''' PDH・FMT・COUNTERVALUE（PDH_FMT_COUNTERVALUE）を表す構造体。
+        ''' </summary>
         <StructLayout(LayoutKind.Explicit, Size:=16)>
         Private Structure PDH_FMT_COUNTERVALUE
             <FieldOffset(0)>
@@ -343,24 +392,39 @@ Namespace Services
             Public DoubleValue As Double
         End Structure
 
+        ''' <summary>
+        ''' PDH・FMT・COUNTERVALUE・ITEM（PDH_FMT_COUNTERVALUE_ITEM）を表す構造体。
+        ''' </summary>
         <StructLayout(LayoutKind.Sequential)>
         Private Structure PDH_FMT_COUNTERVALUE_ITEM
             Public szName As IntPtr
             Public FmtValue As PDH_FMT_COUNTERVALUE
         End Structure
 
+        ''' <summary>
+        ''' Windows ネイティブ API「PdhOpenQueryW」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("pdh.dll", CharSet:=CharSet.Unicode)>
         Private Shared Function PdhOpenQueryW(szDataSource As String, dwUserData As IntPtr, ByRef phQuery As IntPtr) As UInteger
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「PdhAddEnglishCounterW」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("pdh.dll", CharSet:=CharSet.Unicode)>
         Private Shared Function PdhAddEnglishCounterW(hQuery As IntPtr, szFullCounterPath As String, dwUserData As IntPtr, ByRef phCounter As IntPtr) As UInteger
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「PdhCollectQueryData」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("pdh.dll")>
         Private Shared Function PdhCollectQueryData(hQuery As IntPtr) As UInteger
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「PdhGetFormattedCounterArrayW」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("pdh.dll", CharSet:=CharSet.Unicode)>
         Private Shared Function PdhGetFormattedCounterArrayW(hCounter As IntPtr,
                                                              dwFormat As UInteger,
@@ -369,10 +433,16 @@ Namespace Services
                                                              ItemBuffer As IntPtr) As UInteger
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「PdhCloseQuery」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("pdh.dll")>
         Private Shared Function PdhCloseQuery(hQuery As IntPtr) As UInteger
         End Function
 
+        ''' <summary>
+        ''' Pdh・Gpu・検索条件・Lockedについて画面またはリソースを閉じる。
+        ''' </summary>
         Private Sub ClosePdhGpuQueryLocked()
             If _pdhQuery <> IntPtr.Zero Then
                 Try
@@ -386,6 +456,9 @@ Namespace Services
             _pdhHasBaseline = False
         End Sub
 
+        ''' <summary>
+        ''' Pdh・Gpu・検索条件・Lockedについて必要に応じて生成・確保する。
+        ''' </summary>
         Private Function EnsurePdhGpuQueryLocked() As Boolean
             If _disposed Then Return False
             If _pdhInitialized AndAlso _pdhQuery <> IntPtr.Zero AndAlso _pdhGpuCounter <> IntPtr.Zero Then
@@ -421,6 +494,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' サンプル画像・Luminar Neo・Gpu・進捗率に関する処理を実行する。
+        ''' </summary>
         Private Sub SampleLuminarGpuPercent(luminarPids As HashSet(Of Integer),
                                             nowUtc As DateTime,
                                             ByRef gpuAvailable As Boolean,
@@ -429,6 +505,7 @@ Namespace Services
             gpuPercent = 0.0
             If luminarPids Is Nothing OrElse luminarPids.Count = 0 Then Return
 
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _pdhLock
                 If _disposed Then Return
                 If Not EnsurePdhGpuQueryLocked() Then Return
@@ -534,6 +611,9 @@ Namespace Services
 
 #Region "Win32 Process I/O Counters"
 
+        ''' <summary>
+        ''' IO・COUNTERS（IO_COUNTERS）を表す構造体。
+        ''' </summary>
         <StructLayout(LayoutKind.Sequential)>
         Private Structure IO_COUNTERS
             Public ReadOperationCount As ULong
@@ -544,6 +624,9 @@ Namespace Services
             Public OtherTransferCount As ULong
         End Structure
 
+        ''' <summary>
+        ''' Windows ネイティブ API「GetProcessIoCounters」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("kernel32.dll", SetLastError:=True)>
         Private Shared Function GetProcessIoCounters(hProcess As IntPtr, ByRef lpIoCounters As IO_COUNTERS) As Boolean
         End Function
@@ -561,6 +644,9 @@ Namespace Services
         Private Const ClsCtxAll As Integer = &H17
         Private Const AudioSessionStateActive As Integer = 1
 
+        ''' <summary>
+        ''' IMM・Device・Enumerator（IMMDeviceEnumerator）を表すインターフェース。
+        ''' </summary>
         <ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)>
         Private Interface IMMDeviceEnumerator
             <PreserveSig>
@@ -569,12 +655,18 @@ Namespace Services
             Function GetDefaultAudioEndpoint(dataFlow As Integer, role As Integer, ByRef ppEndpoint As IMMDevice) As Integer
         End Interface
 
+        ''' <summary>
+        ''' IMM・Device（IMMDevice）を表すインターフェース。
+        ''' </summary>
         <ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)>
         Private Interface IMMDevice
             <PreserveSig>
             Function Activate(ByRef iid As Guid, dwClsCtx As Integer, pActivationParams As IntPtr, <MarshalAs(UnmanagedType.IUnknown)> ByRef ppInterface As Object) As Integer
         End Interface
 
+        ''' <summary>
+        ''' I・音声・セッション・管理・2（IAudioSessionManager2）を表すインターフェース。
+        ''' </summary>
         <ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)>
         Private Interface IAudioSessionManager2
             <PreserveSig>
@@ -585,6 +677,9 @@ Namespace Services
             Function GetSessionEnumerator(ByRef sessionEnum As IAudioSessionEnumerator) As Integer
         End Interface
 
+        ''' <summary>
+        ''' I・音声・セッション・Enumerator（IAudioSessionEnumerator）を表すインターフェース。
+        ''' </summary>
         <ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)>
         Private Interface IAudioSessionEnumerator
             <PreserveSig>
@@ -593,12 +688,18 @@ Namespace Services
             Function GetSession(sessionIndex As Integer, ByRef session As IAudioSessionControl) As Integer
         End Interface
 
+        ''' <summary>
+        ''' I・音声・セッション・コントロール（IAudioSessionControl）を表すインターフェース。
+        ''' </summary>
         <ComImport, Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)>
         Private Interface IAudioSessionControl
             <PreserveSig>
             Function GetState(ByRef pRetVal As Integer) As Integer
         End Interface
 
+        ''' <summary>
+        ''' I・音声・セッション・コントロール・2（IAudioSessionControl2）を表すインターフェース。
+        ''' </summary>
         <ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)>
         Private Interface IAudioSessionControl2
             ' Inherited from IAudioSessionControl (9 methods)
@@ -633,12 +734,18 @@ Namespace Services
             Function SetDuckingPreference(optOut As Boolean) As Integer
         End Interface
 
+        ''' <summary>
+        ''' I・音声・Meter・Information（IAudioMeterInformation）を表すインターフェース。
+        ''' </summary>
         <ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)>
         Private Interface IAudioMeterInformation
             <PreserveSig>
             Function GetPeakValue(ByRef pfPeak As Single) As Integer
         End Interface
 
+        ''' <summary>
+        ''' Luminar Neo・音声・Sessionsについて環境やツールの利用可否を事前確認する。
+        ''' </summary>
         Private Shared Sub ProbeLuminarAudioSessions(luminarPids As HashSet(Of Integer),
                                                      configuredExePath As String,
                                                      ByRef hasSession As Boolean,
@@ -656,6 +763,9 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' Role・音声・Sessionsについて環境やツールの利用可否を事前確認する。
+        ''' </summary>
         Private Shared Sub ProbeRoleAudioSessions(role As Integer,
                                                   luminarPids As HashSet(Of Integer),
                                                   configuredExePath As String,
@@ -756,6 +866,9 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 安全・リリース・Comに関する処理を実行する。
+        ''' </summary>
         Private Shared Sub SafeReleaseCom(obj As Object)
             If obj Is Nothing Then Return
             Try
@@ -773,9 +886,15 @@ Namespace Services
     ''' エクスポート完了後の PC スリープ・シャットダウン実行ヘルパー
     ''' </summary>
     Public NotInheritable Class SystemPowerService
+        ''' <summary>
+        ''' 静的ユーティリティクラス SystemPowerService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' スリープについてメイン処理を実行する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function ExecuteSleep(Optional configuredLuminarExe As String = "") As Boolean
             Try
                 AppLogger.Write("SystemPower", "PCスリープ準備開始: Luminar の安全終了を試行します。", "INFO")
@@ -789,6 +908,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' シャットダウンについてメイン処理を実行する（外部アプリまたはエクスプローラーを起動・エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function ExecuteShutdown(Optional configuredLuminarExe As String = "") As Boolean
             Try
                 AppLogger.Write("SystemPower", "PCシャットダウン準備開始: Luminar の安全終了を試行します。", "INFO")

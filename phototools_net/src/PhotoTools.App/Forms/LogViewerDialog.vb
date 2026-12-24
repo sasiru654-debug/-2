@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 LogViewerDialog.vb
+'   処理ログ・エラーログのファイル一覧表示、レベル絞り込み、キーワード検索、クリップボードコピー、ログフォルダ表示を行うログビューアダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -12,11 +16,20 @@ Imports PhotoTools.Core.Infrastructure
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 処理ログ・エラーログのファイル一覧表示、レベル絞り込み、キーワード検索、クリップボードコピー、ログフォルダ表示を行うログビューアダイアログ。
+    ''' </summary>
     Partial Public Class LogViewerDialog
 
+        ''' <summary>
+        ''' ログ・ファイル・エントリ（LogFileEntry）を表すクラス。
+        ''' </summary>
         Private Class LogFileEntry
             Public Property FullPath As String = ""
             Public Property DisplayText As String = ""
+            ''' <summary>
+            ''' デバッグや一覧表示向けの文字列表現を返す。
+            ''' </summary>
             Public Overrides Function ToString() As String
                 Return DisplayText
             End Function
@@ -26,12 +39,18 @@ Namespace Forms
         Private _rawContent As String = ""
         Private _currentFilePath As String = ""
 
+        ''' <summary>
+        ''' LogViewerDialog のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             InitializeComponent()
             cmbLevel.Items.AddRange(New Object() {"すべて", "ERROR", "WARN", "INFO"})
             cmbLevel.SelectedIndex = 0
         End Sub
 
+        ''' <summary>
+        ''' LogViewerDialog 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub LogViewerDialog_Load(sender As Object, e As EventArgs) Handles MyBase.Load
             Dim logDir As String = AppLogger.GetLogDirectory()
             Dim retDays As Integer = AppLogger.GetRetentionDays()
@@ -39,8 +58,12 @@ Namespace Forms
             lblLogDirInfo.Text = String.Format("保存先: {0}  （{1}）", logDir, retText)
 
             ReloadLogFileList(preferTodayError:=True)
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' ログ・ファイル・一覧について最新の状態を再読み込みして更新する。
+        ''' </summary>
         Private Sub ReloadLogFileList(Optional preferTodayError As Boolean = False, Optional selectPath As String = "")
             _suppressSelectionEvent = True
             Try
@@ -88,6 +111,9 @@ Namespace Forms
             LoadSelectedComboFile()
         End Sub
 
+        ''' <summary>
+        ''' コンボボックス・インデックス・パスが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Private Function FindComboIndexByPath(filePath As String) As Integer
             For i As Integer = 0 To cmbLogFiles.Items.Count - 1
                 Dim entry As LogFileEntry = TryCast(cmbLogFiles.Items(i), LogFileEntry)
@@ -98,6 +124,9 @@ Namespace Forms
             Return -1
         End Function
 
+        ''' <summary>
+        ''' 選択中項目・コンボボックス・ファイルについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadSelectedComboFile()
             Dim entry As LogFileEntry = TryCast(cmbLogFiles.SelectedItem, LogFileEntry)
             If entry Is Nothing Then
@@ -111,6 +140,9 @@ Namespace Forms
             LoadFile(entry.FullPath)
         End Sub
 
+        ''' <summary>
+        ''' ファイルについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadFile(filePath As String)
             _currentFilePath = If(filePath, "")
             If String.IsNullOrWhiteSpace(_currentFilePath) OrElse Not File.Exists(_currentFilePath) Then
@@ -123,6 +155,9 @@ Namespace Forms
             ApplyFilterAndRender(scrollToEnd:=True)
         End Sub
 
+        ''' <summary>
+        ''' フィルタ・Renderについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Sub ApplyFilterAndRender(Optional scrollToEnd As Boolean = False)
             If String.IsNullOrEmpty(_rawContent) Then
                 txtLogContent.Text = "(内容は空です)"
@@ -181,6 +216,9 @@ Namespace Forms
             lblFooterStatus.Text = String.Format("{0}  ({1:N0} / {2:N0} 行)", Path.GetFileName(_currentFilePath), shownLines, totalLines)
         End Sub
 
+        ''' <summary>
+        ''' 当日・エラー（btnTodayError）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnTodayError_Click(sender As Object, e As EventArgs) Handles btnTodayError.Click
             Dim errFile As String = AppLogger.GetErrorLogFilePath()
             If Not File.Exists(errFile) Then
@@ -194,6 +232,9 @@ Namespace Forms
             ReloadLogFileList(preferTodayError:=False, selectPath:=errFile)
         End Sub
 
+        ''' <summary>
+        ''' Latest・デバッグ（btnLatestDebug）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnLatestDebug_Click(sender As Object, e As EventArgs) Handles btnLatestDebug.Click
             Dim files As List(Of String) = AppLogger.GetRecentLogFiles(120)
             Dim latestDump As String = files.FirstOrDefault(Function(p) Path.GetFileName(p).StartsWith("debug_error_", StringComparison.OrdinalIgnoreCase))
@@ -205,6 +246,9 @@ Namespace Forms
             ReloadLogFileList(preferTodayError:=False, selectPath:=latestDump)
         End Sub
 
+        ''' <summary>
+        ''' 当日・プロセス（btnTodayProcess）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnTodayProcess_Click(sender As Object, e As EventArgs) Handles btnTodayProcess.Click
             Dim procFile As String = AppLogger.GetProcessLogFilePath()
             If Not File.Exists(procFile) Then
@@ -215,23 +259,38 @@ Namespace Forms
             ReloadLogFileList(preferTodayError:=False, selectPath:=procFile)
         End Sub
 
+        ''' <summary>
+        ''' ログ・ファイル群（cmbLogFiles）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbLogFiles_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbLogFiles.SelectedIndexChanged
             If _suppressSelectionEvent Then Return
             LoadSelectedComboFile()
         End Sub
 
+        ''' <summary>
+        ''' Level（cmbLevel）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbLevel_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbLevel.SelectedIndexChanged
             ApplyFilterAndRender(scrollToEnd:=False)
         End Sub
 
+        ''' <summary>
+        ''' キーワード（txtKeyword）の入力テキスト変更時イベントを処理する。
+        ''' </summary>
         Private Sub txtKeyword_TextChanged(sender As Object, e As EventArgs) Handles txtKeyword.TextChanged
             ApplyFilterAndRender(scrollToEnd:=False)
         End Sub
 
+        ''' <summary>
+        ''' Refresh（btnRefresh）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRefresh_Click(sender As Object, e As EventArgs) Handles btnRefresh.Click
             ReloadLogFileList(preferTodayError:=False, selectPath:=_currentFilePath)
         End Sub
 
+        ''' <summary>
+        ''' Copy・ログ（btnCopyLog）のクリック時イベントを処理する（クリップボード操作を行う）。
+        ''' </summary>
         Private Sub btnCopyLog_Click(sender As Object, e As EventArgs) Handles btnCopyLog.Click
             Try
                 Dim textToCopy As String = txtLogContent.Text
@@ -243,6 +302,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・ログ・フォルダ（btnOpenLogFolder）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenLogFolder_Click(sender As Object, e As EventArgs) Handles btnOpenLogFolder.Click
             Try
                 Dim dirToOpen As String = AppLogger.GetLogDirectory()
@@ -253,6 +315,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             Me.Close()
         End Sub

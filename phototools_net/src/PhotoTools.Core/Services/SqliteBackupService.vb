@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 SqliteBackupService.vb
+'   SQLite データベースのオンラインバックアップ作成・世代管理・復元（リストア）を担うバックアップサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -16,6 +20,9 @@ Namespace Services
     ''' SQLite Online Backup API を用いた 1日1回自動バックアップ（直近7世代保持）・手動バックアップ・整合性検証付き復元サービス。
     ''' </summary>
     Public NotInheritable Class SqliteBackupService
+        ''' <summary>
+        ''' 静的ユーティリティクラス SqliteBackupService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -72,6 +79,9 @@ Namespace Services
             Return ExecuteOnlineBackup(dbPath, cfg.DbBackupDir, fileName, retentionGenerations)
         End Function
 
+        ''' <summary>
+        ''' オンライン照合・バックアップについてメイン処理を実行する（SQLite DB へアクセス・エラー時はログ記録）。
+        ''' </summary>
         Private Shared Function ExecuteOnlineBackup(sourceDbPath As String, backupDir As String, fileName As String, retentionGenerations As Integer) As DbBackupResult
             Dim res As New DbBackupResult()
             Try
@@ -108,6 +118,9 @@ Namespace Services
             Return res
         End Function
 
+        ''' <summary>
+        ''' Prune・古い・Backupsに関する処理を実行する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function PruneOldBackups(backupDir As String, keepGenerations As Integer) As Integer
             If String.IsNullOrWhiteSpace(backupDir) OrElse Not Directory.Exists(backupDir) Then Return 0
             Dim deleted As Integer = 0
@@ -131,6 +144,9 @@ Namespace Services
             Return deleted
         End Function
 
+        ''' <summary>
+        ''' 一覧・バックアップ・ファイル群に関する処理を実行する。
+        ''' </summary>
         Public Shared Function ListBackupFiles(cfg As AppConfig) As List(Of String)
             Dim list As New List(Of String)()
             If cfg Is Nothing OrElse String.IsNullOrWhiteSpace(cfg.DbBackupDir) OrElse Not Directory.Exists(cfg.DbBackupDir) Then

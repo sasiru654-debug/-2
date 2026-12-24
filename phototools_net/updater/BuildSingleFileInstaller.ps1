@@ -1,14 +1,31 @@
 ﻿#requires -Version 5.1
+<#
+.SYNOPSIS
+    PhotoTools スイート各アプリの単一ファイルインストーラー (.exe) を自動生成する。
+.DESCRIPTION
+    .NET SDK (dotnet publish) のみを用いて対象アプリの軽量フレームワーク依存バイナリをビルドし、
+    payload.zip および package_meta.json（配布版の場合は edition_mode.json も同梱）を生成したうえで
+    PhotoTools.Installer へ埋め込み、単体配布可能な *_Setup.exe を出力する。
+.PARAMETER TargetDir
+    PhotoTools.sln を含むソリューションルートフォルダ（省略時はこのスクリプトの親フォルダ）。
+.PARAMETER Target
+    生成対象ターゲット（Both / App / PublicApp / GigaFile / LegacyScanner / All）。
+.PARAMETER OutputDir
+    完成した *_Setup.exe の出力先フォルダ（省略時は publish\Installer）。
+.PARAMETER SkipRestore
+    事前の dotnet restore をスキップする場合に指定するスイッチ。
+#>
 # ==============================================================================
 # BuildSingleFileInstaller.ps1
-# PhotoTools VB.NET版 単一ファイルインストーラー (.exe) 生成スクリプト
+# PhotoTools 単一ファイルインストーラー (.exe) 生成スクリプト
 # - 外部ツール不要（.NET SDK の dotnet publish のみで完結）
-# - PhotoTools_Setup.exe（本体・ギガファイル便統合）および
+# - PhotoTools_Setup.exe（通常版 本体・ギガファイル便統合）、
+#   PhotoTools_Public_Setup.exe（配布版・配布モード専用）および
 #   GigaFileUploader_Setup.exe（ギガファイル便単体）を publish\Installer\ へ出力
 # ==============================================================================
 param(
     [string]$TargetDir = '',
-    [ValidateSet('Both', 'App', 'GigaFile', 'LegacyScanner', 'All')]
+    [ValidateSet('Both', 'App', 'PublicApp', 'GigaFile', 'LegacyScanner', 'All')]
     [string]$Target = 'Both',
     [string]$OutputDir = '',
     [switch]$SkipRestore
@@ -19,12 +36,14 @@ $ErrorActionPreference = 'Stop'
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
+# タイムスタンプ付きのビルド進行ログを標準出力へ表示する
 function Write-BuildLog {
     param([string]$Message)
     $ts = Get-Date -Format 'HH:mm:ss'
     Write-Host "[$ts] $Message"
 }
 
+# 指定された .vbproj ファイルの <Version> タグからアプリバージョン文字列を取得する
 function Get-ProjectVersion {
     param([string]$VbprojPath)
     if (Test-Path -LiteralPath $VbprojPath) {
@@ -39,6 +58,7 @@ function Get-ProjectVersion {
     return '1.1.0'
 }
 
+# バージョン文字列を Windows の AssemblyVersion/FileVersion 用 4桁形式（A.B.C.D）へ正規化する
 function Convert-ToFourPartVersion {
     param([string]$Ver)
     $clean = ($Ver -replace '^v', '' -replace '[-+].*$', '').Trim()
@@ -53,6 +73,7 @@ function Convert-ToFourPartVersion {
     return ($nums -join '.')
 }
 
+# Windows プロセス起動時のコマンドライン引数（空白・引用符・末尾バックスラッシュ）を安全にエスケープする
 function Format-WindowsProcessArg {
     param([string]$Arg)
     if ([string]::IsNullOrEmpty($Arg)) { return '""' }
@@ -60,6 +81,7 @@ function Format-WindowsProcessArg {
     return '"' + ($Arg -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
 }
 
+# dotnet CLI コマンドを UTF-8 出力キャプチャ付きで実行し、失敗時はエラー抜粋を含めて例外送出する
 function Invoke-DotnetStep {
     param(
         [string[]]$Arguments,
@@ -123,6 +145,7 @@ function Invoke-DotnetStep {
     }
 }
 
+# 指定種別（App / PublicApp / GigaFile / LegacyScanner）のペイロード生成から単一EXE梱包までを一貫実行する
 function Build-OneInstaller {
     param(
         [string]$RootDir,
@@ -132,6 +155,7 @@ function Build-OneInstaller {
 
     $isGiga = ($Kind -eq 'GigaFile')
     $isLegacy = ($Kind -eq 'LegacyScanner')
+    $isPublic = ($Kind -eq 'PublicApp')
     $projRel = if ($isLegacy) {
         'src\PhotoTools.LegacyScanner\PhotoTools.LegacyScanner.vbproj'
     } elseif ($isGiga) {
@@ -151,9 +175,9 @@ function Build-OneInstaller {
 
     $ver = Get-ProjectVersion -VbprojPath $projFull
     $ver4 = Convert-ToFourPartVersion -Ver $ver
-    $setupBaseName = if ($isLegacy) { 'LegacyAccountScanner_Setup' } elseif ($isGiga) { 'GigaFileUploader_Setup' } else { 'PhotoTools_Setup' }
-    $displayName = if ($isLegacy) { '過去フォルダ Xアカウント発掘ツール (PhotoTools)' } elseif ($isGiga) { 'ギガファイル便アップローダー (PhotoTools)' } else { 'PhotoTools (VB.NET版)' }
-    $appId = if ($isLegacy) { 'PhotoTools_LegacyScanner' } elseif ($isGiga) { 'PhotoTools_GigaFile' } else { 'PhotoTools_Net' }
+    $setupBaseName = if ($isLegacy) { 'LegacyAccountScanner_Setup' } elseif ($isGiga) { 'GigaFileUploader_Setup' } elseif ($isPublic) { 'PhotoTools_Public_Setup' } else { 'PhotoTools_Setup' }
+    $displayName = if ($isLegacy) { '過去フォルダ Xアカウント発掘ツール (PhotoTools)' } elseif ($isGiga) { 'ギガファイル便アップローダー (PhotoTools)' } elseif ($isPublic) { 'PhotoTools (配布版)' } else { 'PhotoTools' }
+    $appId = if ($isLegacy) { 'PhotoTools_LegacyScanner' } elseif ($isGiga) { 'PhotoTools_GigaFile' } elseif ($isPublic) { 'PhotoTools_Public' } else { 'PhotoTools_Net' }
     $mainExeName = if ($isLegacy) { 'LegacyAccountScanner.exe' } elseif ($isGiga) { 'GigaFileUploader.exe' } else { 'PhotoTools.exe' }
     $defaultFolder = 'PhotoTools'
 
@@ -195,6 +219,14 @@ function Build-OneInstaller {
         $stagedExe = Join-Path $payloadStage $mainExeName
         if (-not (Test-Path -LiteralPath $stagedExe)) {
             throw "発行された実行ファイルが見つかりません: $stagedExe"
+        }
+
+        # 配布版（PublicApp）ビルド時は配布モード固定マーカーをペイロードへ同梱する
+        if ($isPublic) {
+            $editionJsonPath = Join-Path $payloadStage 'edition_mode.json'
+            $editionJson = '{"Edition":"ThirdParty"}'
+            [System.IO.File]::WriteAllText($editionJsonPath, $editionJson, (New-Object System.Text.UTF8Encoding($false)))
+            Write-BuildLog '配布版（配布モード固定）マーカー edition_mode.json を同梱しました。'
         }
 
         Write-BuildLog "[2/3] ペイロードZIPとメタデータを作成中..."
@@ -294,6 +326,9 @@ $outputs = New-Object System.Collections.ArrayList
 if ($Target -eq 'All' -or $Target -eq 'Both' -or $Target -eq 'App') {
     [void]$outputs.Add((Build-OneInstaller -RootDir $TargetDir -OutDir $OutputDir -Kind 'App'))
 }
+if ($Target -eq 'All' -or $Target -eq 'PublicApp') {
+    [void]$outputs.Add((Build-OneInstaller -RootDir $TargetDir -OutDir $OutputDir -Kind 'PublicApp'))
+}
 if ($Target -eq 'All' -or $Target -eq 'Both' -or $Target -eq 'GigaFile') {
     [void]$outputs.Add((Build-OneInstaller -RootDir $TargetDir -OutDir $OutputDir -Kind 'GigaFile'))
 }
@@ -311,6 +346,7 @@ if (Test-Path -LiteralPath $runtimeHelperSrc) {
         'chcp 932 >nul',
         'cd /d "%~dp0"',
         'set "TARGET_EXE=%~dp0PhotoTools_Setup.exe"',
+        'if not exist "%TARGET_EXE%" set "TARGET_EXE=%~dp0PhotoTools_Public_Setup.exe"',
         'if not exist "%TARGET_EXE%" set "TARGET_EXE=%~dp0GigaFileUploader_Setup.exe"',
         'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0EnsureDotNet11Runtime.ps1" -LaunchExeAfter "%TARGET_EXE%"',
         'if errorlevel 1 pause'

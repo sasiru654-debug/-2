@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 GigaFileUploadForm.vb
+'   ギガファイル便への ZIP 圧縮・自動分割アップロード・保持期限/パスワード設定・完了URLコピー・送付済み連動を行うアップローダー画面。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -17,6 +21,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' ギガファイル便への ZIP 圧縮・自動分割アップロード・保持期限/パスワード設定・完了URLコピー・送付済み連動を行うアップローダー画面。
+    ''' </summary>
     Partial Public Class GigaFileUploadForm
         Private ReadOnly _cfg As AppConfig
         Private ReadOnly _initialPaths As List(Of String) = New List(Of String)()
@@ -59,11 +66,17 @@ Namespace Forms
             End Get
         End Property
 
+        ''' <summary>
+        ''' GigaFileUploadForm のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _cfg = New AppConfig()
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' GigaFileUploadForm のインスタンスを初期化する（引数: cfg、initialPaths、defaultZipName）。
+        ''' </summary>
         Public Sub New(cfg As AppConfig, initialPaths As IEnumerable(Of String), Optional defaultZipName As String = "")
             _cfg = If(cfg, ConfigService.Load())
             If initialPaths IsNot Nothing Then
@@ -73,7 +86,11 @@ Namespace Forms
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' GigaFileUploadForm 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub GigaFileUploadForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+            Me.Text = If(_cfg IsNot Nothing, _cfg.FormatWindowTitle("PhotoTools ギガファイル便アップローダー"), "PhotoTools ギガファイル便アップローダー")
             Try
                 Dim gigaIcon As System.Drawing.Icon = OsRegistrationService.TryLoadEmbeddedIcon(OsRegistrationService.GigaFileIconFileName)
                 If gigaIcon IsNot Nothing Then Me.Icon = gigaIcon
@@ -93,14 +110,18 @@ Namespace Forms
                                            ev.Handled = True
                                            ev.SuppressKeyPress = True
                                            Try
-                                               Dim vText As String = GitHubUpdateService.FormatVersionShort(ClickOnceUpdateService.GetCurrentRunningVersion())
+                                               Dim vText As String = GitHubUpdateService.FormatVersionShort(GitHubUpdateService.GetCurrentRunningVersion())
                                                HelpContentService.OpenFullManualInBrowser(vText)
                                            Catch
                                            End Try
                                        End If
                                    End Sub
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' 対象・パスについて項目を追加する。
+        ''' </summary>
         Private Sub AddTargetPath(pathStr As String)
             If String.IsNullOrWhiteSpace(pathStr) Then Return
             If Not Directory.Exists(pathStr) AndAlso Not File.Exists(pathStr) Then Return
@@ -121,6 +142,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' ログについて末尾へ追記する。
+        ''' </summary>
         Private Sub AppendLog(message As String)
             If Me.IsDisposed Then Return
             If Me.InvokeRequired Then
@@ -130,6 +154,9 @@ Namespace Forms
             txtLog.AppendText("[" & DateTime.Now.ToString("HH:mm:ss") & "] " & message & Environment.NewLine)
         End Sub
 
+        ''' <summary>
+        ''' 進捗・写真情報について設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Sub ApplyProgressInfo(info As GigaFileService.GigaFileProgressInfo)
             If info Is Nothing OrElse Me.IsDisposed Then Return
             If Me.InvokeRequired Then
@@ -157,6 +184,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' ステータス・文字列について対象の値を設定する。
+        ''' </summary>
         Private Sub SetStatusText(text As String)
             If Me.IsDisposed Then Return
             If Me.InvokeRequired Then
@@ -166,6 +196,9 @@ Namespace Forms
             lblStatus.Text = text
         End Sub
 
+        ''' <summary>
+        ''' GigaFileUploadForm 画面のドラッグ進入時処理を実行する。
+        ''' </summary>
         Private Sub GigaFileUploadForm_DragEnter(sender As Object, e As DragEventArgs) Handles MyBase.DragEnter
             If e.Data IsNot Nothing AndAlso e.Data.GetDataPresent(DataFormats.FileDrop) Then
                 e.Effect = DragDropEffects.Copy
@@ -174,6 +207,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' GigaFileUploadForm 画面のファイル/項目ドロップ時処理を実行する。
+        ''' </summary>
         Private Sub GigaFileUploadForm_DragDrop(sender As Object, e As DragEventArgs) Handles MyBase.DragDrop
             If e.Data Is Nothing OrElse Not e.Data.GetDataPresent(DataFormats.FileDrop) Then Return
             Dim dropped As String() = TryCast(e.Data.GetData(DataFormats.FileDrop), String())
@@ -183,6 +219,9 @@ Namespace Forms
             Next
         End Sub
 
+        ''' <summary>
+        ''' Add・フォルダ（btnAddFolder）のクリック時イベントを処理する（FolderBrowserDialog を開く）。
+        ''' </summary>
         Private Sub btnAddFolder_Click(sender As Object, e As EventArgs) Handles btnAddFolder.Click
             Using dlg As New FolderBrowserDialog()
                 If dlg.ShowDialog(Me) = DialogResult.OK Then
@@ -191,6 +230,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Add・ファイル（btnAddFile）のクリック時イベントを処理する（OpenFileDialog を開く）。
+        ''' </summary>
         Private Sub btnAddFile_Click(sender As Object, e As EventArgs) Handles btnAddFile.Click
             Using dlg As New OpenFileDialog()
                 dlg.Multiselect = True
@@ -202,6 +244,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Clear・Targets（btnClearTargets）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClearTargets_Click(sender As Object, e As EventArgs) Handles btnClearTargets.Click
             lstTargets.Items.Clear()
             txtZipName.Clear()
@@ -215,6 +260,9 @@ Namespace Forms
             SetStatusText("待機中：「アップロード開始」を押してください。")
         End Sub
 
+        ''' <summary>
+        ''' Upload（btnUpload）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnUpload_Click(sender As Object, e As EventArgs) Handles btnUpload.Click
             If lstTargets.Items.Count = 0 Then
                 MessageBox.Show(Me, "アップロード対象のフォルダまたはファイルを追加してください。", "対象未選択", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -389,12 +437,18 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Cancel（btnCancel）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCancel_Click(sender As Object, e As EventArgs) Handles btnCancel.Click
             If _cts IsNot Nothing Then
                 _cts.Cancel()
             End If
         End Sub
 
+        ''' <summary>
+        ''' Copy・URL（btnCopyUrl）のクリック時イベントを処理する（クリップボード操作を行う）。
+        ''' </summary>
         Private Sub btnCopyUrl_Click(sender As Object, e As EventArgs) Handles btnCopyUrl.Click
             Dim url As String = txtResultUrl.Text.Trim()
             If Not String.IsNullOrWhiteSpace(url) Then
@@ -407,6 +461,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Open・ブラウザ（btnOpenBrowser）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenBrowser_Click(sender As Object, e As EventArgs) Handles btnOpenBrowser.Click
             Dim url As String = txtResultUrl.Text.Trim()
             If String.IsNullOrWhiteSpace(url) Then Return
@@ -422,6 +479,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Copy・Delete・キー（btnCopyDeleteKey）のクリック時イベントを処理する（クリップボード操作を行う）。
+        ''' </summary>
         Private Sub btnCopyDeleteKey_Click(sender As Object, e As EventArgs) Handles btnCopyDeleteKey.Click
             Dim delKey As String = txtDeleteKey.Text.Trim()
             If Not String.IsNullOrWhiteSpace(delKey) AndAlso Not delKey.StartsWith("（") Then
@@ -434,6 +494,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Open・送付メッセージ・送付メッセージ作成（btnOpenMessageComposer）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動・エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnOpenMessageComposer_Click(sender As Object, e As EventArgs) Handles btnOpenMessageComposer.Click
             Dim folders As New List(Of String)(_lastUploadedFolders)
             If folders.Count = 0 Then
@@ -495,6 +558,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Os・初期設定（btnOsSetup）のクリック時イベントを処理する（GigaFileFirstRunSetupDialog を開く）。
+        ''' </summary>
         Private Sub btnOsSetup_Click(sender As Object, e As EventArgs) Handles btnOsSetup.Click
             Using dlg As New GigaFileFirstRunSetupDialog()
                 dlg.ShowDialog(Me)

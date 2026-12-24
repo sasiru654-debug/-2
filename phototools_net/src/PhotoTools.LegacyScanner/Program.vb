@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 Program.vb
+'   過去フォルダ Xアカウント発掘ツール（LegacyScanner）のエントリポイント。設定読込・アンインストール分岐・メイン画面起動を担う。
+' ============================================================================
 
 Imports System
 Imports System.Text
@@ -10,8 +14,14 @@ Imports PhotoTools.Core.Models
 Imports PhotoTools.Core.Services
 Imports PhotoTools.LegacyScanner.Forms
 
+''' <summary>
+''' 過去フォルダ Xアカウント発掘ツール（LegacyScanner）のエントリポイント。設定読込・アンインストール分岐・メイン画面起動を担う。
+''' </summary>
 Public Module Program
 
+    ''' <summary>
+    ''' アプリケーションのエントリポイント。起動引数解析・初期設定確認・メイン画面起動を行う。
+    ''' </summary>
     <STAThread()>
     Public Sub Main(args As String())
         ' Shift-JIS (CP932) の古いテキストファイル読込に対応
@@ -54,7 +64,7 @@ Public Module Program
 
         If runUninstall Then
             Dim verObj As Version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version
-            Dim verStr As String = If(verObj IsNot Nothing, PhotoTools.Core.Services.GitHubUpdateService.FormatVersionShort(verObj), "1.5.1.0")
+            Dim verStr As String = If(verObj IsNot Nothing, PhotoTools.Core.Services.GitHubUpdateService.FormatVersionShort(verObj), "1.9.8.0")
             UninstallConfirmDialog.RunInteractiveOrQuiet(
                 SingleFileInstallerService.AppIdLegacyScanner,
                 "過去フォルダ Xアカウント発掘ツール (PhotoTools)",

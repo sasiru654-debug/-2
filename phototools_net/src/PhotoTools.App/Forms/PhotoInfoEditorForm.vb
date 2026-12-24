@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 PhotoInfoEditorForm.vb
+'   被写体フォルダごとの 写真情報.txt を編集するプロパティ画面。人物・作品・キャラ・X履歴補完・AI検索・サンプル画像/RAWプレビュー・送付作成連携を提供する。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -19,6 +23,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 被写体フォルダごとの 写真情報.txt を編集するプロパティ画面。人物・作品・キャラ・X履歴補完・AI検索・サンプル画像/RAWプレビュー・送付作成連携を提供する。
+    ''' </summary>
     Public Class PhotoInfoEditorForm
 
         Private ReadOnly _cfg As AppConfig
@@ -40,19 +47,181 @@ Namespace Forms
         Private _sameDayFolders As List(Of SameDayFolderItem) = New List(Of SameDayFolderItem)()
         Private _currentFolderNavIndex As Integer = -1
 
+        ' Googleドライブ共有リンク行（設定で ON 時のみ表示・コード生成）
+        Private _lblGoogleDrive As Label
+        Private _txtGoogleDrive As TextBox
+        Private _btnGetGoogleDrive As Button
+        Private _btnCopyGoogleDrive As Button
+        Private _btnOpenGoogleDrive As Button
+
+        ''' <summary>
+        ''' PhotoInfoEditorForm のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
             _targetFolder = ""
             InitializeComponent()
+            EnsureGoogleDriveControls()
         End Sub
 
+        ''' <summary>
+        ''' PhotoInfoEditorForm のインスタンスを初期化する（引数: targetFolder、cfg、initialPersonIndex）。
+        ''' </summary>
         Public Sub New(targetFolder As String, cfg As AppConfig, Optional initialPersonIndex As Integer = 0)
             _cfg = If(cfg, ConfigService.Load())
             _targetFolder = If(targetFolder, "")
             _initialPersonIdx = Math.Max(0, initialPersonIndex)
             InitializeComponent()
+            EnsureGoogleDriveControls()
         End Sub
 
+        Private Sub EnsureGoogleDriveControls()
+            If _txtGoogleDrive IsNot Nothing Then Return
+
+            _lblGoogleDrive = New Label() With {
+                .Name = "lblGoogleDrive",
+                .Text = "Googleドライブ:",
+                .Location = New Point(15, 172),
+                .Size = New Size(88, 22)
+            }
+            _txtGoogleDrive = New TextBox() With {
+                .Name = "txtGoogleDrive",
+                .Location = New Point(105, 169),
+                .Size = New Size(333, 23)
+            }
+            AddHandler _txtGoogleDrive.TextChanged, Sub(s, ev)
+                                                        If Not _isLoadingUi Then _isDirty = True
+                                                    End Sub
+
+            _btnGetGoogleDrive = New Button() With {
+                .Name = "btnGetGoogleDrive",
+                .Text = "リンク取得",
+                .Location = New Point(444, 168),
+                .Size = New Size(106, 27),
+                .BackColor = Color.FromArgb(220, 252, 231),
+                .UseVisualStyleBackColor = False
+            }
+            AddHandler _btnGetGoogleDrive.Click, AddressOf OnGetGoogleDriveClick
+
+            _btnCopyGoogleDrive = New Button() With {
+                .Name = "btnCopyGoogleDrive",
+                .Text = "コピー",
+                .Location = New Point(555, 168),
+                .Size = New Size(58, 27),
+                .UseVisualStyleBackColor = True
+            }
+            AddHandler _btnCopyGoogleDrive.Click, AddressOf OnCopyGoogleDriveClick
+
+            _btnOpenGoogleDrive = New Button() With {
+                .Name = "btnOpenGoogleDrive",
+                .Text = "開く",
+                .Location = New Point(618, 168),
+                .Size = New Size(60, 27),
+                .UseVisualStyleBackColor = True
+            }
+            AddHandler _btnOpenGoogleDrive.Click, AddressOf OnOpenGoogleDriveClick
+
+            Me.Controls.Add(_lblGoogleDrive)
+            Me.Controls.Add(_txtGoogleDrive)
+            Me.Controls.Add(_btnGetGoogleDrive)
+            Me.Controls.Add(_btnCopyGoogleDrive)
+            Me.Controls.Add(_btnOpenGoogleDrive)
+        End Sub
+
+        ''' <summary>
+        ''' 機能ON/OFF・モード・UIについて設定や変更内容を反映・適用する。
+        ''' </summary>
+        Private Sub ApplyFeatureAndModeUi()
+            If _cfg Is Nothing Then Return
+            EnsureGoogleDriveControls()
+
+            Dim showMega As Boolean = _cfg.IsMegaEnabled
+            Dim showGoogleDrive As Boolean = _cfg.IsGoogleDriveEnabled
+
+            If lblMega IsNot Nothing Then lblMega.Visible = showMega
+            If txtMega IsNot Nothing Then txtMega.Visible = showMega
+            If btnGetMega IsNot Nothing Then btnGetMega.Visible = showMega
+            If btnCopyMega IsNot Nothing Then btnCopyMega.Visible = showMega
+            If btnOpenMega IsNot Nothing Then btnOpenMega.Visible = showMega
+
+            If _lblGoogleDrive IsNot Nothing Then _lblGoogleDrive.Visible = showGoogleDrive
+            If _txtGoogleDrive IsNot Nothing Then _txtGoogleDrive.Visible = showGoogleDrive
+            If _btnGetGoogleDrive IsNot Nothing Then _btnGetGoogleDrive.Visible = showGoogleDrive
+            If _btnCopyGoogleDrive IsNot Nothing Then _btnCopyGoogleDrive.Visible = showGoogleDrive
+            If _btnOpenGoogleDrive IsNot Nothing Then _btnOpenGoogleDrive.Visible = showGoogleDrive
+
+            ' リンク行・メモ欄・人物グループの縦位置を動的リフロー（ON/OFF に応じて余白詰め・重なり防止）
+            Dim curY As Integer = 135
+            If showMega Then
+                If lblMega IsNot Nothing Then lblMega.Top = curY + 3
+                If txtMega IsNot Nothing Then txtMega.Top = curY
+                If btnGetMega IsNot Nothing Then btnGetMega.Top = curY - 1
+                If btnCopyMega IsNot Nothing Then btnCopyMega.Top = curY - 1
+                If btnOpenMega IsNot Nothing Then btnOpenMega.Top = curY - 1
+                curY += 34
+            End If
+            If showGoogleDrive Then
+                If _lblGoogleDrive IsNot Nothing Then _lblGoogleDrive.Top = curY + 3
+                If _txtGoogleDrive IsNot Nothing Then _txtGoogleDrive.Top = curY
+                If _btnGetGoogleDrive IsNot Nothing Then _btnGetGoogleDrive.Top = curY - 1
+                If _btnCopyGoogleDrive IsNot Nothing Then _btnCopyGoogleDrive.Top = curY - 1
+                If _btnOpenGoogleDrive IsNot Nothing Then _btnOpenGoogleDrive.Top = curY - 1
+                curY += 34
+            End If
+
+            If lblGiga IsNot Nothing Then lblGiga.Top = curY + 3
+            If txtGiga IsNot Nothing Then txtGiga.Top = curY
+            If btnSendGiga IsNot Nothing Then btnSendGiga.Top = curY - 1
+            If btnCopyGiga IsNot Nothing Then btnCopyGiga.Top = curY - 1
+            curY += 34
+
+            If lblPicolin IsNot Nothing Then lblPicolin.Top = curY + 3
+            If txtPicolin IsNot Nothing Then txtPicolin.Top = curY
+            If btnSendPicolin IsNot Nothing Then btnSendPicolin.Top = curY - 1
+            If btnCopyPicolin IsNot Nothing Then btnCopyPicolin.Top = curY - 1
+            If btnOpenPicolin IsNot Nothing Then btnOpenPicolin.Top = curY - 1
+            curY += 34
+
+            Dim memoHeight As Integer = If(showMega AndAlso showGoogleDrive, 44, 52)
+            If lblMemo IsNot Nothing Then lblMemo.Top = curY + 3
+            If txtMemo IsNot Nothing Then
+                txtMemo.Top = curY
+                txtMemo.Height = memoHeight
+            End If
+            curY += memoHeight + 11
+
+            If grpPerson IsNot Nothing Then
+                grpPerson.Top = curY
+                grpPerson.Height = Math.Max(260, 622 - curY)
+                If txtComment IsNot Nothing Then
+                    txtComment.Height = Math.Max(70, grpPerson.Height - txtComment.Top - 18)
+                End If
+            End If
+
+            ' Gemini AI キャラ名検索ボタンは配布モードで非表示
+            If btnLookupChar IsNot Nothing Then
+                btnLookupChar.Visible = _cfg.IsGeminiAiEnabled
+                btnLookupChar.Enabled = _cfg.IsGeminiAiEnabled
+            End If
+
+            If btnOpenDevFolder IsNot Nothing Then
+                ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                If _cfg.EnableDevelopWorkflow Then
+                    btnOpenDevFolder.Text = "現像後を開く"
+                    toolTip1.SetToolTip(btnOpenDevFolder, "対象フォルダ（現像後優先）をエクスプローラーで開きます")
+                Else
+                    btnOpenDevFolder.Text = "対象を開く"
+                    toolTip1.SetToolTip(btnOpenDevFolder, "対象の取込フォルダをエクスプローラーで開きます（現像機能OFF）")
+                End If
+            End If
+            If btnCreateMessage IsNot Nothing AndAlso Not showMega Then
+                toolTip1.SetToolTip(btnCreateMessage, "このフォルダの送付メッセージを作成します（送付済み連動対応）")
+            End If
+        End Sub
+
+        ''' <summary>
+        ''' PhotoInfoEditorForm 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub PhotoInfoEditorForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
             HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicPhotoInfo)
             If Me.Controls("btnContextHelp") Is Nothing AndAlso btnOpenWorkflow IsNot Nothing AndAlso cmbFolderNav IsNot Nothing AndAlso btnNextFolder IsNot Nothing Then
@@ -65,25 +234,42 @@ Namespace Forms
                 btnHelp.Location = New System.Drawing.Point(btnOpenWorkflow.Right + 6, btnOpenWorkflow.Top)
                 Me.Controls.Add(btnHelp)
             End If
+            ApplyFeatureAndModeUi()
+            UiToolTipService.Attach(Me)
             LoadFolderIntoEditor(_targetFolder, _initialPersonIdx)
         End Sub
 
+        ''' <summary>
+        ''' Preferred・ディレクトリについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Function ResolvePreferredDir() As String
             If _pair IsNot Nothing Then
-                If Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso Directory.Exists(_pair.DevFolder) Then Return _pair.DevFolder
-                If Not String.IsNullOrWhiteSpace(_pair.TargetFolder) AndAlso Directory.Exists(_pair.TargetFolder) Then Return _pair.TargetFolder
-                If Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso Directory.Exists(_pair.ImportFolder) Then Return _pair.ImportFolder
+                ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                If _cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow Then
+                    If Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso Directory.Exists(_pair.ImportFolder) Then Return _pair.ImportFolder
+                    If Not String.IsNullOrWhiteSpace(_pair.TargetFolder) AndAlso Directory.Exists(_pair.TargetFolder) Then Return _pair.TargetFolder
+                Else
+                    If Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso Directory.Exists(_pair.DevFolder) Then Return _pair.DevFolder
+                    If Not String.IsNullOrWhiteSpace(_pair.TargetFolder) AndAlso Directory.Exists(_pair.TargetFolder) Then Return _pair.TargetFolder
+                    If Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso Directory.Exists(_pair.ImportFolder) Then Return _pair.ImportFolder
+                End If
             End If
             If Not String.IsNullOrWhiteSpace(_targetFolder) AndAlso Directory.Exists(_targetFolder) Then Return _targetFolder
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Navigation・フォルダ・キーについて対象の値または情報を取得する。
+        ''' </summary>
         Public Function GetNavigationFolderKey() As String
             Dim p As String = ResolvePreferredDir()
             If String.IsNullOrWhiteSpace(p) Then p = _targetFolder
             Return ConfigService.NormalizeDirPath(p)
         End Function
 
+        ''' <summary>
+        ''' Navigation・撮影日・キーについて対象の値または情報を取得する。
+        ''' </summary>
         Public Function GetNavigationDateKey() As String
             If _pair IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(_pair.DateFolderName) Then
                 Return AppWindowManager.NormalizeDateKeyFromInput(_pair.DateFolderName)
@@ -91,6 +277,9 @@ Namespace Forms
             Return AppWindowManager.ResolveWorkflowDateKey(ResolveParentDateFolderForWorkflow(), _cfg)
         End Function
 
+        ''' <summary>
+        ''' 被写体（人物）・インデックス・有効について項目を選択状態にする。
+        ''' </summary>
         Public Sub SelectPersonIndexIfValid(personIndex As Integer)
             If IsDisposed OrElse Disposing OrElse _doc Is Nothing OrElse _doc.Persons Is Nothing Then Return
             If personIndex >= 0 AndAlso personIndex < _doc.Persons.Count AndAlso personIndex <> _currentPersonIdx Then
@@ -101,6 +290,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 外部アプリ・撮影シーン・更新について設定や変更内容を反映・適用する。
+        ''' </summary>
         Public Sub ApplyExternalSceneUpdate(eventName As String, category As String)
             If IsDisposed OrElse Disposing Then Return
             If InvokeRequired Then
@@ -122,6 +314,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 親・撮影日・フォルダ・ワークフローについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Function ResolveParentDateFolderForWorkflow() As String
             Dim startDir As String = ResolvePreferredDir()
             If String.IsNullOrWhiteSpace(startDir) Then Return ""
@@ -141,6 +336,9 @@ Namespace Forms
             Return startDir
         End Function
 
+        ''' <summary>
+        ''' Copy・クリップボードについて例外を抑止しつつ安全に取得・実行を試みる（クリップボード操作を行う・エラー時はログ記録）。
+        ''' </summary>
         Private Function TryCopyToClipboard(text As String) As Boolean
             If String.IsNullOrEmpty(text) Then Return False
             Try
@@ -153,6 +351,9 @@ Namespace Forms
             End Try
         End Function
 
+        ''' <summary>
+        ''' フォルダ・Into・エディタについて読み込み、画面または内部状態へ反映する（写真情報.txt を操作）。
+        ''' </summary>
         Private Sub LoadFolderIntoEditor(folderPath As String, Optional selectPersonIndex As Integer = 0)
             _targetFolder = If(folderPath, "")
             _isLoadingUi = True
@@ -161,23 +362,45 @@ Namespace Forms
                 lblPath.Text = "対象フォルダ: " & _pair.TargetFolder
                 toolTip1.SetToolTip(lblPath, _pair.TargetFolder)
                 Dim leafTitle As String = Path.GetFileName(If(_pair.TargetFolder, "").TrimEnd("\"c))
-                Me.Text = If(String.IsNullOrWhiteSpace(leafTitle), "被写体プロパティ (PhotoInfoEditor VB.NET)", "被写体プロパティ - " & leafTitle)
+                Dim baseTitle As String = If(String.IsNullOrWhiteSpace(leafTitle), "被写体プロパティ (PhotoTools)", "被写体プロパティ - " & leafTitle)
+                Me.Text = If(_cfg IsNot Nothing, _cfg.FormatWindowTitle(baseTitle), baseTitle)
 
                 Dim readFolder As String = ""
-                If Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso File.Exists(Path.Combine(_pair.DevFolder, PhotoInfoService.PhotoInfoFileName)) Then
-                    readFolder = _pair.DevFolder
-                ElseIf Not String.IsNullOrWhiteSpace(_pair.TargetFolder) AndAlso File.Exists(Path.Combine(_pair.TargetFolder, PhotoInfoService.PhotoInfoFileName)) Then
-                    readFolder = _pair.TargetFolder
-                ElseIf Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso File.Exists(Path.Combine(_pair.ImportFolder, PhotoInfoService.PhotoInfoFileName)) Then
-                    readFolder = _pair.ImportFolder
+                ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                If _cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow Then
+                    If Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso File.Exists(Path.Combine(_pair.ImportFolder, PhotoInfoService.PhotoInfoFileName)) Then
+                        readFolder = _pair.ImportFolder
+                    ElseIf Not String.IsNullOrWhiteSpace(_pair.TargetFolder) AndAlso File.Exists(Path.Combine(_pair.TargetFolder, PhotoInfoService.PhotoInfoFileName)) Then
+                        readFolder = _pair.TargetFolder
+                    End If
+                Else
+                    If Not String.IsNullOrWhiteSpace(_pair.DevFolder) AndAlso File.Exists(Path.Combine(_pair.DevFolder, PhotoInfoService.PhotoInfoFileName)) Then
+                        readFolder = _pair.DevFolder
+                    ElseIf Not String.IsNullOrWhiteSpace(_pair.TargetFolder) AndAlso File.Exists(Path.Combine(_pair.TargetFolder, PhotoInfoService.PhotoInfoFileName)) Then
+                        readFolder = _pair.TargetFolder
+                    ElseIf Not String.IsNullOrWhiteSpace(_pair.ImportFolder) AndAlso File.Exists(Path.Combine(_pair.ImportFolder, PhotoInfoService.PhotoInfoFileName)) Then
+                        readFolder = _pair.ImportFolder
+                    End If
                 End If
                 _doc = PhotoInfoService.Read(If(String.IsNullOrWhiteSpace(readFolder), ResolvePreferredDir(), readFolder))
 
                 Dim sceneProbe As String = ResolvePreferredDir()
-                Dim sc As SceneDocument = SceneService.ResolveForFolder(sceneProbe)
+                Dim sc As SceneDocument = SceneService.ResolveForFolderPair(_pair, sceneProbe)
                 If sc IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(sc.EventName) Then
-                    _doc.EventName = sc.EventName
-                    If Not String.IsNullOrWhiteSpace(sc.Category) Then _doc.Category = sc.Category
+                    _doc.EventName = sc.EventName.Trim()
+                    If Not String.IsNullOrWhiteSpace(sc.Category) Then _doc.Category = sc.Category.Trim()
+                End If
+                If String.IsNullOrWhiteSpace(_doc.EventName) Then
+                    Dim dbScene As Tuple(Of String, String) = SqliteDbService.FindSceneForFolderOrDate(
+                        _cfg,
+                        New String() {sceneProbe, _pair.DevFolder, _pair.TargetFolder, _pair.ImportFolder, _pair.RawFolder},
+                        If(Not String.IsNullOrWhiteSpace(_doc.ShootDate), _doc.ShootDate, _pair.DateFolderName))
+                    If dbScene IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(dbScene.Item1) Then
+                        _doc.EventName = dbScene.Item1.Trim()
+                        If String.IsNullOrWhiteSpace(_doc.Category) AndAlso Not String.IsNullOrWhiteSpace(dbScene.Item2) Then
+                            _doc.Category = dbScene.Item2.Trim()
+                        End If
+                    End If
                 End If
 
                 Dim catIdx As Integer = cmbCategory.Items.IndexOf(_doc.Category)
@@ -185,6 +408,7 @@ Namespace Forms
                 txtDate.Text = _doc.ShootDate
                 txtEvent.Text = _doc.EventName
                 txtMega.Text = _doc.MegaLink
+                If _txtGoogleDrive IsNot Nothing Then _txtGoogleDrive.Text = _doc.GoogleDriveLink
                 txtGiga.Text = _doc.GigaFileLink
                 txtPicolin.Text = _doc.PicolinLink
                 txtMemo.Text = _doc.Notes
@@ -206,6 +430,9 @@ Namespace Forms
             ReloadSampleImagesAsync(preserveCurrentPath:=False)
         End Sub
 
+        ''' <summary>
+        ''' Same・Day・フォルダ・Navigatorについて表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshSameDayFolderNavigator()
             If cmbFolderNav Is Nothing Then Return
             Dim prevLoading As Boolean = _isLoadingUi
@@ -253,6 +480,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Unsaved・Before・遷移について実行前の確認ダイアログを表示して承諾を得る（エラー時はログ記録）。
+        ''' </summary>
         Private Function ConfirmUnsavedBeforeNavigate(actionDescription As String) As Boolean
             If Not _isDirty Then Return True
             Dim ans As DialogResult = MessageBox.Show(
@@ -275,6 +505,9 @@ Namespace Forms
             Return True
         End Function
 
+        ''' <summary>
+        ''' フォルダ・Nav・選択状態についてバックアップや履歴から状態を復元する。
+        ''' </summary>
         Private Sub RestoreFolderNavSelection()
             If cmbFolderNav Is Nothing Then Return
             Dim prevLoading As Boolean = _isLoadingUi
@@ -288,6 +521,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Same・Day・フォルダ・インデックスについて対象や表示モードを切り替える。
+        ''' </summary>
         Private Sub SwitchToSameDayFolderIndex(targetIndex As Integer)
             If _sameDayFolders Is Nothing OrElse targetIndex < 0 OrElse targetIndex >= _sameDayFolders.Count Then
                 RestoreFolderNavSelection()
@@ -315,19 +551,31 @@ Namespace Forms
             LoadFolderIntoEditor(targetItem.FullPath, 0)
         End Sub
 
+        ''' <summary>
+        ''' 前・フォルダ（btnPrevFolder）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnPrevFolder_Click(sender As Object, e As EventArgs) Handles btnPrevFolder.Click
             SwitchToSameDayFolderIndex(_currentFolderNavIndex - 1)
         End Sub
 
+        ''' <summary>
+        ''' 次・フォルダ（btnNextFolder）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnNextFolder_Click(sender As Object, e As EventArgs) Handles btnNextFolder.Click
             SwitchToSameDayFolderIndex(_currentFolderNavIndex + 1)
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・Nav（cmbFolderNav）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbFolderNav_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbFolderNav.SelectedIndexChanged
             If _isLoadingUi Then Return
             SwitchToSameDayFolderIndex(cmbFolderNav.SelectedIndex)
         End Sub
 
+        ''' <summary>
+        ''' フォーム全体のショートカットキー入力を先取りして処理する。
+        ''' </summary>
         Protected Overrides Function ProcessCmdKey(ByRef msg As Message, keyData As Keys) As Boolean
             If keyData = (Keys.Alt Or Keys.Left) Then
                 If btnPrevFolder IsNot Nothing AndAlso btnPrevFolder.Enabled Then
@@ -346,6 +594,9 @@ Namespace Forms
             Return MyBase.ProcessCmdKey(msg, keyData)
         End Function
 
+        ''' <summary>
+        ''' フォルダ・リネーム・コントロール群・状態について状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateFolderRenameControlsState()
             Dim canRename As Boolean = FolderRenameService.IsRenameableSubFolder(_pair)
             Dim prevLoading As Boolean = _isLoadingUi
@@ -366,6 +617,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 複数・フォルダ・ボタンについて状態を最新の内容へ更新する（写真情報.txt を操作）。
+        ''' </summary>
         Private Sub UpdateMultiFolderButton()
             _relatedFolders = New List(Of RelatedModelFolder)()
             If btnMultiFolder Is Nothing Then Return
@@ -391,6 +645,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 被写体（人物）・コンボボックスについて表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshPersonCombo()
             Dim prev As Boolean = _isLoadingUi
             _isLoadingUi = True
@@ -408,6 +665,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 被写体（人物）・Into・UIについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadPersonIntoUi(idx As Integer)
             If idx < 0 OrElse idx >= _doc.Persons.Count Then Return
             Dim prev As Boolean = _isLoadingUi
@@ -424,6 +684,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 現在選択中・被写体（人物）・UIについて編集内容やトランザクションを確定反映する（写真情報.txt を操作）。
+        ''' </summary>
         Private Sub CommitCurrentPersonFromUi()
             If _doc Is Nothing OrElse _currentPersonIdx < 0 OrElse _currentPersonIdx >= _doc.Persons.Count Then Return
             Dim p As PersonEntry = _doc.Persons(_currentPersonIdx)
@@ -434,10 +697,16 @@ Namespace Forms
             p.Comment = txtComment.Text.Trim()
         End Sub
 
+        ''' <summary>
+        ''' 撮影区分（cmbCategory）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub MarkDirty(sender As Object, e As EventArgs) Handles cmbCategory.SelectedIndexChanged, txtDate.TextChanged, txtMega.TextChanged, txtGiga.TextChanged, txtPicolin.TextChanged, txtMemo.TextChanged, cmbName.TextChanged, cmbCostume.TextChanged, cmbCostume.SelectedIndexChanged, txtX.TextChanged, txtComment.TextChanged, chkSent.CheckedChanged
             If Not _isLoadingUi Then _isDirty = True
         End Sub
 
+        ''' <summary>
+        ''' 被写体（人物）・Select（cmbPersonSelect）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbPersonSelect_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbPersonSelect.SelectedIndexChanged
             If _isLoadingUi OrElse cmbPersonSelect.SelectedIndex < 0 Then Return
             CommitCurrentPersonFromUi()
@@ -446,6 +715,9 @@ Namespace Forms
             UpdateMultiFolderButton()
         End Sub
 
+        ''' <summary>
+        ''' Same・Day・被写体（人物）・候補について設定や変更内容を反映・適用する（写真情報.txt を操作）。
+        ''' </summary>
         Private Sub ApplySameDayPersonCandidate(cand As SameDayPersonCandidate, applyModel As Boolean, applyCostume As Boolean, applyX As Boolean)
             If cand Is Nothing Then Return
             Dim prevModel As String = PhotoInfoService.CleanModelName(cmbName.Text)
@@ -477,6 +749,9 @@ Namespace Forms
             UpdateMultiFolderButton()
         End Sub
 
+        ''' <summary>
+        ''' Same・Day・候補・Picker・ダイアログについて画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Function ShowSameDayCandidatePickerDialog(title As String, headerText As String, candidates As List(Of SameDayPersonCandidate)) As SameDayPersonCandidate
             If candidates Is Nothing OrElse candidates.Count = 0 Then Return Nothing
 
@@ -570,6 +845,9 @@ Namespace Forms
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' 自動・Fill・Same・Day・衣装について例外を抑止しつつ安全に取得・実行を試みる（写真情報.txt を操作）。
+        ''' </summary>
         Private Sub TryAutoFillSameDayCostume(Optional overrideModelName As String = Nothing)
             Dim curCostume As String = cmbCostume.Text.Trim()
             Dim canOverwrite As Boolean = String.IsNullOrWhiteSpace(curCostume) OrElse
@@ -596,6 +874,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 自動・Fill・選択中項目・モデル（被写体）について例外を抑止しつつ安全に取得・実行を試みる（写真情報.txt を操作）。
+        ''' </summary>
         Private Sub TryAutoFillForSelectedModel(Optional overrideModelName As String = Nothing, Optional isExplicitSelection As Boolean = False)
             Dim rawModel As String = If(overrideModelName IsNot Nothing, overrideModelName, cmbName.Text)
             Dim selectedName As String = PhotoInfoService.CleanModelName(rawModel)
@@ -680,6 +961,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 衣装（cmbCostume）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbCostume_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbCostume.SelectedIndexChanged
             If _isLoadingUi OrElse cmbCostume.SelectedIndex < 0 Then Return
             Dim chosen As String = If(cmbCostume.SelectedItem IsNot Nothing, cmbCostume.SelectedItem.ToString(), cmbCostume.Text).Trim()
@@ -709,6 +993,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 名称（cmbName）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbName_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbName.SelectedIndexChanged
             If _isLoadingUi OrElse cmbName.SelectedIndex < 0 Then Return
             Dim chosen As String = If(cmbName.SelectedItem IsNot Nothing, cmbName.SelectedItem.ToString(), cmbName.Text)
@@ -716,17 +1003,26 @@ Namespace Forms
             UpdateMultiFolderButton()
         End Sub
 
+        ''' <summary>
+        ''' 名称（cmbName）のフォーカス離脱時イベントを処理する。
+        ''' </summary>
         Private Sub cmbName_Leave(sender As Object, e As EventArgs) Handles cmbName.Leave
             If _isLoadingUi Then Return
             TryAutoFillForSelectedModel(isExplicitSelection:=False)
             UpdateMultiFolderButton()
         End Sub
 
+        ''' <summary>
+        ''' 撮影日（txtDate）のフォーカス離脱時イベントを処理する。
+        ''' </summary>
         Private Sub txtDate_Leave(sender As Object, e As EventArgs) Handles txtDate.Leave
             If _isLoadingUi Then Return
             ReloadDropdownCandidates(preserveText:=True)
         End Sub
 
+        ''' <summary>
+        ''' 複数・フォルダ（btnMultiFolder）のクリック時イベントを処理する（RelatedFoldersDialog を開く）。
+        ''' </summary>
         Private Sub btnMultiFolder_Click(sender As Object, e As EventArgs) Handles btnMultiFolder.Click
             If _relatedFolders Is Nothing OrElse _relatedFolders.Count <= 1 Then Return
             Using dlg As New RelatedFoldersDialog(_relatedFolders, _pair.TargetFolder)
@@ -744,6 +1040,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Add・被写体（人物）（btnAddPerson）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnAddPerson_Click(sender As Object, e As EventArgs) Handles btnAddPerson.Click
             CommitCurrentPersonFromUi()
             _doc.Persons.Add(New PersonEntry())
@@ -753,6 +1052,9 @@ Namespace Forms
             _isDirty = True
         End Sub
 
+        ''' <summary>
+        ''' Del・被写体（人物）（btnDelPerson）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnDelPerson_Click(sender As Object, e As EventArgs) Handles btnDelPerson.Click
             If _doc.Persons.Count <= 1 Then
                 MessageBox.Show(Me, "最後の1人は削除できません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -765,6 +1067,9 @@ Namespace Forms
             _isDirty = True
         End Sub
 
+        ''' <summary>
+        ''' 日次・ワークフローについて指定対象へ画面・選択位置を遷移させる（エラー時はログ記録）。
+        ''' </summary>
         Private Sub NavigateToDailyWorkflow()
             If _isDirty Then
                 Dim ans As DialogResult = MessageBox.Show(
@@ -800,15 +1105,26 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・ワークフロー（btnOpenWorkflow）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenWorkflow_Click(sender As Object, e As EventArgs) Handles btnOpenWorkflow.Click
             NavigateToDailyWorkflow()
         End Sub
 
+        ''' <summary>
+        ''' Open・日次・撮影シーン（btnOpenDailyScene）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenDailyScene_Click(sender As Object, e As EventArgs) Handles btnOpenDailyScene.Click
             NavigateToDailyWorkflow()
         End Sub
 
+        ''' <summary>
+        ''' Get・MEGA（btnGetMega）のクリック時イベントを処理する（MegaProgressDialog を開く）。
+        ''' </summary>
         Private Sub btnGetMega_Click(sender As Object, e As EventArgs) Handles btnGetMega.Click
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsMegaEnabled Then Return
             Dim targetDir As String = ResolvePreferredDir()
             If String.IsNullOrWhiteSpace(targetDir) Then
                 MessageBox.Show(Me, "対象フォルダが見つかりません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -825,7 +1141,12 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Copy・MEGA（btnCopyMega）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCopyMega_Click(sender As Object, e As EventArgs) Handles btnCopyMega.Click
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsMegaEnabled Then Return
             Dim u As String = txtMega.Text.Trim()
             If Not String.IsNullOrWhiteSpace(u) Then
                 If TryCopyToClipboard(u) Then
@@ -834,7 +1155,12 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Open・MEGA（btnOpenMega）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenMega_Click(sender As Object, e As EventArgs) Handles btnOpenMega.Click
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsMegaEnabled Then Return
             Dim u As String = txtMega.Text.Trim()
             If String.IsNullOrWhiteSpace(u) Then
                 MessageBox.Show(Me, "MEGAリンクが入力されていません。先に「リンク取得/診断」または手入力でURLを設定してください。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -851,6 +1177,67 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Google ドライブ共有リンク取得ボタン（rclone link）のクリック処理。
+        ''' </summary>
+        Private Sub OnGetGoogleDriveClick(sender As Object, e As EventArgs)
+            If _cfg Is Nothing OrElse Not _cfg.IsGoogleDriveEnabled Then Return
+            Dim targetDir As String = ResolvePreferredDir()
+            If String.IsNullOrWhiteSpace(targetDir) Then
+                MessageBox.Show(Me, "対象フォルダが見つかりません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            Using dlg As New GoogleDriveProgressDialog(targetDir, _cfg)
+                If dlg.ShowDialog(Me) = DialogResult.OK AndAlso dlg.LinkResult IsNot Nothing AndAlso dlg.LinkResult.Success Then
+                    Dim url As String = dlg.LinkResult.ShareUrl
+                    If _txtGoogleDrive IsNot Nothing Then _txtGoogleDrive.Text = url
+                    If _doc IsNot Nothing Then
+                        _doc.GoogleDriveLink = url
+                        Try
+                            FolderPairService.SaveMegaLinkQuietly(_doc, _pair, _cfg)
+                        Catch ex As Exception
+                            AppLogger.WriteError("PhotoInfoEditorForm", ex, "OnGetGoogleDriveClick.SaveQuietly")
+                        End Try
+                    End If
+                    TryCopyToClipboard(url)
+                    _isDirty = False
+                    MessageBox.Show(Me, "Googleドライブ共有リンクを取得・保存し、クリップボードへコピーしました。" & ControlChars.CrLf & ControlChars.CrLf & url,
+                                    "Googleドライブリンク取得完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                End If
+            End Using
+        End Sub
+
+        Private Sub OnCopyGoogleDriveClick(sender As Object, e As EventArgs)
+            If _cfg Is Nothing OrElse Not _cfg.IsGoogleDriveEnabled Then Return
+            Dim u As String = If(_txtGoogleDrive IsNot Nothing, _txtGoogleDrive.Text.Trim(), "")
+            If Not String.IsNullOrWhiteSpace(u) Then
+                If TryCopyToClipboard(u) Then
+                    MessageBox.Show(Me, "Googleドライブリンクをコピーしました。", "コピー完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                End If
+            End If
+        End Sub
+
+        Private Sub OnOpenGoogleDriveClick(sender As Object, e As EventArgs)
+            If _cfg Is Nothing OrElse Not _cfg.IsGoogleDriveEnabled Then Return
+            Dim u As String = If(_txtGoogleDrive IsNot Nothing, _txtGoogleDrive.Text.Trim(), "")
+            If String.IsNullOrWhiteSpace(u) Then
+                MessageBox.Show(Me, "Googleドライブリンクが入力されていません。先に「リンク取得」または手入力でURLを設定してください。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            If Not Regex.IsMatch(u, "^https?://", RegexOptions.IgnoreCase) Then
+                MessageBox.Show(Me, "有効なURL（http:// または https://）を入力してください。" & ControlChars.CrLf & ControlChars.CrLf & "入力値: " & u, "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            Try
+                Process.Start(New ProcessStartInfo(u) With {.UseShellExecute = True})
+            Catch ex As Exception
+                MessageBox.Show(Me, "Googleドライブリンクを開けませんでした: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
+            End Try
+        End Sub
+
+        ''' <summary>
+        ''' Send・ギガファイル便（btnSendGiga）のクリック時イベントを処理する（GigaFileUploadForm を開く）。
+        ''' </summary>
         Private Sub btnSendGiga_Click(sender As Object, e As EventArgs) Handles btnSendGiga.Click
             Dim targetDir As String = ResolvePreferredDir()
             If String.IsNullOrWhiteSpace(targetDir) OrElse Not Directory.Exists(targetDir) Then
@@ -910,6 +1297,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Copy・ギガファイル便（btnCopyGiga）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCopyGiga_Click(sender As Object, e As EventArgs) Handles btnCopyGiga.Click
             Dim u As String = txtGiga.Text.Trim()
             If Not String.IsNullOrWhiteSpace(u) Then
@@ -919,6 +1309,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Send・Picolin（btnSendPicolin）のクリック時イベントを処理する（PicolinAssistDialog を開く・エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnSendPicolin_Click(sender As Object, e As EventArgs) Handles btnSendPicolin.Click
             If _isDirty Then
                 Try
@@ -961,6 +1354,9 @@ Namespace Forms
             RefreshSameDayFolderNavigator()
         End Sub
 
+        ''' <summary>
+        ''' Copy・Picolin（btnCopyPicolin）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCopyPicolin_Click(sender As Object, e As EventArgs) Handles btnCopyPicolin.Click
             Dim u As String = txtPicolin.Text.Trim()
             If Not String.IsNullOrWhiteSpace(u) Then
@@ -970,6 +1366,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Open・Picolin（btnOpenPicolin）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenPicolin_Click(sender As Object, e As EventArgs) Handles btnOpenPicolin.Click
             Dim u As String = txtPicolin.Text.Trim()
             If String.IsNullOrWhiteSpace(u) Then
@@ -989,7 +1388,11 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Lookup・文字（btnLookupChar）のクリック時イベントを処理する（CharacterLookupDialog を開く・エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnLookupChar_Click(sender As Object, e As EventArgs) Handles btnLookupChar.Click
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsGeminiAiEnabled Then Return
             Dim imgFolder As String = ResolvePreferredDir()
             If String.IsNullOrWhiteSpace(imgFolder) Then
                 MessageBox.Show(Me, "写真フォルダが見つかりません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -1008,6 +1411,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Fetch・X（旧Twitter）（btnFetchX）のクリック時イベントを処理する（写真情報.txt を操作）。
+        ''' </summary>
         Private Async Sub btnFetchX_Click(sender As Object, e As EventArgs) Handles btnFetchX.Click
             Dim xRaw As String = txtX.Text.Trim()
             If String.IsNullOrWhiteSpace(xRaw) Then
@@ -1048,6 +1454,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Dropdown・候補一覧について最新の状態を再読み込みして更新する。
+        ''' </summary>
         Private Sub ReloadDropdownCandidates(preserveText As Boolean)
             Dim prevName As String = cmbName.Text
             Dim prevCostume As String = cmbCostume.Text
@@ -1094,6 +1503,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 履歴・X（旧Twitter）（btnHistoryX）のクリック時イベントを処理する（XHistorySearchDialog を開く・写真情報.txt を操作）。
+        ''' </summary>
         Private Sub btnHistoryX_Click(sender As Object, e As EventArgs) Handles btnHistoryX.Click
             Using dlg As New XHistorySearchDialog(_cfg, txtDate.Text.Trim())
                 If dlg.ShowDialog(Me) = DialogResult.OK AndAlso dlg.SelectedEntry IsNot Nothing Then
@@ -1118,6 +1530,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Open・X（旧Twitter）（btnOpenX）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動・写真情報.txt を操作）。
+        ''' </summary>
         Private Sub btnOpenX_Click(sender As Object, e As EventArgs) Handles btnOpenX.Click
             Dim url As String = PhotoInfoService.BuildXUrl(txtX.Text)
             If String.IsNullOrWhiteSpace(url) Then
@@ -1131,6 +1546,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・現像後・フォルダ（btnOpenDevFolder）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenDevFolder_Click(sender As Object, e As EventArgs) Handles btnOpenDevFolder.Click
             Dim dir As String = ResolvePreferredDir()
             If String.IsNullOrWhiteSpace(dir) Then
@@ -1144,6 +1562,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Create・送付メッセージ（btnCreateMessage）のクリック時イベントを処理する（MessageComposerForm を開く・写真情報.txt を操作）。
+        ''' </summary>
         Private Sub btnCreateMessage_Click(sender As Object, e As EventArgs) Handles btnCreateMessage.Click
             If _isDirty Then
                 Try
@@ -1167,9 +1588,11 @@ Namespace Forms
             _isLoadingUi = True
             chkSent.Checked = reloaded.IsSent
             txtMega.Text = reloaded.MegaLink
+            If _txtGoogleDrive IsNot Nothing Then _txtGoogleDrive.Text = reloaded.GoogleDriveLink
             txtGiga.Text = reloaded.GigaFileLink
             txtPicolin.Text = reloaded.PicolinLink
             If _doc IsNot Nothing Then
+                _doc.GoogleDriveLink = reloaded.GoogleDriveLink
                 _doc.PicolinLink = reloaded.PicolinLink
                 _doc.PicolinPassword = reloaded.PicolinPassword
                 _doc.PicolinExpiry = reloaded.PicolinExpiry
@@ -1178,12 +1601,22 @@ Namespace Forms
             RefreshSameDayFolderNavigator()
         End Sub
 
+        ''' <summary>
+        ''' 全体について現在の内容を保存する。
+        ''' </summary>
         Private Sub SaveAll(showSuccessMsg As Boolean, Optional triggerAutoRename As Boolean = False)
             CommitCurrentPersonFromUi()
             _doc.Category = If(cmbCategory.SelectedItem IsNot Nothing, cmbCategory.SelectedItem.ToString(), "イベント")
             _doc.ShootDate = txtDate.Text.Trim()
             _doc.EventName = txtEvent.Text.Trim()
-            _doc.MegaLink = txtMega.Text.Trim()
+            ' 配布モード時は MEGA UI が非表示のため既存の _doc.MegaLink を非破壊でそのまま保持する
+            If _cfg Is Nothing OrElse _cfg.IsMegaEnabled Then
+                _doc.MegaLink = txtMega.Text.Trim()
+            End If
+            ' Googleドライブ連携が OFF の間は UI 非表示のため既存の _doc.GoogleDriveLink を非破壊で保持する
+            If _cfg IsNot Nothing AndAlso _cfg.IsGoogleDriveEnabled AndAlso _txtGoogleDrive IsNot Nothing Then
+                _doc.GoogleDriveLink = _txtGoogleDrive.Text.Trim()
+            End If
             _doc.GigaFileLink = txtGiga.Text.Trim()
             _doc.PicolinLink = txtPicolin.Text.Trim()
             _doc.Notes = txtMemo.Text.Trim()
@@ -1215,6 +1648,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 自動・リネーム・Save（chkAutoRenameOnSave）のチェック状態変更時イベントを処理する（settings.ini へ保存・エラー時はログ記録）。
+        ''' </summary>
         Private Sub chkAutoRenameOnSave_CheckedChanged(sender As Object, e As EventArgs) Handles chkAutoRenameOnSave.CheckedChanged
             If _isLoadingUi OrElse _cfg Is Nothing Then Return
             _cfg.RenameOnEditorSave = chkAutoRenameOnSave.Checked
@@ -1225,10 +1661,16 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' リネーム・フォルダ・被写体（人物）（btnRenameFolderByPerson）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRenameFolderByPerson_Click(sender As Object, e As EventArgs) Handles btnRenameFolderByPerson.Click
             TryInvokeFolderRenameByPerson(isTriggeredBySave:=False)
         End Sub
 
+        ''' <summary>
+        ''' Invoke・フォルダ・リネーム・被写体（人物）について例外を抑止しつつ安全に取得・実行を試みる（FolderRenameDialog を開く）。
+        ''' </summary>
         Private Function TryInvokeFolderRenameByPerson(isTriggeredBySave As Boolean) As Boolean
             If Not FolderRenameService.IsRenameableSubFolder(_pair) Then
                 If Not isTriggeredBySave Then
@@ -1284,6 +1726,9 @@ Namespace Forms
             End Using
         End Function
 
+        ''' <summary>
+        ''' Rebind・エディタ・After・フォルダ・リネームに関する処理を実行する。
+        ''' </summary>
         Private Sub RebindEditorAfterFolderRename(execItem As FolderRenameExecutedItem,
                                                   importDateDir As String,
                                                   rawDateDir As String,
@@ -1321,7 +1766,8 @@ Namespace Forms
             End If
             lblPath.Text = "対象フォルダ: " & _pair.TargetFolder
             toolTip1.SetToolTip(lblPath, _pair.TargetFolder)
-            Me.Text = "被写体プロパティ - " & Path.GetFileName(_pair.TargetFolder.TrimEnd("\"c))
+            Dim renamedTitle As String = "被写体プロパティ - " & Path.GetFileName(_pair.TargetFolder.TrimEnd("\"c))
+            Me.Text = If(_cfg IsNot Nothing, _cfg.FormatWindowTitle(renamedTitle), renamedTitle)
             UpdateFolderRenameControlsState()
             UpdateMultiFolderButton()
             RefreshSameDayFolderNavigator()
@@ -1330,6 +1776,9 @@ Namespace Forms
             AppWindowManager.NotifyPhotoInfoSaved(GetNavigationDateKey())
         End Sub
 
+        ''' <summary>
+        ''' Save（btnSave）のクリック時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnSave_Click(sender As Object, e As EventArgs) Handles btnSave.Click
             Try
                 SaveAll(showSuccessMsg:=True, triggerAutoRename:=True)
@@ -1339,6 +1788,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Save・Close（btnSaveAndClose）のクリック時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnSaveAndClose_Click(sender As Object, e As EventArgs) Handles btnSaveAndClose.Click
             Try
                 SaveAll(showSuccessMsg:=False, triggerAutoRename:=True)
@@ -1350,10 +1802,16 @@ Namespace Forms
             Close()
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             Close()
         End Sub
 
+        ''' <summary>
+        ''' PhotoInfoEditorForm 画面を閉じる直前に未保存確認やバックグラウンド処理の停止を行う。
+        ''' </summary>
         Private Sub PhotoInfoEditorForm_FormClosing(sender As Object, e As FormClosingEventArgs) Handles MyBase.FormClosing
             If _isDirty Then
                 Dim ans As DialogResult = MessageBox.Show(Me, "未保存の変更があります。保存して閉じますか？", "確認", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question)
@@ -1374,6 +1832,9 @@ Namespace Forms
         ' ======================================================================
         ' サンプル画像プレビュー (現像後優先・取込元切替可 / サムネ一覧 / クリック拡大)
         ' ======================================================================
+        ''' <summary>
+        ''' サンプル画像・画像群について非同期で最新の状態を再読み込みして更新する（エラー時はログ記録）。
+        ''' </summary>
         Private Async Sub ReloadSampleImagesAsync(Optional preserveCurrentPath As Boolean = False)
             _sampleLoadGen += 1
             Dim gen As Integer = _sampleLoadGen
@@ -1399,6 +1860,7 @@ Namespace Forms
             Dim fallbackDir As String = _targetFolder
             Dim dual As DualSampleSourceCollection = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 dual = Await Task.Run(Function() SampleImageService.ResolveBothSources(pairSnapshot, fallbackDir))
             Catch ex As Exception
                 AppLogger.WriteError("PhotoInfoEditorForm", ex, "ReloadSampleImagesAsync")
@@ -1408,7 +1870,10 @@ Namespace Forms
             If IsDisposed OrElse Disposing OrElse gen <> _sampleLoadGen Then Return
 
             _dualSamples = If(dual, New DualSampleSourceCollection())
-            If Not preserveCurrentPath OrElse String.IsNullOrWhiteSpace(_activeSampleSourceKey) Then
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If _cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow Then
+                _activeSampleSourceKey = "Import"
+            ElseIf Not preserveCurrentPath OrElse String.IsNullOrWhiteSpace(_activeSampleSourceKey) Then
                 _activeSampleSourceKey = _dualSamples.DefaultSourceKey
             Else
                 Dim curCol As SampleImageCollection = _dualSamples.GetCollectionByKey(_activeSampleSourceKey)
@@ -1420,13 +1885,21 @@ Namespace Forms
             ApplyActiveSampleSource(prevPath)
         End Sub
 
+        ''' <summary>
+        ''' アクティブ・サンプル画像・取得元について設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Sub ApplyActiveSampleSource(Optional preferPath As String = "", Optional preferIndex As Integer = -1)
             If _dualSamples Is Nothing Then _dualSamples = New DualSampleSourceCollection()
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If _cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow Then
+                _activeSampleSourceKey = "Import"
+            End If
             _sampleCollection = _dualSamples.GetCollectionByKey(_activeSampleSourceKey)
             If _sampleCollection Is Nothing Then _sampleCollection = New SampleImageCollection()
 
-            Dim canSwitch As Boolean = _dualSamples.DevExists AndAlso _dualSamples.ImportExists
-            Dim anySourceExists As Boolean = _dualSamples.DevExists OrElse _dualSamples.ImportExists OrElse (_dualSamples.FallbackCollection IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(_dualSamples.FallbackCollection.SourceDirectory))
+            Dim devWorkflowOn As Boolean = (_cfg Is Nothing OrElse _cfg.EnableDevelopWorkflow)
+            Dim canSwitch As Boolean = devWorkflowOn AndAlso _dualSamples.DevExists AndAlso _dualSamples.ImportExists
+            Dim anySourceExists As Boolean = (devWorkflowOn AndAlso _dualSamples.DevExists) OrElse _dualSamples.ImportExists OrElse (_dualSamples.FallbackCollection IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(_dualSamples.FallbackCollection.SourceDirectory))
             btnSampleGallery.Enabled = anySourceExists
 
             Dim srcLabel As String = If(String.IsNullOrWhiteSpace(_sampleCollection.SourceLabel), "対象フォルダ", _sampleCollection.SourceLabel)
@@ -1502,6 +1975,9 @@ Namespace Forms
             ShowSampleImageAtIndexAsync(_sampleIndex)
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像・画像・インデックスについて非同期で画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Async Sub ShowSampleImageAtIndexAsync(index As Integer)
             If _sampleCollection Is Nothing OrElse _sampleCollection.ImagePaths.Count = 0 Then Return
             If index < 0 OrElse index >= _sampleCollection.ImagePaths.Count Then Return
@@ -1523,6 +1999,7 @@ Namespace Forms
             Dim loaded As SampleImageLoadResult = Nothing
             Dim errMsg As String = ""
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 loaded = Await Task.Run(Function() SampleImageService.LoadOrientedPreviewBitmap(filePath, 960))
             Catch ex As Exception
                 errMsg = ex.Message
@@ -1555,6 +2032,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Replace・サンプル画像・プレビュー・画像に関する処理を実行する。
+        ''' </summary>
         Private Sub ReplaceSamplePreviewImage(nextImg As Image)
             Dim prev As Image = picSample.Image
             picSample.Image = nextImg
@@ -1563,6 +2043,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像について指定対象へ画面・選択位置を遷移させる。
+        ''' </summary>
         Private Sub NavigateSample(delta As Integer)
             If _sampleCollection Is Nothing OrElse _sampleCollection.ImagePaths.Count <= 1 Then Return
             Dim count As Integer = _sampleCollection.ImagePaths.Count
@@ -1570,6 +2053,9 @@ Namespace Forms
             ShowSampleImageAtIndexAsync(nextIdx)
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像・Lightboxについて対象フォルダ・画面・外部ツールを開く（SampleImageViewerDialog を開く）。
+        ''' </summary>
         Private Sub OpenSampleLightbox()
             If _sampleCollection Is Nothing OrElse _sampleCollection.ImagePaths.Count = 0 Then Return
             Dim viewerBadge As String = If(_sampleCollection.IsRawFallback, _sampleCollection.SourceLabel & " (RAW)", _sampleCollection.SourceLabel)
@@ -1582,6 +2068,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像・ギャラリーについて対象フォルダ・画面・外部ツールを開く（PhotoThumbnailGalleryDialog を開く）。
+        ''' </summary>
         Private Sub OpenSampleGallery()
             Dim folderName As String = If(Not String.IsNullOrWhiteSpace(_targetFolder), Path.GetFileName(_targetFolder.TrimEnd("\"c)), "")
             Using dlg As New PhotoThumbnailGalleryDialog(_pair, _targetFolder, _activeSampleSourceKey, _sampleIndex, folderName)
@@ -1595,6 +2084,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像・取得元・Switch（btnSampleSourceSwitch）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSampleSourceSwitch_Click(sender As Object, e As EventArgs) Handles btnSampleSourceSwitch.Click
             If _dualSamples Is Nothing OrElse Not (_dualSamples.DevExists AndAlso _dualSamples.ImportExists) Then Return
             If String.Equals(_activeSampleSourceKey, "Dev", StringComparison.OrdinalIgnoreCase) Then
@@ -1605,30 +2097,51 @@ Namespace Forms
             ApplyActiveSampleSource()
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像・ギャラリー（btnSampleGallery）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSampleGallery_Click(sender As Object, e As EventArgs) Handles btnSampleGallery.Click
             OpenSampleGallery()
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像・前（btnSamplePrev）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSamplePrev_Click(sender As Object, e As EventArgs) Handles btnSamplePrev.Click
             NavigateSample(-1)
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像・次（btnSampleNext）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSampleNext_Click(sender As Object, e As EventArgs) Handles btnSampleNext.Click
             NavigateSample(1)
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像・拡大縮小（btnSampleZoom）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSampleZoom_Click(sender As Object, e As EventArgs) Handles btnSampleZoom.Click
             OpenSampleLightbox()
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像（picSample）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub picSample_Click(sender As Object, e As EventArgs) Handles picSample.Click
             OpenSampleLightbox()
         End Sub
 
+        ''' <summary>
+        ''' サンプル画像・Refresh（btnSampleRefresh）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSampleRefresh_Click(sender As Object, e As EventArgs) Handles btnSampleRefresh.Click
             ReloadSampleImagesAsync(preserveCurrentPath:=True)
         End Sub
 
+        ''' <summary>
+        ''' PhotoInfoEditorForm 画面を閉じた後にイベント購読解除とリソース解放を行う。
+        ''' </summary>
         Private Sub PhotoInfoEditorForm_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
             _sampleLoadGen += 1
             ReplaceSamplePreviewImage(Nothing)

@@ -1,4 +1,14 @@
 ﻿#requires -Version 5.1
+<#
+.SYNOPSIS
+    .NET 11 Desktop Runtime (x64) の導入状態を確認し、未導入時に自動インストールする。
+.DESCRIPTION
+    dotnet CLI および Program Files 配下の共有ランタイムフォルダを確認し、未導入であれば
+    Microsoft 公式直リンク → winget → 公式ダウンロードページ案内 の順に導入を試みる。
+    完了後に LaunchExeAfter が指定されていれば対象インストーラー等を引き続き起動する。
+.PARAMETER LaunchExeAfter
+    ランタイム確認・導入完了後に続けて起動する EXE のフルパス（任意）。
+#>
 # ==============================================================================
 # EnsureDotNet11Runtime.ps1
 # .NET 11 Desktop Runtime (x64) の導入有無を確認し、未導入なら自動ダウンロード＆インストールする
@@ -10,6 +20,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# .NET 11 Desktop Runtime (x64) が現在の PC に導入済みかを CLI と実フォルダの両面から判定する
 function Test-DotNet11DesktopRuntimeInstalled {
     # 1. dotnet --list-runtimes で確認
     try {
@@ -35,6 +46,7 @@ function Test-DotNet11DesktopRuntimeInstalled {
     return $false
 }
 
+# 公式インストーラー直リンク・winget・公式Webページの3段階で .NET 11 Desktop Runtime 導入を試みる
 function Install-DotNet11DesktopRuntime {
     Write-Host '[確認] .NET 11 Desktop Runtime (x64) が見つかりませんでした。自動ダウンロードを開始します...'
 
@@ -96,6 +108,7 @@ function Install-DotNet11DesktopRuntime {
     return $false
 }
 
+# メイン処理：ランタイム存在チェック → 未導入なら自動導入 → 任意で指定EXEを起動
 if (-not (Test-DotNet11DesktopRuntimeInstalled)) {
     $ok = Install-DotNet11DesktopRuntime
     if (-not $ok -and -not (Test-DotNet11DesktopRuntimeInstalled)) {

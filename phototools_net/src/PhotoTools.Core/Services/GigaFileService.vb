@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 GigaFileService.vb
+'   ギガファイル便サーバーへの接続・ZIP自動圧縮（大容量分割対応）・進捗付きアップロード・URL/削除キー抽出を行う通信サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -21,9 +25,15 @@ Namespace Services
     ''' ギガファイル便 自動命名ZIP生成・アップロード・写真情報.txt＆台帳自動記録サービス
     ''' </summary>
     Public NotInheritable Class GigaFileService
+        ''' <summary>
+        ''' 静的ユーティリティクラス GigaFileService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' 自動・ZIP書庫・ファイル・名称について必要なデータ構造または文字列を組み立てる（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function BuildAutoZipFileName(targetPath As String) As String
             If String.IsNullOrWhiteSpace(targetPath) Then Return "PhotoArchive.zip"
             If Directory.Exists(targetPath) Then
@@ -41,6 +51,9 @@ Namespace Services
             Return SanitizeFileName(Path.GetFileNameWithoutExtension(targetPath)) & ".zip"
         End Function
 
+        ''' <summary>
+        ''' 自動・ZIP書庫・ファイル・名称について必要なデータ構造または文字列を組み立てる（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function BuildAutoZipFileName(doc As PhotoInfoDocument, Optional fallbackPath As String = "") As String
             Dim folderPath As String = ""
             If Not String.IsNullOrWhiteSpace(fallbackPath) Then
@@ -135,6 +148,9 @@ Namespace Services
             Return SanitizeFileName(String.Join("_", parts)) & ".zip"
         End Function
 
+        ''' <summary>
+        ''' Shoot・撮影日・ZIP書庫について表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Private Shared Function NormalizeShootDateForZip(rawDate As String) As String
             If String.IsNullOrWhiteSpace(rawDate) Then Return String.Empty
             Dim s As String = rawDate.Trim()
@@ -153,6 +169,9 @@ Namespace Services
             Return s.Replace("-"c, "_"c).Replace("/"c, "_"c).Replace("."c, "_"c)
         End Function
 
+        ''' <summary>
+        ''' ZIP書庫・Segmentについて禁止文字や不正文字を安全な文字列へ変換する。
+        ''' </summary>
         Private Shared Function SanitizeZipSegment(raw As String) As String
             If String.IsNullOrWhiteSpace(raw) Then Return String.Empty
             Dim invalidChars As Char() = Path.GetInvalidFileNameChars()
@@ -167,11 +186,17 @@ Namespace Services
             Return sb.ToString().Trim()
         End Function
 
+        ''' <summary>
+        ''' 有効期限・文字列について表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatExpiryText(retentionDays As Integer) As String
             Dim expiryDate As DateTime = DateTime.Now.AddDays(Math.Max(1, retentionDays))
             Return expiryDate.ToString("yyyy/MM/dd") & "まで"
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・進捗・写真情報（GigaFileProgressInfo）を表すクラス。
+        ''' </summary>
         Public Class GigaFileProgressInfo
             Public Property Stage As String = ""
             Public Property StatusText As String = ""
@@ -184,6 +209,9 @@ Namespace Services
             Public Property CurrentFileName As String = ""
         End Class
 
+        ''' <summary>
+        ''' バイト・サイズについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatByteSize(bytes As Long) As String
             If bytes >= 1024L * 1024L * 1024L Then
                 Return String.Format("{0:N2} GB", bytes / (1024.0 * 1024.0 * 1024.0))
@@ -195,6 +223,9 @@ Namespace Services
             Return bytes.ToString() & " B"
         End Function
 
+        ''' <summary>
+        ''' Elapsedについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Shared Function FormatElapsed(ts As TimeSpan) As String
             If ts.TotalHours >= 1.0 Then
                 Return String.Format("{0:00}:{1:00}:{2:00}", CInt(Math.Floor(ts.TotalHours)), ts.Minutes, ts.Seconds)
@@ -202,6 +233,9 @@ Namespace Services
             Return String.Format("{0:00}:{1:00}", ts.Minutes, ts.Seconds)
         End Function
 
+        ''' <summary>
+        ''' ディレクトリ・ZIP書庫・進捗について新規に生成する。
+        ''' </summary>
         Private Shared Sub CreateDirectoryZipWithProgress(sourceDir As String,
                                                           destZipPath As String,
                                                           displayZipName As String,
@@ -400,6 +434,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' パスについて非同期でファイルをアップロードする。
+        ''' </summary>
         Public Shared Function UploadPathAsync(targetPath As String, customZipName As String, retentionDays As Integer, dlPassword As String, onProgress As Action(Of String), ct As CancellationToken) As Task(Of GigaFileUploadResult)
             Dim adapter As Action(Of GigaFileProgressInfo) = Nothing
             If onProgress IsNot Nothing Then
@@ -412,6 +449,9 @@ Namespace Services
             Return UploadPathDetailedAsync(targetPath, customZipName, retentionDays, dlPassword, adapter, ct)
         End Function
 
+        ''' <summary>
+        ''' パス・Detailedについて非同期でファイルをアップロードする。
+        ''' </summary>
         Public Shared Async Function UploadPathDetailedAsync(targetPath As String, customZipName As String, retentionDays As Integer, dlPassword As String, onProgress As Action(Of GigaFileProgressInfo), ct As CancellationToken) As Task(Of GigaFileUploadResult)
             Dim res As New GigaFileUploadResult() With {
                 .Password = If(dlPassword, "").Trim(),
@@ -429,6 +469,7 @@ Namespace Services
 
                 If Directory.Exists(targetPath) Then
                     tempZip = Path.Combine(Path.GetTempPath(), "pt_giga_" & Guid.NewGuid().ToString("N") & "_" & displayZipName)
+                    ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                     Await Task.Run(Sub()
                                        CreateDirectoryZipWithProgress(targetPath, tempZip, displayZipName, onProgress, ct)
                                    End Sub, ct).ConfigureAwait(False)
@@ -611,7 +652,7 @@ Namespace Services
                             Next
                         End Using
 
-                        ' パスワード設定が指定されていれば適用リクエスト（PS版と同じ set_password.php POST）
+                        ' パスワード設定が指定されていれば適用リクエスト（set_password.php POST）
                         If Not String.IsNullOrWhiteSpace(res.DownloadUrl) AndAlso Not String.IsNullOrWhiteSpace(res.Password) Then
                             Try
                                 If onProgress IsNot Nothing Then
@@ -670,6 +711,9 @@ Namespace Services
             Return res
         End Function
 
+        ''' <summary>
+        ''' 結果・フォルダ・管理台帳について履歴や状態を記録する（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Sub RecordResultToFolderAndLedger(targetFolder As String, result As GigaFileUploadResult, cfg As AppConfig, Optional markSent As Boolean = False)
             If String.IsNullOrWhiteSpace(targetFolder) OrElse Not Directory.Exists(targetFolder) OrElse result Is Nothing OrElse Not result.Success Then Return
             Dim doc As PhotoInfoDocument = PhotoInfoService.Read(targetFolder)
@@ -708,6 +752,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' ファイル・名称について禁止文字や不正文字を安全な文字列へ変換する。
+        ''' </summary>
         Private Shared Function SanitizeFileName(raw As String) As String
             Dim invalidChars As Char() = Path.GetInvalidFileNameChars()
             Dim sb As New StringBuilder()

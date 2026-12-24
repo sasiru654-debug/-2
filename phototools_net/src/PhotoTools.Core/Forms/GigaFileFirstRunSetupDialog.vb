@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 GigaFileFirstRunSetupDialog.vb
+'   ギガファイル便アップローダー単体版の初回起動時に SendTo・右クリックメニュー登録を案内する初期設定ダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -10,17 +14,29 @@ Imports PhotoTools.Core.Infrastructure
 
 Namespace Forms
 
+    ''' <summary>
+    ''' ギガファイル便アップローダー単体版の初回起動時に SendTo・右クリックメニュー登録を案内する初期設定ダイアログ。
+    ''' </summary>
     Partial Public Class GigaFileFirstRunSetupDialog
 
+        ''' <summary>
+        ''' GigaFileFirstRunSetupDialog のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' 実行中・Inside・写真・Tools・バックグラウンドホストが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsRunningInsidePhotoToolsHost() As Boolean
             Dim exeName As String = Path.GetFileNameWithoutExtension(Application.ExecutablePath)
             Return String.Equals(exeName, "PhotoTools", StringComparison.OrdinalIgnoreCase)
         End Function
 
+        ''' <summary>
+        ''' GigaFileFirstRunSetupDialog 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub GigaFileFirstRunSetupDialog_Load(sender As Object, e As EventArgs) Handles MyBase.Load
             If LicenseManager.UsageMode = LicenseUsageMode.Designtime Then Return
 
@@ -43,8 +59,12 @@ Namespace Forms
                     chkContextMenu.Checked = True
                 End If
             End If
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' Apply（btnApply）のクリック時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnApply_Click(sender As Object, e As EventArgs) Handles btnApply.Click
             Try
                 Dim applied As New List(Of String)()
@@ -88,6 +108,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Unregister・全体（btnUnregisterAll）のクリック時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnUnregisterAll_Click(sender As Object, e As EventArgs) Handles btnUnregisterAll.Click
             If MessageBox.Show(Me, "「送る (SendTo)」およびフォルダ／ファイル右クリックメニュー（「ギガファイル便で送る」）の登録をすべて解除しますか？", "OS連携の全解除確認", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then
                 Return
@@ -109,6 +132,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             Try
                 If Not IsRunningInsidePhotoToolsHost() Then

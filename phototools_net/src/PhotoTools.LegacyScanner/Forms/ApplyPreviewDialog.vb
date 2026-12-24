@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 ApplyPreviewDialog.vb
+'   発掘・確定した Xアカウントおよび被写体情報を SQLite DB・写真情報.txt へ書き戻す前の差分確認・一括反映ダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -13,6 +17,9 @@ Imports PhotoTools.LegacyScanner.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 発掘・確定した Xアカウントおよび被写体情報を SQLite DB・写真情報.txt へ書き戻す前の差分確認・一括反映ダイアログ。
+    ''' </summary>
     Public Class ApplyPreviewDialog
 
         Private ReadOnly _cfg As AppConfig
@@ -24,6 +31,9 @@ Namespace Forms
         <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
         Public Property AppliedCount As Integer = 0
 
+        ''' <summary>
+        ''' ApplyPreviewDialog のインスタンスを初期化する（引数: cfg、session、items）。
+        ''' </summary>
         Public Sub New(cfg As AppConfig, session As LegacyScanSession, items As List(Of ApplyPreviewItem))
             _cfg = cfg
             _session = session
@@ -31,12 +41,19 @@ Namespace Forms
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' フォームの初回読み込み時に初期データ設定と表示準備を行う。
+        ''' </summary>
         Protected Overrides Sub OnLoad(e As EventArgs)
             MyBase.OnLoad(e)
             BindItems()
             _isLoaded = True
+            PhotoTools.Core.Infrastructure.UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' Itemsについてデータを画面コントロールへバインド表示する。
+        ''' </summary>
         Private Sub BindItems()
             _isBinding = True
             lvPreview.BeginUpdate()
@@ -61,6 +78,9 @@ Namespace Forms
             UpdateSummaryLabel()
         End Sub
 
+        ''' <summary>
+        ''' サマリー・ラベルについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateSummaryLabel()
             If IsDisposed OrElse Disposing Then Return
             If lblSummary Is Nothing OrElse btnExecuteApply Is Nothing OrElse _items Is Nothing Then Return
@@ -69,6 +89,9 @@ Namespace Forms
             btnExecuteApply.Enabled = (checkedCnt > 0)
         End Sub
 
+        ''' <summary>
+        ''' ログについて末尾へ追記する。
+        ''' </summary>
         Private Sub AppendLog(msg As String)
             If IsDisposed OrElse Disposing Then Return
             If InvokeRequired Then
@@ -78,6 +101,9 @@ Namespace Forms
             txtLog.AppendText(String.Format("[{0:HH:mm:ss}] {1}{2}", DateTime.Now, msg, ControlChars.CrLf))
         End Sub
 
+        ''' <summary>
+        ''' プレビュー（lvPreview）の一覧項目チェック変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvPreview_ItemChecked(sender As Object, e As ItemCheckedEventArgs) Handles lvPreview.ItemChecked
             If _isBinding OrElse Not _isLoaded OrElse e Is Nothing OrElse e.Item Is Nothing Then Return
             Dim item As ApplyPreviewItem = TryCast(e.Item.Tag, ApplyPreviewItem)
@@ -85,14 +111,23 @@ Namespace Forms
             UpdateSummaryLabel()
         End Sub
 
+        ''' <summary>
+        ''' Select・全体（btnSelectAll）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSelectAll_Click(sender As Object, e As EventArgs) Handles btnSelectAll.Click
             SetAllItemsChecked(True)
         End Sub
 
+        ''' <summary>
+        ''' Clear・全体（btnClearAll）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClearAll_Click(sender As Object, e As EventArgs) Handles btnClearAll.Click
             SetAllItemsChecked(False)
         End Sub
 
+        ''' <summary>
+        ''' 全体・Items・Checkedについて対象の値を設定する。
+        ''' </summary>
         Private Sub SetAllItemsChecked(isChecked As Boolean)
             _isBinding = True
             lvPreview.BeginUpdate()
@@ -110,6 +145,9 @@ Namespace Forms
             UpdateSummaryLabel()
         End Sub
 
+        ''' <summary>
+        ''' Execute・Apply（btnExecuteApply）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnExecuteApply_Click(sender As Object, e As EventArgs) Handles btnExecuteApply.Click
             Dim selectedCount As Integer = _items.Where(Function(x) x.Selected).Count()
             If selectedCount = 0 Then Return
@@ -135,6 +173,7 @@ Namespace Forms
             Dim syncAll As Boolean = chkSyncAllStageTxt.Checked
 
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim res As ApplyExecutionResult = Await Task.Run(Function() LegacyDbApplyService.ExecuteApply(
                                                                      _cfg, _session, _items, writeTxt, syncAll, AddressOf AppendLog))
                 AppliedCount = res.AppliedCount
@@ -156,6 +195,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             Close()
         End Sub

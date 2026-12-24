@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 HelpContentService.vb
+'   アプリ内ヘルプセンターおよびブラウザ表示用の完全版 HTML マニュアルのトピック本文を定義・生成するヘルプコンテンツサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -12,11 +16,17 @@ Imports PhotoTools.Core.Infrastructure
 
 Namespace Services
 
+    ''' <summary>
+    ''' ヘルプ・詳細・セクション（HelpDetailSection）を表すクラス。
+    ''' </summary>
     Public Class HelpDetailSection
         Public Property Heading As String = ""
         Public Property Body As String = ""
     End Class
 
+    ''' <summary>
+    ''' ヘルプ・トピック（HelpTopic）を表すクラス。
+    ''' </summary>
     Public Class HelpTopic
         Public Property Id As String = ""
         Public Property NumberLabel As String = ""
@@ -28,6 +38,9 @@ Namespace Services
         Public Property QuickTips As New List(Of String)()
         Public Property DetailedSections As New List(Of HelpDetailSection)()
 
+        ''' <summary>
+        ''' デバッグや一覧表示向けの文字列表現を返す。
+        ''' </summary>
         Public Overrides Function ToString() As String
             If String.IsNullOrWhiteSpace(NumberLabel) Then Return ShortTitle
             Return NumberLabel & " " & ShortTitle
@@ -38,6 +51,9 @@ Namespace Services
     ''' PhotoTools 内蔵ヘルプ（簡易ヘルプ ＋ 詳細マニュアル説明書 ＋ オフラインHTML生成）サービス。
     ''' </summary>
     Public NotInheritable Class HelpContentService
+        ''' <summary>
+        ''' 静的ユーティリティクラス HelpContentService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -50,6 +66,8 @@ Namespace Services
         Public Const TopicMessageTemplate As String = "message_template"
         Public Const TopicGigaFile As String = "gigafile"
         Public Const TopicMega As String = "mega"
+        Public Const TopicGoogleDrive As String = "google_drive"
+        Public Const TopicPhotoStats As String = "photo_stats"
         Public Const TopicLedgerModels As String = "ledger_models"
         Public Const TopicSettings As String = "settings"
         Public Const TopicAboutUpdate As String = "about_update"
@@ -57,6 +75,9 @@ Namespace Services
 
         Private Shared _cachedTopics As List(Of HelpTopic) = Nothing
 
+        ''' <summary>
+        ''' 全体・Topicsについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetAllTopics() As List(Of HelpTopic)
             If _cachedTopics Is Nothing Then
                 _cachedTopics = BuildTopics()
@@ -64,6 +85,9 @@ Namespace Services
             Return _cachedTopics
         End Function
 
+        ''' <summary>
+        ''' トピック・Idについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetTopicById(topicId As String) As HelpTopic
             Dim list As List(Of HelpTopic) = GetAllTopics()
             If String.IsNullOrWhiteSpace(topicId) Then Return list(0)
@@ -71,6 +95,9 @@ Namespace Services
             Return If(hit, list(0))
         End Function
 
+        ''' <summary>
+        ''' Topicsが条件に基づいて検索を実行する。
+        ''' </summary>
         Public Shared Function SearchTopics(query As String) As List(Of HelpTopic)
             Dim all As List(Of HelpTopic) = GetAllTopics()
             If String.IsNullOrWhiteSpace(query) Then Return New List(Of HelpTopic)(all)
@@ -93,6 +120,9 @@ Namespace Services
             Return matched
         End Function
 
+        ''' <summary>
+        ''' Searchable・文字列について必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Function BuildSearchableText(t As HelpTopic) As String
             Dim sb As New StringBuilder()
             sb.AppendLine(t.Title)
@@ -112,9 +142,12 @@ Namespace Services
             Return sb.ToString()
         End Function
 
+        ''' <summary>
+        ''' Generate・完全・マニュアル・HTMLに関する処理を実行する。
+        ''' </summary>
         Public Shared Function GenerateFullManualHtml(currentVersionText As String) As String
             Dim topics As List(Of HelpTopic) = GetAllTopics()
-            Dim ver As String = If(String.IsNullOrWhiteSpace(currentVersionText), "1.5.1.0", currentVersionText.Trim())
+            Dim ver As String = If(String.IsNullOrWhiteSpace(currentVersionText), "1.9.8.0", currentVersionText.Trim())
             Dim sb As New StringBuilder()
 
             sb.AppendLine("<!DOCTYPE html>")
@@ -199,7 +232,7 @@ Namespace Services
                 sb.AppendLine("    </section>")
             Next
 
-            sb.AppendLine("    <footer>PhotoTools v" & WebUtility.HtmlEncode(ver) & " — 考案: さーしる / 開発: Google AI Studio / お問合せ: <a href=""https://x.com/sa__siru"" target=""_blank"" rel=""noopener"">@sa__siru</a></footer>")
+            sb.AppendLine("    <footer>PhotoTools v" & WebUtility.HtmlEncode(ver) & " — 考案: さーしる / 開発: Google AI Studio / お問合せ: <a href=""https://x.com/sa__siru"" target=""_blank"" rel=""noopener"">@sa__siru</a><br>無償配布ソフトウェア（本ソフトの利用によって生じた損害について作者は一切の責任を負いません）</footer>")
             sb.AppendLine("  </main>")
             sb.AppendLine("</div>")
             sb.AppendLine("<script>")
@@ -219,6 +252,9 @@ Namespace Services
             Return sb.ToString()
         End Function
 
+        ''' <summary>
+        ''' 完全・マニュアル・ブラウザについて対象フォルダ・画面・外部ツールを開く（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Public Shared Function OpenFullManualInBrowser(currentVersionText As String) As String
             Dim helpDir As String = Path.Combine(Path.GetTempPath(), "PhotoTools_Help")
             If Not Directory.Exists(helpDir) Then
@@ -232,6 +268,9 @@ Namespace Services
             Return htmlPath
         End Function
 
+        ''' <summary>
+        ''' Topicsについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Function BuildTopics() As List(Of HelpTopic)
             Dim list As New List(Of HelpTopic)()
 
@@ -424,11 +463,10 @@ Namespace Services
                         "・同じキャラ構成の複数人フォルダが2件以上ある場合 → 末尾に「 1」「 2」…と自動連番を付与"
             })
             t5.DetailedSections.Add(New HelpDetailSection() With {
-                .Heading = "統一 {データリンク} とギガファイル便の自動期限判定・作成移行",
-                .Body = "・MEGAリンクは常にデータが存在する前提のため、メッセージ内へ必ず含まれます。" & Environment.NewLine &
-                        "・「ギガファイル便リンクも追加する」にチェックを入れた場合のみ、ギガファイル便リンクを併記します。" & Environment.NewLine &
-                        "・すでにギガファイル便URLが登録済みで保持期限が切れていないフォルダは、既存URLをそのまま再利用します。" & Environment.NewLine &
-                        "・未作成または保持期限切れのフォルダが含まれている場合は案内が表示され、そのままギガファイル便アップロード作成画面へ移行して作成後、自動で最新リンクを再読み込みしてメッセージへ反映します。"
+                .Heading = "統一 {データリンク} と Googleドライブ・ギガファイル便・Picolin の自動連携",
+                .Body = "・通常モードでは MEGA リンクが常時含まれます（配布モードでは MEGA は出力されません）。" & Environment.NewLine &
+                        "・Googleドライブ連携（rclone）を設定画面で ON にしている場合は「Googleドライブ追加」チェックと「Gドライブ一括取得」ボタンが表示され、ON にすると共有リンクを自動取得・出力できます（通常モード・配布モード両対応）。" & Environment.NewLine &
+                        "・「ギガファイル便追加」「Picolin追加」にチェックを入れた場合は、期限内の既存URLを再利用し、未作成・期限切れのフォルダだけ作成画面へスムーズに案内します。"
             })
             t5.DetailedSections.Add(New HelpDetailSection() With {
                 .Heading = "フォルダ写真確認（タイル）による他者写真混入チェック",
@@ -470,17 +508,19 @@ Namespace Services
                         "・作成したテンプレートは message_templates.json および SQLite DB へ保存されます。"
             })
             t6.DetailedSections.Add(New HelpDetailSection() With {
-                .Heading = "使える差し込み変数（プレースホルダー）全9種一覧",
+                .Heading = "使える差し込み変数（プレースホルダー）一覧",
                 .Body = "本文中に以下の変数をそのまま記述すると、送付メッセージ作成時に選択フォルダの情報へ自動置換されます（半角の中括弧 {} を使用します）。" & Environment.NewLine &
-                        "・{名前} : 相手の名前（未入力時はキャラ名・アカウント名等から自動補完）" & Environment.NewLine &
+                        "・{名前} / {相手名} : 相手の名前（未入力時はキャラ名・アカウント名等から自動補完）" & Environment.NewLine &
                         "・{Xアカウント} : 相手のXアカウント（例: @example）" & Environment.NewLine &
                         "・{X_URL} : 相手のXプロフィールURL（https://x.com/...）" & Environment.NewLine &
                         "・{撮影日} : 撮影日（例: 2026年4月12日）" & Environment.NewLine &
                         "・{撮影区分} : イベント／個撮／併せ／スタジオ／その他" & Environment.NewLine &
                         "・{イベント名} : イベント名・スタジオ名・撮影名" & Environment.NewLine &
                         "・{衣装} : キャラ名・衣装名（空欄時は前後の助詞を自動補正）" & Environment.NewLine &
-                        "・{データリンク} : 統一データリンク欄（MEGAリンク常時掲載＋必要時ギガファイル便＋複数フォルダ見出し＆連番を自動生成）" & Environment.NewLine &
-                        "・{MEGAコメント} : 送付画面で選んだMEGA案内コメントプリセットを差し込み"
+                        "・{データリンク} : 統一データリンク欄（有効な MEGA / Googleドライブ / ギガファイル便 / Picolin および複数フォルダ見出し＆連番を自動生成）" & Environment.NewLine &
+                        "・{GoogleドライブURL} : Googleドライブ共有リンクのみを独立した位置へ差し込み（Googleドライブ連携 ON 時のみ有効・未設定時は行ごと省略）" & Environment.NewLine &
+                        "・{MEGAコメント} : 送付画面で選んだMEGA案内コメントプリセットを差し込み（通常モードのみ）" & Environment.NewLine &
+                        "・{撮影者名} : 設定画面で登録したご自身の撮影者名"
             })
             t6.DetailedSections.Add(New HelpDetailSection() With {
                 .Heading = "{データリンク} と {MEGAコメント} の配置ルール",
@@ -563,6 +603,90 @@ Namespace Services
             })
             list.Add(t8)
 
+            ' 8.5 Google Drive (rclone)
+            Dim t8gd As New HelpTopic() With {
+                .Id = TopicGoogleDrive,
+                .NumberLabel = "8-2.",
+                .Title = "Googleドライブ連携（rclone で共有リンク自動取得）",
+                .ShortTitle = "Googleドライブ連携",
+                .Keywords = "Googleドライブ Google Drive rclone link 共有リンク フォルダリンク ON OFF 配布モード 通常モード リモート パス対応 接続テスト rclone.conf",
+                .QuickSummary = "オープンソース CLI ツール「rclone」と連携し、Google ドライブ上の同期フォルダから共有リンクをワンクリックで自動取得・保存・送付メッセージ反映できる機能です（通常モード・配布モード両対応、既定 OFF・いつでも ON/OFF 切替可能）。"
+            }
+            t8gd.QuickSteps.AddRange({
+                "rclone 公式サイト（https://rclone.org/downloads/）から Windows 版をダウンロードして展開します（winget install Rclone.Rclone でも導入可能）。",
+                "PhotoTools の設定画面「Googleドライブ連携」タブを開き、チェックボックスで機能を有効にします。",
+                "「rclone.exe」を指定（または自動検出）し、「rclone 初期設定を開く」から Google ドライブのリモート（例: gdrive:）を作成してブラウザログインを完了します。",
+                "「リモート自動検出」でリモート名を選択し、ローカル同期ルートと Google ドライブ側ルートを設定して [接続テスト] で疎通確認 → [すべて保存] で完了です。",
+                "以降は被写体プロパティの「Gドライブ取得」または送付メッセージ作成画面の「Googleドライブ追加」から共有リンクを自動取得・出力できます。"
+            })
+            t8gd.QuickTips.AddRange({
+                "Google Cloud（GCP）でのアプリ作成や API キー発行は不要です。rclone の対話ウィザードで普段の Google アカウントへブラウザログインするだけで利用できます。",
+                "通常モードでも配布モードでも利用でき、使わない場合はチェックを OFF にすれば画面から関連 UI がすっきり非表示になります（保存済みの設定や取得済み URL は消去されません）。"
+            })
+            t8gd.DetailedSections.Add(New HelpDetailSection() With {
+                .Heading = "rclone 初回設定ウィザード（rclone config）の進め方",
+                .Body = "設定画面の [rclone 初期設定を開く] を押すとコマンドプロンプトで `rclone config` が起動します。" & Environment.NewLine &
+                        "1. `n`（New remote）を入力して Enter" & Environment.NewLine &
+                        "2. リモート名（例: `gdrive`）を入力して Enter" & Environment.NewLine &
+                        "3. ストレージ一覧から `drive`（Google Drive）の番号または `drive` と入力して Enter" & Environment.NewLine &
+                        "4. `client_id` / `client_secret` は空欄のまま Enter（個人利用は既定のままで動作します）" & Environment.NewLine &
+                        "5. `scope` は `1`（Full access）を入力して Enter" & Environment.NewLine &
+                        "6. `Edit advanced config?` は `n`、`Use web browser to automatically authenticate?` は `y` を選択するとブラウザが開くので Google アカウントで許可します。" & Environment.NewLine &
+                        "7. 最後に `y` で保存して `q` で終了し、PhotoTools に戻って [リモート自動検出] を押してください。"
+            })
+            t8gd.DetailedSections.Add(New HelpDetailSection() With {
+                .Heading = "ローカルフォルダと Google ドライブ側パスの対応ルール",
+                .Body = "・ローカル同期基準フォルダ（例: `G:\写真\現像後`）と、Google ドライブ側ルートパス（例: `写真/現像後`）を設定しておくと、対象フォルダの相対パスから自動で `gdrive:写真/現像後/2026_11_28/01` のように変換して `rclone link` を実行します。" & Environment.NewLine &
+                        "・ローカル同期基準フォルダが空欄の場合は、PhotoTools 設定済みの現像後ルート／取込ルートを基準に自動計算します。" & Environment.NewLine &
+                        "・Google ドライブ側ルートパスが空欄の場合は、リモート直下（マイドライブ直下）を基準として探索します。"
+            })
+            t8gd.DetailedSections.Add(New HelpDetailSection() With {
+                .Heading = "写真情報.txt・SQLite DB・定型文での扱いとセキュリティ",
+                .Body = "・取得した URL は各フォルダの `写真情報.txt` の `【Googleドライブリンク】` 欄、および SQLite DB（`folders.google_drive_url`）へ MEGA やギガファイル便とは独立して保存されます。" & Environment.NewLine &
+                        "・送付メッセージ作成画面では、`{データリンク}`（複数サービス併用時は「Googleドライブ：」見出し付き）または独立変数 `{GoogleドライブURL}` の両方で出力できます。" & Environment.NewLine &
+                        "・Google アカウントの認証トークンは rclone 自身の設定ファイル（`%APPDATA%\rclone\rclone.conf`）のみに保存され、PhotoTools の配布パッケージや `settings.ini` には一切保存されません。"
+            })
+            list.Add(t8gd)
+
+            ' 8-3. PhotoStats (ExifTool)
+            Dim t8ps As New HelpTopic() With {
+                .Id = TopicPhotoStats,
+                .NumberLabel = "8-3.",
+                .Title = "撮影データ分析・EXIF集計（ExifTool 連携）",
+                .ShortTitle = "撮影データ分析 (EXIF)",
+                .Keywords = "撮影データ分析 EXIF ExifTool Canon MakerNotes F値 絞り シャッタースピード ISO 露出補正 測光 撮影モード Fv ドライブ ホワイトバランス WB補正 ピクチャースタイル ストロボ 調光補正 ランキング 分布 クロス集計 CSV SQLite",
+                .QuickSummary = "ExifTool と連携して写真の EXIF および Canon 固有タグ（WB補正値・ピクチャースタイル・ドライブモード・Fv モード・ストロボ調光補正等）を含む全メタデータを SQLite へ蓄積し、22軸のランキング＆分布表・2軸クロス集計・全タグ確認・CSV出力を行う分析機能です（通常・配布両モード対応 / 既定 OFF）。"
+            }
+            t8ps.QuickSteps.AddRange({
+                "ExifTool 公式サイト（https://exiftool.org/）から Windows 版 ZIP をダウンロードして展開し、exiftool(-k).exe を exiftool.exe へリネームします（exiftool_files フォルダも同じ階層に配置）。",
+                "設定画面「撮影データ分析」タブを開き、チェックボックスで機能を有効にして exiftool.exe のパスを指定（または自動検出）→ [ExifTool 動作テスト] で動作確認 → [すべて保存] します。",
+                "メイン画面（または日別画面）ヘッダーの [撮影データ分析] ボタンから分析画面を開きます。",
+                "右上の [一括スキャン実行...] から管理フォルダまたは指定撮影日の写真を SQLite へ登録します（取込仕分け確定時・Step 5 現像振分時のバックグラウンド自動登録も設定可能です）。",
+                "期間・イベント・モデル・カメラ・レンズ・重複整理条件で絞り込み、項目別ランキング＆分布表・2軸クロス集計・写真明細＆全タグ確認・UTF-8 BOM CSV 出力を活用します。"
+            })
+            t8ps.QuickTips.AddRange({
+                "RAW（.CR3 / .CR2 等）もスキャン対象に含めると、現像ソフトで一部欠落しやすい Canon 固有 MakerNotes（WB補正・ピクチャースタイル・ドライブ・調光補正等）まで最も確実に記録できます。",
+                "現像後と取込元・RAW で同一カットが重複登録されている場合は、集計単位を「1カット1件（現像後優先）」または「1カット1件（取込元優先）」にすると1ショット1件で正確に集計できます。",
+                "機能を OFF にしても、設定済みの exiftool.exe パスや SQLite へ蓄積済みの撮影メタデータは一切消去されず保全されます。"
+            })
+            t8ps.DetailedSections.Add(New HelpDetailSection() With {
+                .Heading = "ExifTool の導入と注意点（exiftool(-k).exe のリネーム）",
+                .Body = "・ExifTool 公式サイト（https://exiftool.org/）の「Windows Executable」ZIP を任意のフォルダ（例: C:\Tools\ExifTool\ または PhotoTools 実行フォルダ配下の tools\exiftool\）へ展開します。" & Environment.NewLine &
+                        "・展開直後のファイル名は `exiftool(-k).exe` になっています。`(-k)` が付いたままだと実行完了後にキー入力待ちになるため、必ず **`exiftool.exe`** にリネームしてからご使用ください。" & Environment.NewLine &
+                        "・最近の Windows 版 ExifTool に同梱されている `exiftool_files` フォルダは `exiftool.exe` と同じ階層に置いたままにしてください。"
+            })
+            t8ps.DetailedSections.Add(New HelpDetailSection() With {
+                .Heading = "収集・DB登録される項目と全タグ保存（raw_tags_json）",
+                .Body = "・主要インデックス項目: ファイル名日付（YYYY_MM_DD 等を自動抽出）、撮影日、撮影日時、カメラ機種、レンズ名、焦点距離、F値（絞り）、シャッタースピード、ISO感度、露出補正量、測光モード、撮影モード（M / Av / Tv / P / Fv / Bulb 等）、ドライブモード、ホワイトバランス、色温度(K)、WB補正値（A/B・G/M）、ピクチャースタイル、ストロボ発光有無・発光モード・調光補正量。" & Environment.NewLine &
+                        "・さらに ExifTool が読み取った **すべてのタグ（グループ付き JSON）** を SQLite の `photo_exif_records.raw_tags_json` へまるごと保存するため、後から「写真明細＆全タグ確認」タブで任意の Canon MakerNotes タグを検索・確認できます。"
+            })
+            t8ps.DetailedSections.Add(New HelpDetailSection() With {
+                .Heading = "手動一括スキャンと自動バックグラウンド登録の使い分け",
+                .Body = "・手動一括スキャン: 過去の全管理フォルダ（現像後・取込元・RAW・任意でアーカイブ）や特定撮影日・任意フォルダをまとめて登録します。既定ではファイルサイズ・更新日時が同じ登録済みファイルを自動スキップするため、2回目以降は差分のみ高速更新されます。" & Environment.NewLine &
+                        "・自動バックグラウンド登録: 取込仕分け（ImportSort）の確定移動時、および Step 5（現像後自動振分）の移動完了時に、画面操作を止めずにバックグラウンドキューで自動登録します（設定画面で個別に ON / OFF 可能）。"
+            })
+            list.Add(t8ps)
+
             ' 9. Ledger & Models
             Dim t9 As New HelpTopic() With {
                 .Id = TopicLedgerModels,
@@ -592,16 +716,16 @@ Namespace Services
             Dim t10 As New HelpTopic() With {
                 .Id = TopicSettings,
                 .NumberLabel = "10.",
-                .Title = "設定画面（settings.ini）と常駐機能",
-                .ShortTitle = "設定・常駐機能",
-                .Keywords = "設定 settings.ini パス MEGAリモート 自動更新 インターバル 常駐 タスクトレイ 自動起動 右クリック連携 ブラウザ",
-                .QuickSummary = "各種データフォルダのパス、MEGA設定、自動更新インターバル秒数、メッセージテンプレート、常駐モードやWindows自動起動を設定する画面です。"
+                .Title = "設定画面（settings.ini）・配布モード・常駐機能",
+                .ShortTitle = "設定・配布モード・常駐",
+                .Keywords = "設定 settings.ini パス MEGAリモート 自動更新 インターバル 常駐 タスクトレイ 自動起動 右クリック連携 ブラウザ 配布モード 配布版 機能ON/OFF RAW 現像 アーカイブ",
+                .QuickSummary = "各種データフォルダのパス、MEGA設定、自動更新インターバル秒数、メッセージテンプレート、機能ON/OFF・配布モード、常駐モードやWindows自動起動を設定する画面です。"
             }
             t10.QuickSteps.AddRange({
                 "マスター画面右上の [設定 (INI)] またはタスクトレイ右クリックの「設定...」から開きます。",
                 "基本フォルダパス（作業用・完了後・アーカイブ・現像出力）と MEGA設定を確認します。",
-                "「メイン画面の自動更新後インターバル（秒）」でクールダウン時間（5〜300秒、既定30秒）を調整できます。",
-                "[保存] を押すと設定が反映され、バックグラウンドMEGAキューや監視設定も即時更新されます。"
+                "「機能ON/OFF・モード」タブで RAW・現像・アーカイブの利用有無や配布モード（テスト切替）を調整できます。",
+                "[保存] を押すと設定が反映され、各画面の表示やバックグラウンド監視設定も即時更新されます。"
             })
             t10.QuickTips.AddRange({
                 "GitHubアップデート先のリポジトリ設定は settings.ini ではなく別ファイル（github_update.json）に保存されるため、バージョン情報画面から管理できます。",
@@ -610,20 +734,29 @@ Namespace Services
             t10.DetailedSections.Add(New HelpDetailSection() With {
                 .Heading = "主な設定項目一覧",
                 .Body = "・データルート設定: 作業用・完了後・アーカイブの取込／現像後ルートフォルダを指定します。" & Environment.NewLine &
-                        "・MEGA設定: mega-export.bat のパス、現像後MEGAリモート（例: /写真1/現像後）、特例用の取込後MEGAリモートを指定します。" & Environment.NewLine &
+                        "・MEGA設定: mega-export.bat のパス、現像後MEGAリモート（例: /写真1/現像後）、特例用の取込後MEGAリモートを指定します（通常モードのみ）。" & Environment.NewLine &
+                        "・Googleドライブ連携: rclone.exe のパス・リモート名・ローカル同期基準・Googleドライブ側ルートと機能 ON/OFF を設定します（通常モード・配布モード両対応、既定 OFF）。" & Environment.NewLine &
                         "・常駐・自動監視: タスクトレイ常駐、Windows起動時自動起動、メイン画面の自動更新後インターバル（秒）を設定します。" & Environment.NewLine &
                         "・送付テンプレート: 撮影区分ごとの送付文面やMEGAコメントプリセットを管理します（詳しい作成方法は「6. 送付テンプレート作成」を参照）。"
             })
+            t10.DetailedSections.Add(New HelpDetailSection() With {
+                .Heading = "通常モードと配布モード（配布版 / テスト切替）の違い",
+                .Body = "・通常モードは settings.ini の機能フラグ値に関わらず常にフル機能（RAW・現像・アーカイブ・3段階管理・MEGA・Luminar・Discord・Gemini AIキャラ検索すべてON）で動作し、設定画面の機能ON/OFF欄と起動時の初回機能選択ウィザードは非表示になります。" & Environment.NewLine &
+                        "・配布モード動作時（配布版または通常版でのテスト切替ON時）は、機能ON/OFF設定と初回ウィザードが有効になり、管理段階は単一の「管理中」フォルダ＋任意で「長期アーカイブ」の最大2段階へ統合されます（作業用ルート2および作業用↔作業完了後の移動ボタンは非表示）。" & Environment.NewLine &
+                        "・配布モードでは MEGA・Luminar・Discord（タブごと）・Gemini AIキャラ検索（検索ボタン＆タブごと）に加えて、機能設定で OFF にした RAW・現像・アーカイブ関連のボタン・入力欄・フィルタ選択肢・枚数項目も自動で非表示・整理されます。" & Environment.NewLine &
+                        "・通常版（PhotoTools_Setup.exe）でテスト用に配布モードを ON にしている時のみ、各画面のタイトル末尾に「[配布モード]」と表示されます（配布版 PhotoTools_Public_Setup.exe では通常タイトルのまま表示されます）。" & Environment.NewLine &
+                        "・通常版で配布モードテストを切り替えても、既存のフォルダパス・機能ON/OFF設定・MEGA設定／リンク・Discord設定・Gemini APIキー・Luminarパスは一切消去されず保全されます。"
+            })
             list.Add(t10)
 
-            ' 11. About & GitHub Update
+            ' 11. About & GitHub Update & License/Disclaimer
             Dim t11 As New HelpTopic() With {
                 .Id = TopicAboutUpdate,
                 .NumberLabel = "11.",
-                .Title = "バージョン情報・GitHubアップデート・お問合せ",
-                .ShortTitle = "バージョン・更新・問合せ",
-                .Keywords = "バージョン情報 About GitHub アップデート 更新 ダウンロード リポジトリ github_update.json さーしる sa__siru お問合せ",
-                .QuickSummary = "現在のバージョンやクレジット・お問合せ先（@sa__siru）の確認、および GitHub からの最新バージョン確認・直接アップデートを行う画面です。"
+                .Title = "バージョン情報・アップデート・免責事項・ライセンス",
+                .ShortTitle = "バージョン・免責・ライセンス",
+                .Keywords = "バージョン情報 About GitHub アップデート 更新 ダウンロード リポジトリ github_update.json さーしる sa__siru お問合せ 免責 損害 責任 無償配布 フリーウェア ライセンス MIT Apache OSS SQLite ZXing APIキー 個人情報",
+                .QuickSummary = "現在のバージョン・お問合せ先（@sa__siru）・GitHub更新確認のほか、無償配布に伴う免責事項、APIキー等の取り扱い、オープンソースライセンス表記を確認できます。"
             }
             t11.QuickSteps.AddRange({
                 "マスター画面右上の [バージョン情報] ボタン、またはタスクトレイ右クリックの「バージョン情報...」を開きます。",
@@ -632,8 +765,37 @@ Namespace Services
                 "不具合報告や質問の際は、[情報コピー] でバージョン情報をコピーし、@sa__siru（クリックでXを開けます）へご連絡ください。"
             })
             t11.QuickTips.AddRange({
-                "更新確認先のリポジトリ（既定: sasiru654-debug/-2）は settings.ini とは別の専用ファイル（github_update.json）に保存されます。",
-                "マスター画面起動時にもバックグラウンドでGitHub更新チェックが行われ、新バージョンがあれば通知されます。"
+                "本ソフトは無償配布であり、本ソフトの利用によって生じた損害について作者は一切の責任を負いません。",
+                "APIキー・設定・履歴等の個人データは配布パッケージに含まれず、利用者のPC内のみに保存されます。",
+                "更新確認先のリポジトリ（既定: sasiru654-debug/-2）は settings.ini とは別の専用ファイル（github_update.json）に保存されます。"
+            })
+            t11.DetailedSections.Add(New HelpDetailSection() With {
+                .Heading = "免責事項（無償配布について）",
+                .Body = "本ソフトウェアは無償（フリーウェア）で配布しています。" & Environment.NewLine &
+                        "本ソフトの利用によって生じた損害について作者は一切の責任を負いません。" & Environment.NewLine &
+                        "・ファイルの移動・リネーム・削除・外部連携機能を使用する際は、大切な写真データのバックアップを取ったうえで自己責任にてご利用ください。" & Environment.NewLine &
+                        "・外部サービス（ギガファイル便 / Picolin / X / Discord / Google Gemini / GitHub 等）の仕様変更やサービス停止により、一部機能が予告なく利用できなくなる場合があります。"
+            })
+            t11.DetailedSections.Add(New HelpDetailSection() With {
+                .Heading = "個人情報・APIキーの取り扱い",
+                .Body = "・配布用インストーラーおよびプログラム本体には、作者または他者の APIキー・Botトークン・設定ファイル（settings.ini）・データベース（phototools.db）・撮影履歴等の個人データは一切含まれていません。" & Environment.NewLine &
+                        "・利用者が設定画面から入力した Gemini APIキーおよび Discord Botトークンは、利用者PCのローカル保存領域に Windows DPAPI（現在ユーザー専用暗号化）で保護して保存されます。" & Environment.NewLine &
+                        "・利用者が明示的に実行した外部連携（AIキャラ検索・Discord通知・ギガファイル便アップロード・GitHub更新確認等）を除き、作者側へ個人データや設定が送信されることはありません。"
+            })
+            t11.DetailedSections.Add(New HelpDetailSection() With {
+                .Heading = "ライセンス・使用オープンソースライブラリ・商標",
+                .Body = "【本ソフトウェア本体】" & Environment.NewLine &
+                        "・著作権は作者（さーしる）に帰属します。個人・非商用範囲で無償利用できます（無断での商用再販・作者偽称はご遠慮ください）。" & Environment.NewLine &
+                        Environment.NewLine &
+                        "【使用しているオープンソースライブラリ（OSS）】" & Environment.NewLine &
+                        "・Microsoft.Data.Sqlite (v9.0.0) — MIT License（Copyright (c) .NET Foundation and Contributors）" & Environment.NewLine &
+                        "・SQLitePCLRaw.bundle_e_sqlite3 — Apache License 2.0（Copyright (c) Eric Sink / SourceGear, LLC）※ Microsoft.Data.Sqlite 経由で同梱" & Environment.NewLine &
+                        "・SQLite — Public Domain" & Environment.NewLine &
+                        "・.NET Desktop Runtime — MIT License（Copyright (c) .NET Foundation and Contributors）※ 別途ランタイム導入" & Environment.NewLine &
+                        "・ZXing.Net / ZXing.Net.Bindings.Windows.Compatibility — Apache License 2.0（Copyright (c) Michael Jahn / ZXing Authors）※ 過去フォルダ発掘ツールで使用" & Environment.NewLine &
+                        Environment.NewLine &
+                        "【サードパーティ商標・外部サービス】" & Environment.NewLine &
+                        "Windows / Microsoft Excel / .NET / Google Drive / Google Gemini / rclone / ExifTool / Canon / GitHub / Discord / X / ギガファイル便 / Picolin / Luminar Neo / MEGA 等の名称・商標は各権利者に帰属します。各連携機能はそれぞれのサービス利用規約に従ってご利用ください。"
             })
             t11.DetailedSections.Add(New HelpDetailSection() With {
                 .Heading = "GitHubアップデート専用ファイル（github_update.json）の仕組み",

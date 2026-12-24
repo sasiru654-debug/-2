@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 XHistoryService.vb
+'   過去に入力・送信した X アカウント・被写体名・作品キャラ履歴の検索・サジェスト・追記保存を行う履歴サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -16,6 +20,9 @@ Imports PhotoTools.Core.Infrastructure
 
 Namespace Services
 
+    ''' <summary>
+    ''' 過去に記録された X アカウント・被写体・作品キャラの履歴レコード。
+    ''' </summary>
     Public Class XHistoryEntry
         Public Property Name As String = ""
         Public Property XAccount As String = ""
@@ -26,7 +33,13 @@ Namespace Services
         Public Property CostumeOrChar As String = ""
     End Class
 
+    ''' <summary>
+    ''' 過去に入力・送信した X アカウント・被写体名・作品キャラ履歴の検索・サジェスト・追記保存を行う履歴サービス。
+    ''' </summary>
     Public NotInheritable Class XHistoryService
+        ''' <summary>
+        ''' 静的ユーティリティクラス XHistoryService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -37,6 +50,9 @@ Namespace Services
             .Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         }
 
+        ''' <summary>
+        ''' HTTP通信・クライアントについて新規に生成する。
+        ''' </summary>
         Private Shared Function CreateHttpClient() As HttpClient
             Dim handler As New HttpClientHandler() With {
                 .AutomaticDecompression = System.Net.DecompressionMethods.All,
@@ -48,6 +64,9 @@ Namespace Services
             Return client
         End Function
 
+        ''' <summary>
+        ''' 履歴・ファイルについて必要に応じて生成・確保する。
+        ''' </summary>
         Public Shared Sub EnsureHistoryFile(historyPath As String)
             If String.IsNullOrWhiteSpace(historyPath) Then Return
             Try
@@ -58,6 +77,9 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 履歴について読み込み、画面または内部状態へ反映する（写真情報.txt を操作・エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function LoadHistory(historyPath As String) As List(Of XHistoryEntry)
             Dim result As New List(Of XHistoryEntry)()
             If String.IsNullOrWhiteSpace(historyPath) Then Return result
@@ -114,6 +136,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' Upsert・履歴に関する処理を実行する（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Sub UpsertHistory(historyPath As String, name As String, xAccount As String, Optional shootDate As String = "", Optional costume As String = "")
             If String.IsNullOrWhiteSpace(historyPath) Then Return
             EnsureHistoryFile(historyPath)
@@ -174,6 +199,9 @@ Namespace Services
             EncodingHelper.WriteAllTextUtf8BomCrlf(historyPath, json)
         End Sub
 
+        ''' <summary>
+        ''' Datesについて対象データを収集する。
+        ''' </summary>
         Private Shared Sub CollectDates(el As JsonElement, target As List(Of String), ParamArray keys As String())
             For Each k In keys
                 Dim prop As JsonElement
@@ -204,6 +232,9 @@ Namespace Services
             "Suspended", "Account suspended", "This account doesn't exist"
         }
 
+        ''' <summary>
+        ''' Find・アカウントについて例外を抑止しつつ安全に取得・実行を試みる（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function TryFindByAccount(history As IEnumerable(Of XHistoryEntry), xAccountOrUrl As String) As XHistoryEntry
             If history Is Nothing Then Return Nothing
             Dim normX As String = PhotoInfoService.NormalizeXAccount(xAccountOrUrl)
@@ -211,6 +242,9 @@ Namespace Services
             Return history.FirstOrDefault(Function(x) x IsNot Nothing AndAlso String.Equals(x.XAccount, normX, StringComparison.OrdinalIgnoreCase))
         End Function
 
+        ''' <summary>
+        ''' X（旧Twitter）・表示・名称について不要データや文字列をクレンジングする（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function CleanXDisplayName(rawName As String) As String
             If String.IsNullOrWhiteSpace(rawName) Then Return String.Empty
             Dim s As String = WebUtility.HtmlDecode(rawName).Trim()
@@ -237,11 +271,17 @@ Namespace Services
             Return s
         End Function
 
+        ''' <summary>
+        ''' Bare・ハンドルが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsBareHandle(candidate As String, handle As String) As Boolean
             If String.IsNullOrWhiteSpace(candidate) OrElse String.IsNullOrWhiteSpace(handle) Then Return False
             Return String.Equals(candidate.Trim().TrimStart("@"c, "＠"c), handle.Trim(), StringComparison.OrdinalIgnoreCase)
         End Function
 
+        ''' <summary>
+        ''' 文字列・ブラウザ・Headersについて非同期で外部APIまたはDBからデータを取得する。
+        ''' </summary>
         Private Shared Async Function FetchStringWithBrowserHeadersAsync(url As String, acceptHeader As String) As Task(Of String)
             Using req As New HttpRequestMessage(HttpMethod.Get, url)
                 req.Headers.TryAddWithoutValidation("User-Agent", BrowserUserAgent)
@@ -256,6 +296,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Extract・JSON・プロファイルについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryExtractFromJsonProfile(body As String, ParamArray topKeys As String()) As String
             If String.IsNullOrWhiteSpace(body) Then Return String.Empty
             Using doc As JsonDocument = JsonDocument.Parse(body)
@@ -278,6 +321,9 @@ Namespace Services
             Return String.Empty
         End Function
 
+        ''' <summary>
+        ''' 名称・表示・名称・Recursiveが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Private Shared Function FindNameByScreenNameRecursive(el As JsonElement, handle As String, depth As Integer) As String
             If depth > 12 Then Return String.Empty
             If el.ValueKind = JsonValueKind.Object Then
@@ -302,6 +348,9 @@ Namespace Services
             Return String.Empty
         End Function
 
+        ''' <summary>
+        ''' Extract・Syndication・HTMLについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryExtractFromSyndicationHtml(html As String, handle As String) As String
             If String.IsNullOrWhiteSpace(html) Then Return String.Empty
             Dim m As Match = Regex.Match(html, "<script[^>]+id=[""']__NEXT_DATA__[""'][^>]*>(.*?)</script>", RegexOptions.IgnoreCase Or RegexOptions.Singleline)
@@ -317,6 +366,9 @@ Namespace Services
             Return String.Empty
         End Function
 
+        ''' <summary>
+        ''' Extract・プロファイル・HTMLについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryExtractFromProfileHtml(html As String) As String
             If String.IsNullOrWhiteSpace(html) Then Return String.Empty
             Dim patterns As String() = {
@@ -409,6 +461,9 @@ Namespace Services
             Return softFallback
         End Function
 
+        ''' <summary>
+        ''' Strについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetStr(el As JsonElement, ParamArray keys As String()) As String
             For Each k In keys
                 Dim prop As JsonElement

@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 AppLogger.vb
+'   アプリ全体の処理ログ・エラーログを日別ファイルへ排他制御付きで記録し、古いログの自動削除を行うロガー基盤。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -14,7 +18,7 @@ Imports System.Threading.Tasks
 Namespace Infrastructure
 
     ''' <summary>
-    ''' PhotoTools 共通ログ出力基盤（PS版 LogHelper 互換配置・形式）
+    ''' PhotoTools 共通ログ出力基盤
     ''' - 既定出力先: D:\PhotoTools\data\logs
     ''' - process_YYYYMMDD.log            : 全レベルの動作ログ (INFO / WARN / ERROR)
     ''' - error_YYYYMMDD.log              : エラー専用の日別ログ
@@ -28,9 +32,15 @@ Namespace Infrastructure
         Private Shared _lastCleanupKey As String = ""
         Private Shared _lastDebugErrorFilePath As String = ""
 
+        ''' <summary>
+        ''' AppLogger のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' 既定値・ログ・ディレクトリについて対象パスや設定値を解決する。
+        ''' </summary>
         Public Shared Function ResolveDefaultLogDir() As String
             Try
                 If Directory.Exists("D:\PhotoTools") OrElse Directory.Exists("D:\") Then
@@ -45,6 +55,9 @@ Namespace Infrastructure
             Return Path.Combine("D:\PhotoTools", "data", "logs")
         End Function
 
+        ''' <summary>
+        ''' 設定値を構成・適用する。
+        ''' </summary>
         Public Shared Sub Configure(logDir As String,
                                     Optional retentionDays As Integer = 30,
                                     Optional runCleanup As Boolean = True)
@@ -52,6 +65,7 @@ Namespace Infrastructure
             Dim effectiveDays As Integer = Math.Max(0, Math.Min(3650, retentionDays))
             Dim shouldScheduleCleanup As Boolean = False
 
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _lockObj
                 If Not String.IsNullOrWhiteSpace(logDir) Then
                     _logDir = logDir.Trim().TrimEnd("\"c)
@@ -83,13 +97,21 @@ Namespace Infrastructure
             End If
         End Sub
 
+        ''' <summary>
+        ''' ログ・ディレクトリについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetLogDirectory() As String
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _lockObj
                 Return _logDir
             End SyncLock
         End Function
 
+        ''' <summary>
+        ''' 保持期間・Daysについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetRetentionDays() As Integer
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _lockObj
                 Return _retentionDays
             End SyncLock
@@ -97,30 +119,45 @@ Namespace Infrastructure
 
         Public Shared ReadOnly Property LastDebugErrorFilePath As String
             Get
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _lockObj
                     Return _lastDebugErrorFilePath
                 End SyncLock
             End Get
         End Property
 
+        ''' <summary>
+        ''' 外部プロセス・ログ・ファイル・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetProcessLogFilePath(Optional targetDate As DateTime? = Nothing) As String
             Dim dt As DateTime = If(targetDate.HasValue, targetDate.Value, DateTime.Now)
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _lockObj
                 Return Path.Combine(_logDir, "process_" & dt.ToString("yyyyMMdd") & ".log")
             End SyncLock
         End Function
 
+        ''' <summary>
+        ''' エラー・ログ・ファイル・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetErrorLogFilePath(Optional targetDate As DateTime? = Nothing) As String
             Dim dt As DateTime = If(targetDate.HasValue, targetDate.Value, DateTime.Now)
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _lockObj
                 Return Path.Combine(_logDir, "error_" & dt.ToString("yyyyMMdd") & ".log")
             End SyncLock
         End Function
 
+        ''' <summary>
+        ''' 現在選択中・ログ・ファイル・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetCurrentLogFilePath() As String
             Return GetProcessLogFilePath()
         End Function
 
+        ''' <summary>
+        ''' Line・UTF-8・Bom・Newについて末尾へ追記する。
+        ''' </summary>
         Private Shared Sub AppendLineUtf8BomIfNew(filePath As String, text As String)
             Dim parentDir As String = Path.GetDirectoryName(filePath)
             If Not String.IsNullOrWhiteSpace(parentDir) AndAlso Not Directory.Exists(parentDir) Then
@@ -131,6 +168,9 @@ Namespace Infrastructure
             File.AppendAllText(filePath, text, enc)
         End Sub
 
+        ''' <summary>
+        ''' データを書き出す。
+        ''' </summary>
         Public Shared Sub Write(moduleName As String, message As String, Optional level As String = "INFO")
             Try
                 Dim lvl As String = If(String.IsNullOrWhiteSpace(level), "INFO", level.Trim().ToUpperInvariant())
@@ -140,6 +180,7 @@ Namespace Infrastructure
                 Dim line As String = String.Format("[{0:yyyy/MM/dd HH:mm:ss.fff}] [{1}] [{2}] {3}{4}",
                                                    nowDt, lvl, modName, msg, ControlChars.CrLf)
 
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _lockObj
                     If Not Directory.Exists(_logDir) Then
                         Directory.CreateDirectory(_logDir)
@@ -156,10 +197,16 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Warnについてデータを書き出す。
+        ''' </summary>
         Public Shared Sub WriteWarn(moduleName As String, message As String)
             Write(moduleName, message, "WARN")
         End Sub
 
+        ''' <summary>
+        ''' アプリ・バージョン・Displayについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetAppVersionDisplay() As String
             Try
                 Dim entry As Assembly = Assembly.GetEntryAssembly()
@@ -182,12 +229,16 @@ Namespace Infrastructure
             Return "PhotoTools.Net"
         End Function
 
+        ''' <summary>
+        ''' デバッグ・Dumpについてデータを書き出す。
+        ''' </summary>
         Private Shared Function WriteDebugDumpInternal(moduleName As String,
                                                        context As String,
                                                        ex As Exception,
                                                        nowDt As DateTime) As String
             Try
                 Dim targetDir As String
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _lockObj
                     targetDir = _logDir
                 End SyncLock
@@ -220,6 +271,7 @@ Namespace Infrastructure
                     If File.Exists(tempPath) Then writtenPath = tempPath
                 End If
 
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _lockObj
                     _lastDebugErrorFilePath = writtenPath
                 End SyncLock
@@ -229,6 +281,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' デバッグ・Dump・Contentについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Function BuildDebugDumpContent(moduleName As String,
                                                       context As String,
                                                       ex As Exception,
@@ -282,6 +337,9 @@ Namespace Infrastructure
             Return sb.ToString()
         End Function
 
+        ''' <summary>
+        ''' エラーについてデータを書き出す。
+        ''' </summary>
         Public Shared Function WriteError(moduleName As String, ex As Exception, Optional context As String = "") As String
             If ex Is Nothing Then Return ""
             Dim nowDt As DateTime = DateTime.Now
@@ -298,6 +356,9 @@ Namespace Infrastructure
             Return debugPath
         End Function
 
+        ''' <summary>
+        ''' Exception・サマリーについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatExceptionSummary(ex As Exception) As String
             If ex Is Nothing Then Return "不明なエラーが発生しました。"
             Dim sb As New StringBuilder()
@@ -328,6 +389,9 @@ Namespace Infrastructure
             Return sb.ToString()
         End Function
 
+        ''' <summary>
+        ''' Exception・Copy・文字列について表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatExceptionCopyText(moduleName As String,
                                                        ex As Exception,
                                                        Optional context As String = "",
@@ -356,6 +420,9 @@ Namespace Infrastructure
             Return sb.ToString()
         End Function
 
+        ''' <summary>
+        ''' Today・エラー・件数について対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetTodayErrorCount() As Integer
             Try
                 Dim errFile As String = GetErrorLogFilePath()
@@ -377,6 +444,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' Recent・ログ・ファイル群について対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetRecentLogFiles(Optional maxCount As Integer = 80) As List(Of String)
             Dim result As New List(Of String)()
             Try
@@ -395,6 +465,9 @@ Namespace Infrastructure
             Return result
         End Function
 
+        ''' <summary>
+        ''' ログ・ファイル・安全処理についてデータを読み取る。
+        ''' </summary>
         Public Shared Function ReadLogFileSafe(filePath As String, Optional maxChars As Integer = 250000) As String
             If String.IsNullOrWhiteSpace(filePath) OrElse Not File.Exists(filePath) Then Return ""
             Try

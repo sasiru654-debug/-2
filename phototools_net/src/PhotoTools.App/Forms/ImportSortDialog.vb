@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 ImportSortDialog.vb
+'   取込直後の写真をサムネイル・拡大プレビュー・連写グループ単位で目視確認し、ドラッグやショートカットで被写体別フォルダへ高速仕分けする専用画面。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -18,19 +22,31 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 取込直後の写真をサムネイル・拡大プレビュー・連写グループ単位で目視確認し、ドラッグやショートカットで被写体別フォルダへ高速仕分けする専用画面。
+    ''' </summary>
     Public Class ImportSortDialog
 
+        ''' <summary>
+        ''' Staging・元に戻す（Undo）履歴・ステップ（StagingUndoStep）を表すクラス。
+        ''' </summary>
         Private Class StagingUndoStep
             Public Property Description As String = ""
             Public Property Changes As List(Of Tuple(Of ImportSortShot, String)) = New List(Of Tuple(Of ImportSortShot, String))()
         End Class
 
+        ''' <summary>
+        ''' サムネイル・バッチ処理・結果（ThumbBatchResult）を表すクラス。
+        ''' </summary>
         Private Class ThumbBatchResult
             Public Property ShotId As String = ""
             Public Property CacheKey As String = ""
             Public Property Bitmap As Bitmap
         End Class
 
+        ''' <summary>
+        ''' フォルダ・件数・統計情報（FolderCountStats）を表すクラス。
+        ''' </summary>
         Private Class FolderCountStats
             Public CurrentCount As Integer
             Public OriginalCount As Integer
@@ -99,6 +115,9 @@ Namespace Forms
             End Set
         End Property
 
+        ''' <summary>
+        ''' ImportSortDialog のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _rootFolder = ""
             _rawRootFolder = ""
@@ -107,6 +126,9 @@ Namespace Forms
             InitCommon()
         End Sub
 
+        ''' <summary>
+        ''' ImportSortDialog のインスタンスを初期化する（引数: importDateFolder、cfg、rawDateFolder）。
+        ''' </summary>
         Public Sub New(importDateFolder As String, cfg As AppConfig, Optional rawDateFolder As String = "")
             _rootFolder = ConfigService.NormalizeDirPath(importDateFolder)
             _rawRootFolder = ConfigService.NormalizeDirPath(rawDateFolder)
@@ -115,6 +137,9 @@ Namespace Forms
             InitCommon()
         End Sub
 
+        ''' <summary>
+        ''' 共通について初期化する。
+        ''' </summary>
         Private Sub InitCommon()
             HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicImportSort)
             If pnlHeader IsNot Nothing AndAlso btnReload IsNot Nothing AndAlso pnlHeader.Controls("btnContextHelp") Is Nothing Then
@@ -162,6 +187,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 進捗・Overlayについて初期化する。
+        ''' </summary>
         Private Sub InitProgressOverlay()
             _pnlProgressOverlay = New Panel() With {
                 .Size = New Size(560, 178),
@@ -231,6 +259,9 @@ Namespace Forms
             AddHandler _progressElapsedTimer.Tick, AddressOf ProgressElapsedTimer_Tick
         End Sub
 
+        ''' <summary>
+        ''' Center・進捗・Overlayに関する処理を実行する。
+        ''' </summary>
         Private Sub CenterProgressOverlay()
             If _pnlProgressOverlay Is Nothing OrElse _pnlProgressOverlay.IsDisposed Then Return
             Dim x As Integer = Math.Max(12, (Me.ClientSize.Width - _pnlProgressOverlay.Width) \ 2)
@@ -238,11 +269,17 @@ Namespace Forms
             _pnlProgressOverlay.Location = New Point(x, y)
         End Sub
 
+        ''' <summary>
+        ''' Resizeについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Protected Overrides Sub OnResize(e As EventArgs)
             MyBase.OnResize(e)
             CenterProgressOverlay()
         End Sub
 
+        ''' <summary>
+        ''' Overlay・サブ・写真情報について表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshOverlaySubInfo()
             If _lblOverlaySubInfo Is Nothing OrElse _lblOverlaySubInfo.IsDisposed Then Return
             Dim elapsed As TimeSpan = DateTime.UtcNow - _progressStartedUtc
@@ -254,11 +291,17 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 進捗・Elapsed・タイマー（ProgressElapsedTimer）のタイマー定期発火時イベントを処理する。
+        ''' </summary>
         Private Sub ProgressElapsedTimer_Tick(sender As Object, e As EventArgs)
             If IsDisposed OrElse Disposing Then Return
             RefreshOverlaySubInfo()
         End Sub
 
+        ''' <summary>
+        ''' 進捗・Overlayについて画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Sub ShowProgressOverlay(title As String,
                                         countText As String,
                                         detailText As String,
@@ -297,6 +340,9 @@ Namespace Forms
             If _progressElapsedTimer IsNot Nothing Then _progressElapsedTimer.Start()
         End Sub
 
+        ''' <summary>
+        ''' 進捗・Overlayについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateProgressOverlay(completed As Integer,
                                           total As Integer,
                                           countText As String,
@@ -326,6 +372,9 @@ Namespace Forms
             RefreshOverlaySubInfo()
         End Sub
 
+        ''' <summary>
+        ''' 進捗・Overlayについて表示要素を非表示にする。
+        ''' </summary>
         Private Sub HideProgressOverlay()
             If _progressElapsedTimer IsNot Nothing Then
                 _progressElapsedTimer.Stop()
@@ -338,11 +387,18 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' フォームの初回読み込み時に初期データ設定と表示準備を行う。
+        ''' </summary>
         Protected Overrides Sub OnLoad(e As EventArgs)
             MyBase.OnLoad(e)
+            UiToolTipService.Attach(Me)
             LoadWorkspaceAsync(preserveFolderRel:=False)
         End Sub
 
+        ''' <summary>
+        ''' 作業領域について非同期で読み込み、画面または内部状態へ反映する（エラー時はログ記録）。
+        ''' </summary>
         Private Async Sub LoadWorkspaceAsync(preserveFolderRel As Boolean)
             CancelThumbnailLoading()
             CancelPreviewLoading()
@@ -365,6 +421,7 @@ Namespace Forms
             Dim ws As ImportSortWorkspace = Nothing
             Dim latestUndo As ImportSortUndoBatch = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim scanTuple As Tuple(Of ImportSortWorkspace, ImportSortUndoBatch) = Await Task.Run(
                     Function()
                         Dim scanned As ImportSortWorkspace = ImportSortService.ScanWorkspace(_rootFolder, _cfg, _rawRootFolder)
@@ -404,6 +461,9 @@ Namespace Forms
             SetStatusMessage("左ツリーへドラッグ＆ドロップ、Ctrl+X/Ctrl+V、1〜9キーで仕分け、Delキーで削除予定にできます。")
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・処理中状態について対象の値を設定する。
+        ''' </summary>
         Private Sub SetWorkingBusy(busy As Boolean)
             _isBusyExecuting = busy
             Me.UseWaitCursor = busy
@@ -424,6 +484,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' ステータス・送付メッセージについて対象の値を設定する。
+        ''' </summary>
         Private Sub SetStatusMessage(msg As String)
             If lblStatusMessage IsNot Nothing AndAlso Not lblStatusMessage.IsDisposed Then
                 lblStatusMessage.Text = msg
@@ -433,6 +496,9 @@ Namespace Forms
         ' ====================================================================
         ' フォルダツリー構築・件数更新
         ' ====================================================================
+        ''' <summary>
+        ''' Rebuild・フォルダ・フォルダツリーに関する処理を実行する。
+        ''' </summary>
         Private Sub RebuildFolderTree()
             If _workspace Is Nothing Then Return
             _isUpdatingUi = True
@@ -514,6 +580,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Collapsed・Rel・Pathsについて対象データを収集する。
+        ''' </summary>
         Private Sub CollectCollapsedRelPaths(nodes As TreeNodeCollection, collapsedSet As HashSet(Of String))
             For Each tn As TreeNode In nodes
                 Dim rel As String = TryCast(tn.Tag, String)
@@ -526,6 +595,9 @@ Namespace Forms
             Next
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・件数・統計情報・マップについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Function BuildFolderCountStatsMap() As Dictionary(Of String, FolderCountStats)
             Dim statsMap As New Dictionary(Of String, FolderCountStats)(StringComparer.OrdinalIgnoreCase)
             If _workspace Is Nothing OrElse _workspace.Shots Is Nothing Then Return statsMap
@@ -556,6 +628,9 @@ Namespace Forms
             Return statsMap
         End Function
 
+        ''' <summary>
+        ''' フォルダ・ツリーノード・マップについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Function BuildFolderNodeMap() As Dictionary(Of String, ImportSortFolderNode)
             Dim map As New Dictionary(Of String, ImportSortFolderNode)(StringComparer.OrdinalIgnoreCase)
             If _workspace Is Nothing OrElse _workspace.Folders Is Nothing Then Return map
@@ -567,6 +642,9 @@ Namespace Forms
             Return map
         End Function
 
+        ''' <summary>
+        ''' フォルダツリー・ツリーノード・Labels・Placeについて表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshTreeNodeLabelsInPlace()
             If _workspace Is Nothing Then Return
             Dim statsMap As Dictionary(Of String, FolderCountStats) = BuildFolderCountStatsMap()
@@ -579,6 +657,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリー・ツリーノード・Labels・Recursiveについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateTreeNodeLabelsRecursive(nodes As TreeNodeCollection,
                                                   folderMap As Dictionary(Of String, ImportSortFolderNode),
                                                   statsMap As Dictionary(Of String, FolderCountStats))
@@ -597,6 +678,9 @@ Namespace Forms
             Next
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリー・ツリーノード・ラベルについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Function FormatTreeNodeLabel(folderInfo As ImportSortFolderNode,
                                              statsMap As Dictionary(Of String, FolderCountStats)) As String
             Dim rel As String = If(folderInfo.RelPath, "")
@@ -634,6 +718,9 @@ Namespace Forms
         ' ====================================================================
         ' サムネイル一覧表示・高速非ロック並列生成
         ' ====================================================================
+        ''' <summary>
+        ''' サムネイル・Loadingについて実行中の処理にキャンセルを要求する。
+        ''' </summary>
         Private Sub CancelThumbnailLoading()
             _thumbLoadGen += 1
             If _thumbLoadCts IsNot Nothing Then
@@ -649,6 +736,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 画像・一覧について使用中のアンマネージリソースやタイマー等を解放する。
+        ''' </summary>
         Private Sub DisposeImageList()
             lvShots.LargeImageList = Nothing
             If _imageList IsNot Nothing Then
@@ -664,6 +754,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' サムネイル・キャッシュについて内容や選択状態をクリアする。
+        ''' </summary>
         Private Sub ClearThumbCache()
             If Not _previewBitmapOwned Then
                 ReplacePreviewBitmap(Nothing, False)
@@ -680,6 +773,9 @@ Namespace Forms
             ClearPreviewCache()
         End Sub
 
+        ''' <summary>
+        ''' プレビュー・キャッシュについて内容や選択状態をクリアする。
+        ''' </summary>
         Private Sub ClearPreviewCache()
             If Not _previewBitmapOwned Then
                 ReplacePreviewBitmap(Nothing, False)
@@ -696,6 +792,9 @@ Namespace Forms
             _previewCacheOrder.Clear()
         End Sub
 
+        ''' <summary>
+        ''' プレビュー・Loadingについて実行中の処理にキャンセルを要求する。
+        ''' </summary>
         Private Sub CancelPreviewLoading()
             _previewGen += 1
             _pendingPreviewShot = Nothing
@@ -715,6 +814,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 現在選択中・パス・ヘッダーについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateCurrentPathHeader()
             If _workspace Is Nothing Then Return
             Dim isTrashView As Boolean = String.Equals(_currentFolderRel, ImportSortShot.TrashRelPath, StringComparison.OrdinalIgnoreCase)
@@ -734,6 +836,9 @@ Namespace Forms
             btnGoUp.Enabled = (Not isTrashView AndAlso Not String.IsNullOrWhiteSpace(_currentFolderRel))
         End Sub
 
+        ''' <summary>
+        ''' 空・状態・現在選択中・フォルダについて画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Sub ShowEmptyStateForCurrentFolder()
             Dim isTrashView As Boolean = String.Equals(_currentFolderRel, ImportSortShot.TrashRelPath, StringComparison.OrdinalIgnoreCase)
             If isTrashView Then
@@ -751,6 +856,9 @@ Namespace Forms
             lblEmptyState.BringToFront()
         End Sub
 
+        ''' <summary>
+        ''' Displayed・ショット群・現在選択中・フォルダについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetDisplayedShotsForCurrentFolder() As List(Of ImportSortShot)
             If _workspace Is Nothing Then Return New List(Of ImportSortShot)()
             Dim isTrashView As Boolean = String.Equals(_currentFolderRel, ImportSortShot.TrashRelPath, StringComparison.OrdinalIgnoreCase)
@@ -766,6 +874,9 @@ Namespace Forms
             Return list
         End Function
 
+        ''' <summary>
+        ''' Viewport・Anchor・インデックスについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetViewportAnchorIndex() As Integer
             If lvShots.Items.Count = 0 Then Return 0
             Try
@@ -787,6 +898,9 @@ Namespace Forms
             Return 0
         End Function
 
+        ''' <summary>
+        ''' Pick・次・Uncached・バッチ処理に関する処理を実行する。
+        ''' </summary>
         Private Function PickNextUncachedBatch(maxBatch As Integer) As List(Of ImportSortShot)
             Dim batch As New List(Of ImportSortShot)(maxBatch)
             If _uncachedShotIds.Count = 0 OrElse _displayedShots.Count = 0 Then Return batch
@@ -815,6 +929,9 @@ Namespace Forms
             Return batch
         End Function
 
+        ''' <summary>
+        ''' ショット群・表示について非同期で表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Async Sub RefreshShotsViewAsync(Optional preferredFocusShotId As String = "", Optional preferredIndex As Integer = -1)
             CancelThumbnailLoading()
             Dim gen As Integer = _thumbLoadGen
@@ -918,6 +1035,7 @@ Namespace Forms
 
                 Dim results As ThumbBatchResult() = Nothing
                 Try
+                    ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                     results = Await Task.Run(Function() As ThumbBatchResult()
                                                  Dim arr(batchSlice.Count - 1) As ThumbBatchResult
                                                  Dim pOpts As New ParallelOptions() With {
@@ -1049,10 +1167,16 @@ Namespace Forms
             UpdateRightPreviewForSelection()
         End Sub
 
+        ''' <summary>
+        ''' サムネイル・キャッシュ・キーについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Function BuildThumbCacheKey(previewPath As String) As String
             Return _thumbWidth.ToString() & "|" & If(previewPath, "").ToUpperInvariant()
         End Function
 
+        ''' <summary>
+        ''' ショット・Tile・文字列について表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Function FormatShotTileText(shot As ImportSortShot) As String
             Dim cutPrefix As String = If(_cutShotIds.Contains(shot.ShotId), "[切取] ", "")
             Dim pairTag As String = "[" & shot.GetPairBadgeText() & "]"
@@ -1065,6 +1189,9 @@ Namespace Forms
             Return String.Format("{0}{1} {2}", cutPrefix, shot.BaseName, pairTag)
         End Function
 
+        ''' <summary>
+        ''' ショット・ツールチップについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Function FormatShotTooltip(shot As ImportSortShot) As String
             Dim origLabel As String = If(String.IsNullOrWhiteSpace(shot.OriginalFolderRel), "(日付ルート)", shot.OriginalFolderRel)
             Dim curLabel As String = If(shot.IsMarkedForDelete, "削除予定（確定時に Windows ごみ箱へ）", If(String.IsNullOrWhiteSpace(shot.CurrentFolderRel), "(日付ルート)", shot.CurrentFolderRel))
@@ -1082,6 +1209,9 @@ Namespace Forms
                                  curLabel)
         End Function
 
+        ''' <summary>
+        ''' ショット・項目・書式スタイルについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Sub ApplyShotItemStyle(lvi As ListViewItem, shot As ImportSortShot, Optional folderMap As Dictionary(Of String, ImportSortFolderNode) = Nothing)
             If _cutShotIds.Contains(shot.ShotId) Then
                 lvi.ForeColor = Color.Gray
@@ -1108,6 +1238,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Visible・ショット・項目・Stylesについて表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshVisibleShotItemStyles()
             Dim folderMap As Dictionary(Of String, ImportSortFolderNode) = BuildFolderNodeMap()
             lvShots.BeginUpdate()
@@ -1127,6 +1260,9 @@ Namespace Forms
         ' ====================================================================
         ' 右プレビューペイン更新（ゼロディスクI/O + LRUキャッシュ + デバウンス非同期デコード）
         ' ====================================================================
+        ''' <summary>
+        ''' 主対象・Focused・ショットについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetPrimaryFocusedShot() As ImportSortShot
             If lvShots.FocusedItem IsNot Nothing Then
                 Dim fs As ImportSortShot = TryCast(lvShots.FocusedItem.Tag, ImportSortShot)
@@ -1138,6 +1274,9 @@ Namespace Forms
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' 選択中項目・ショット群について対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetSelectedShots() As List(Of ImportSortShot)
             Dim list As New List(Of ImportSortShot)(lvShots.SelectedItems.Count)
             For Each lvi As ListViewItem In lvShots.SelectedItems
@@ -1147,6 +1286,9 @@ Namespace Forms
             Return list
         End Function
 
+        ''' <summary>
+        ''' Get・Cached・プレビューについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Function TryGetCachedPreview(previewPath As String) As Bitmap
             If String.IsNullOrWhiteSpace(previewPath) Then Return Nothing
             Dim bmp As Bitmap = Nothing
@@ -1158,6 +1300,9 @@ Namespace Forms
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' ストア・Cached・プレビューに関する処理を実行する。
+        ''' </summary>
         Private Sub StoreCachedPreview(previewPath As String, bmp As Bitmap)
             If String.IsNullOrWhiteSpace(previewPath) OrElse bmp Is Nothing Then Return
             Dim existing As Bitmap = Nothing
@@ -1190,6 +1335,9 @@ Namespace Forms
             End While
         End Sub
 
+        ''' <summary>
+        ''' 右・プレビュー・選択状態について状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateRightPreviewForSelection()
             CancelPreviewLoading()
 
@@ -1269,6 +1417,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' プレビュー・Decode・タイマー（PreviewDecodeTimer）のタイマー定期発火時イベントを処理する。
+        ''' </summary>
         Private Async Sub PreviewDecodeTimer_Tick(sender As Object, e As EventArgs)
             If _previewDecodeTimer IsNot Nothing Then
                 _previewDecodeTimer.Stop()
@@ -1292,6 +1443,7 @@ Namespace Forms
 
             Dim loaded As Bitmap = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 loaded = Await Task.Run(Function() As Bitmap
                                             If token.IsCancellationRequested Then Return Nothing
                                             Try
@@ -1334,6 +1486,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Replace・プレビュー・ビットマップ画像に関する処理を実行する。
+        ''' </summary>
         Private Sub ReplacePreviewBitmap(newBmp As Bitmap, Optional takeOwnership As Boolean = True)
             Dim oldBmp As Bitmap = _previewBitmap
             Dim wasOwned As Boolean = _previewBitmapOwned
@@ -1351,6 +1506,9 @@ Namespace Forms
         ' ====================================================================
         ' コア移動ステージング操作（D&D・Cut/Paste・1〜9・Shift一括・Undo）
         ' ====================================================================
+        ''' <summary>
+        ''' 管理段階・Move・ショット群・フォルダに関する処理を実行する。
+        ''' </summary>
         Private Sub StageMoveShotsToFolder(shots As IList(Of ImportSortShot), targetRel As String, actionLabel As String, Optional autoAdvanceSingle As Boolean = False)
             If _workspace Is Nothing OrElse shots Is Nothing OrElse shots.Count = 0 Then Return
             Dim normTarget As String = ImportSortService.NormalizeRelPath(targetRel)
@@ -1415,6 +1573,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 管理段階・Reset・ショット群・Originalに関する処理を実行する。
+        ''' </summary>
         Private Sub StageResetShotsToOriginal(shots As IList(Of ImportSortShot))
             If _workspace Is Nothing OrElse shots Is Nothing OrElse shots.Count = 0 Then Return
             Dim focusedIdxBefore As Integer = If(lvShots.FocusedItem IsNot Nothing, lvShots.FocusedItem.Index, -1)
@@ -1461,6 +1622,9 @@ Namespace Forms
             SetStatusMessage(String.Format("{0}ショットを元のフォルダへ戻しました。", stepChanges.Count))
         End Sub
 
+        ''' <summary>
+        ''' Perform・Staging・元に戻す（Undo）履歴に関する処理を実行する。
+        ''' </summary>
         Private Sub PerformStagingUndo()
             If _stagingUndoStack.Count = 0 Then Return
             Dim lastStep As StagingUndoStep = _stagingUndoStack.Pop()
@@ -1473,6 +1637,9 @@ Namespace Forms
             SetStatusMessage("直前の割当を取り消しました: " & lastStep.Description)
         End Sub
 
+        ''' <summary>
+        ''' 管理段階・範囲・Fill・上へ・Focusedに関する処理を実行する。
+        ''' </summary>
         Private Sub StageRangeFillUpToFocused(targetRel As String)
             If _displayedShots.Count = 0 Then Return
             Dim endIdx As Integer = -1
@@ -1501,6 +1668,9 @@ Namespace Forms
             StageMoveShotsToFolder(targets, targetRel, "範囲一括割当", autoAdvanceSingle:=False)
         End Sub
 
+        ''' <summary>
+        ''' Only・インデックスについて項目を選択状態にする。
+        ''' </summary>
         Private Sub SelectOnlyIndex(idx As Integer)
             If idx < 0 OrElse idx >= lvShots.Items.Count Then Return
             _isUpdatingSelection = True
@@ -1515,6 +1685,9 @@ Namespace Forms
             UpdateRightPreviewForSelection()
         End Sub
 
+        ''' <summary>
+        ''' Cut・選択中項目・ショット群に関する処理を実行する。
+        ''' </summary>
         Private Sub CutSelectedShots()
             Dim sel As List(Of ImportSortShot) = GetSelectedShots()
             If sel.Count = 0 Then Return
@@ -1528,6 +1701,9 @@ Namespace Forms
                                            sel.Count, sel.Sum(Function(x) x.FileCount)))
         End Sub
 
+        ''' <summary>
+        ''' 貼り付け・Cut・ショット群・現在選択中・フォルダに関する処理を実行する。
+        ''' </summary>
         Private Sub PasteCutShotsToCurrentFolder()
             If _workspace Is Nothing OrElse _cutShotIds.Count = 0 Then Return
             Dim targets As List(Of ImportSortShot) = _workspace.Shots.Where(Function(s) _cutShotIds.Contains(s.ShotId)).ToList()
@@ -1539,6 +1715,9 @@ Namespace Forms
             StageMoveShotsToFolder(targets, _currentFolderRel, "貼付移動(Ctrl+V)", autoAdvanceSingle:=False)
         End Sub
 
+        ''' <summary>
+        ''' 全体・Summaries・Buttonsについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateAllSummariesAndButtons()
             If _workspace Is Nothing Then Return
             Dim totalShots As Integer = _workspace.Shots.Count
@@ -1604,6 +1783,9 @@ Namespace Forms
         ' ====================================================================
         ' フォルダ追加・リネーム・削除
         ' ====================================================================
+        ''' <summary>
+        ''' Sequential・サブ・フォルダについて項目を追加する。
+        ''' </summary>
         Private Sub AddSequentialSubFolder(parentRel As String)
             If _workspace Is Nothing Then Return
             Dim nextName As String = ImportSortService.SuggestNextSequentialName(_workspace, parentRel)
@@ -1614,6 +1796,9 @@ Namespace Forms
             SetStatusMessage(String.Format("仕分け先フォルダ「{0}」を追加しました（確定時に自動作成されます）。", newRel))
         End Sub
 
+        ''' <summary>
+        ''' Named・サブ・フォルダについて項目を追加する。
+        ''' </summary>
         Private Sub AddNamedSubFolder(parentRel As String)
             If _workspace Is Nothing Then Return
             Dim parentDisp As String = If(String.IsNullOrWhiteSpace(parentRel), _workspace.RootDisplayName, parentRel)
@@ -1639,6 +1824,9 @@ Namespace Forms
             SetStatusMessage(String.Format("仕分け先フォルダ「{0}」を追加しました。", newRel))
         End Sub
 
+        ''' <summary>
+        ''' 現在選択中・フォルダについてファイルまたはフォルダ名を変更する。
+        ''' </summary>
         Private Sub RenameCurrentFolder()
             If _workspace Is Nothing OrElse String.IsNullOrWhiteSpace(_currentFolderRel) Then Return
             Dim oldLeaf As String = ImportSortService.GetLeafName(_currentFolderRel)
@@ -1661,6 +1849,9 @@ Namespace Forms
             SetStatusMessage(String.Format("フォルダ名を「{0}」へ変更しました。", renamedRel))
         End Sub
 
+        ''' <summary>
+        ''' 現在選択中・Virtual・フォルダについて対象を削除する。
+        ''' </summary>
         Private Sub DeleteCurrentVirtualFolder()
             If _workspace Is Nothing OrElse String.IsNullOrWhiteSpace(_currentFolderRel) Then Return
             Dim selNode As ImportSortFolderNode = ImportSortService.FindFolderNode(_workspace, _currentFolderRel)
@@ -1706,6 +1897,9 @@ Namespace Forms
             SetStatusMessage("フォルダを Windows ごみ箱へ削除しました。")
         End Sub
 
+        ''' <summary>
+        ''' 文字列・Inputについてユーザーへ確認・選択プロンプトを表示する。
+        ''' </summary>
         Private Function PromptTextInput(promptText As String, title As String, defaultValue As String) As String
             Using dlg As New Form()
                 dlg.Text = title
@@ -1736,6 +1930,9 @@ Namespace Forms
             End Using
         End Function
 
+        ''' <summary>
+        ''' Choose・対象・フォルダについてユーザーへ確認・選択プロンプトを表示する。
+        ''' </summary>
         Private Function PromptChooseTargetFolder(title As String) As String
             If _workspace Is Nothing Then Return Nothing
             Using dlg As New Form()
@@ -1798,6 +1995,9 @@ Namespace Forms
         ' ====================================================================
         ' 確定一括移動 & 実ファイル Undo
         ' ====================================================================
+        ''' <summary>
+        ''' バッチ処理・Moveについて非同期でメイン処理を実行する。
+        ''' </summary>
         Private Async Sub ExecuteBatchMoveAsync()
             If _workspace Is Nothing OrElse _isBusyExecuting Then Return
             Dim pendingMoves As List(Of ImportSortShot) = _workspace.Shots.Where(Function(s) s.IsPendingMove).ToList()
@@ -1856,6 +2056,7 @@ Namespace Forms
 
             Dim execRes As ImportSortExecutionResult = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 execRes = Await Task.Run(Function() ImportSortService.ExecuteStagedMoves(_workspace, _cfg, prog, CancellationToken.None))
             Catch ex As Exception
                 AppLogger.WriteError("ImportSortDialog", ex, "ExecuteBatchMoveAsync")
@@ -1870,6 +2071,27 @@ Namespace Forms
             If execRes IsNot Nothing Then
                 If execRes.MovedFileCount > 0 OrElse execRes.DeletedFileCount > 0 Then
                     _hasCommittedChanges = True
+                End If
+
+                ' 撮影データ分析の自動登録（取込仕分け確定時）をバックグラウンドキューへ投入（画面操作をブロックしない）
+                If execRes.MovedFileCount > 0 AndAlso _cfg IsNot Nothing AndAlso _cfg.IsPhotoStatsEnabled AndAlso _cfg.PhotoStatsAutoScanOnImport Then
+                    Try
+                        If execRes.UndoBatch IsNot Nothing AndAlso execRes.UndoBatch.MovedEntries IsNot Nothing AndAlso execRes.UndoBatch.MovedEntries.Count > 0 Then
+                            Dim destFiles As New List(Of String)(execRes.UndoBatch.MovedEntries.Count)
+                            For Each ent In execRes.UndoBatch.MovedEntries
+                                If ent IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(ent.DestinationPath) Then
+                                    destFiles.Add(ent.DestinationPath)
+                                End If
+                            Next
+                            If destFiles.Count > 0 Then
+                                PhotoExifBackgroundService.EnqueueFiles(_cfg, destFiles, "Import")
+                            End If
+                        ElseIf _workspace IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(_workspace.RootFolder) Then
+                            PhotoExifBackgroundService.EnqueueFolder(_cfg, _workspace.RootFolder, "Import", True)
+                        End If
+                    Catch exAuto As Exception
+                        AppLogger.WriteError("ImportSortDialog", exAuto, "EnqueuePhotoExifAutoScan")
+                    End Try
                 End If
 
                 Dim resultLines As New List(Of String)()
@@ -1907,6 +2129,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Immediate・Delete・選択中項目について非同期でメイン処理を実行する。
+        ''' </summary>
         Private Async Sub ExecuteImmediateDeleteSelectedAsync()
             If _workspace Is Nothing OrElse _isBusyExecuting Then Return
             Dim sel As List(Of ImportSortShot) = GetSelectedShots()
@@ -1952,6 +2177,7 @@ Namespace Forms
 
             Dim delRes As ImportSortExecutionResult = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 delRes = Await Task.Run(Function() ImportSortService.DeleteShotsImmediatelyToRecycleBin(sel, prog, CancellationToken.None))
             Catch ex As Exception
                 AppLogger.WriteError("ImportSortDialog", ex, "ExecuteImmediateDeleteSelectedAsync")
@@ -1991,6 +2217,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Real・ファイル・元に戻す（Undo）履歴について非同期でメイン処理を実行する。
+        ''' </summary>
         Private Async Sub ExecuteRealFileUndoAsync()
             If _isBusyExecuting Then Return
             Dim latest As ImportSortUndoBatch = ImportSortService.GetLatestUndoBatchForRoot(_rootFolder, _cfg)
@@ -2033,6 +2262,7 @@ Namespace Forms
 
             Dim undoRes As ImportSortUndoResult = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 undoRes = Await Task.Run(Function() ImportSortService.ExecuteUndoLatestBatch(_rootFolder, _cfg, prog))
             Catch ex As Exception
                 AppLogger.WriteError("ImportSortDialog", ex, "ExecuteRealFileUndoAsync")
@@ -2073,6 +2303,9 @@ Namespace Forms
         ' ====================================================================
         ' 拡大ライトボックス連携
         ' ====================================================================
+        ''' <summary>
+        ''' Lightbox・Focused・ショットについて対象フォルダ・画面・外部ツールを開く（SampleImageViewerDialog を開く）。
+        ''' </summary>
         Private Sub OpenLightboxForFocusedShot()
             Dim shot As ImportSortShot = GetPrimaryFocusedShot()
             If shot Is Nothing OrElse Not shot.HasImage Then Return
@@ -2128,6 +2361,9 @@ Namespace Forms
         ' ====================================================================
         ' エクスプローラー風 ドラッグ＆ドロップ (lvShots -> tvFolders)
         ' ====================================================================
+        ''' <summary>
+        ''' ドロップ・Highlightについて内容や選択状態をクリアする。
+        ''' </summary>
         Private Sub ClearDropHighlight()
             dragExpandTimer.Stop()
             _dragHoverExpandNode = Nothing
@@ -2141,6 +2377,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' ドロップ・Highlightについて対象の値を設定する。
+        ''' </summary>
         Private Sub SetDropHighlight(node As TreeNode)
             If Object.ReferenceEquals(_dropHighlightNode, node) Then Return
             ClearDropHighlight()
@@ -2157,6 +2396,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' ドラッグ・Expand・タイマー（dragExpandTimer）のタイマー定期発火時イベントを処理する。
+        ''' </summary>
         Private Sub dragExpandTimer_Tick(sender As Object, e As EventArgs) Handles dragExpandTimer.Tick
             dragExpandTimer.Stop()
             If _dragHoverExpandNode IsNot Nothing AndAlso Not _dragHoverExpandNode.IsExpanded Then
@@ -2164,6 +2406,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' lv・ショット群・項目・ドラッグに関する処理を実行する。
+        ''' </summary>
         Private Sub lvShots_ItemDrag(sender As Object, e As ItemDragEventArgs) Handles lvShots.ItemDrag
             If _isBusyExecuting Then Return
             Dim draggedItem As ListViewItem = TryCast(e.Item, ListViewItem)
@@ -2181,6 +2426,9 @@ Namespace Forms
             ClearDropHighlight()
         End Sub
 
+        ''' <summary>
+        ''' Folders（tvFolders）のドラッグ進入時イベントを処理する。
+        ''' </summary>
         Private Sub tvFolders_DragEnter(sender As Object, e As DragEventArgs) Handles tvFolders.DragEnter
             If e.Data IsNot Nothing AndAlso e.Data.GetDataPresent("PhotoTools.ImportSortShots") Then
                 e.Effect = DragDropEffects.Move
@@ -2189,6 +2437,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Folders（tvFolders）のドラッグ移動時イベントを処理する。
+        ''' </summary>
         Private Sub tvFolders_DragOver(sender As Object, e As DragEventArgs) Handles tvFolders.DragOver
             If e.Data Is Nothing OrElse Not e.Data.GetDataPresent("PhotoTools.ImportSortShots") Then
                 e.Effect = DragDropEffects.None
@@ -2228,10 +2479,16 @@ Namespace Forms
                                            draggedShots.Count, draggedShots.Sum(Function(s) s.FileCount), targetDisp))
         End Sub
 
+        ''' <summary>
+        ''' tv・Folders・ドラッグ・Leaveに関する処理を実行する。
+        ''' </summary>
         Private Sub tvFolders_DragLeave(sender As Object, e As EventArgs) Handles tvFolders.DragLeave
             ClearDropHighlight()
         End Sub
 
+        ''' <summary>
+        ''' Folders（tvFolders）のファイル/項目ドロップ時イベントを処理する。
+        ''' </summary>
         Private Sub tvFolders_DragDrop(sender As Object, e As DragEventArgs) Handles tvFolders.DragDrop
             Try
                 If e.Data Is Nothing OrElse Not e.Data.GetDataPresent("PhotoTools.ImportSortShots") Then Return
@@ -2252,6 +2509,9 @@ Namespace Forms
         ' ====================================================================
         ' キーボードショートカット (ProcessCmdKey)
         ' ====================================================================
+        ''' <summary>
+        ''' フォーム全体のショートカットキー入力を先取りして処理する。
+        ''' </summary>
         Protected Overrides Function ProcessCmdKey(ByRef msg As Message, keyData As Keys) As Boolean
             If _isBusyExecuting Then Return MyBase.ProcessCmdKey(msg, keyData)
 
@@ -2365,6 +2625,9 @@ Namespace Forms
             Return MyBase.ProcessCmdKey(msg, keyData)
         End Function
 
+        ''' <summary>
+        ''' Delete・キー・アクションについてイベントまたは要求を処理する。
+        ''' </summary>
         Private Function HandleDeleteKeyAction(isShift As Boolean, focusedCtrl As Control) As Boolean
             If _isBusyExecuting OrElse _workspace Is Nothing Then Return False
 
@@ -2397,6 +2660,9 @@ Namespace Forms
             Return True
         End Function
 
+        ''' <summary>
+        ''' ショット群（lvShots）のキー押下時イベントを処理する。
+        ''' </summary>
         Private Sub lvShots_KeyDown(sender As Object, e As KeyEventArgs) Handles lvShots.KeyDown
             If _isBusyExecuting Then Return
             If e.KeyCode = Keys.Delete AndAlso Not e.Control AndAlso Not e.Alt Then
@@ -2407,6 +2673,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Focused・末端・コントロールについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetFocusedLeafControl() As Control
             Dim ctrl As Control = Me.ActiveControl
             While TypeOf ctrl Is ContainerControl
@@ -2417,6 +2686,9 @@ Namespace Forms
             Return ctrl
         End Function
 
+        ''' <summary>
+        ''' Digit・キーについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetDigitFromKey(k As Keys) As Integer
             If k >= Keys.D0 AndAlso k <= Keys.D9 Then Return CInt(k - Keys.D0)
             If k >= Keys.NumPad0 AndAlso k <= Keys.NumPad9 Then Return CInt(k - Keys.NumPad0)
@@ -2426,6 +2698,9 @@ Namespace Forms
         ' ====================================================================
         ' イベントハンドラ
         ' ====================================================================
+        ''' <summary>
+        ''' Folders（tvFolders）のツリーノード選択確定時イベントを処理する。
+        ''' </summary>
         Private Sub tvFolders_AfterSelect(sender As Object, e As TreeViewEventArgs) Handles tvFolders.AfterSelect
             If _isUpdatingUi OrElse e Is Nothing OrElse e.Node Is Nothing Then Return
             Dim rel As String = If(TryCast(e.Node.Tag, String), "")
@@ -2435,12 +2710,18 @@ Namespace Forms
             UpdateAllSummariesAndButtons()
         End Sub
 
+        ''' <summary>
+        ''' Folders（tvFolders）のツリーノードクリック時イベントを処理する。
+        ''' </summary>
         Private Sub tvFolders_NodeMouseClick(sender As Object, e As TreeNodeMouseClickEventArgs) Handles tvFolders.NodeMouseClick
             If e.Button = MouseButtons.Right AndAlso e.Node IsNot Nothing Then
                 tvFolders.SelectedNode = e.Node
             End If
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリー・メニュー（ctxTreeMenu）のメニュー展開直前イベントを処理する。
+        ''' </summary>
         Private Sub ctxTreeMenu_Opening(sender As Object, e As CancelEventArgs) Handles ctxTreeMenu.Opening
             Dim selFolder As ImportSortFolderNode = ImportSortService.FindFolderNode(_workspace, _currentFolderRel)
             Dim isNormalSub As Boolean = (selFolder IsNot Nothing AndAlso Not selFolder.IsRoot AndAlso Not selFolder.IsTrash)
@@ -2454,6 +2735,9 @@ Namespace Forms
             mnuTreeOpenExplorer.Enabled = (selFolder IsNot Nothing AndAlso selFolder.ExistsOnDisk)
         End Sub
 
+        ''' <summary>
+        ''' ショット・メニュー（ctxShotMenu）のメニュー展開直前イベントを処理する。
+        ''' </summary>
         Private Sub ctxShotMenu_Opening(sender As Object, e As CancelEventArgs) Handles ctxShotMenu.Opening
             Dim sel As List(Of ImportSortShot) = GetSelectedShots()
             Dim hasSel As Boolean = (sel.Count > 0)
@@ -2491,23 +2775,38 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' ショット群（lvShots）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvShots_SelectedIndexChanged(sender As Object, e As EventArgs) Handles lvShots.SelectedIndexChanged
             If _isUpdatingUi OrElse _isUpdatingSelection Then Return
             UpdateRightPreviewForSelection()
         End Sub
 
+        ''' <summary>
+        ''' ショット群（lvShots）のダブルクリック時イベントを処理する。
+        ''' </summary>
         Private Sub lvShots_DoubleClick(sender As Object, e As EventArgs) Handles lvShots.DoubleClick
             OpenLightboxForFocusedShot()
         End Sub
 
+        ''' <summary>
+        ''' プレビュー（picPreview）のダブルクリック時イベントを処理する。
+        ''' </summary>
         Private Sub picPreview_DoubleClick(sender As Object, e As EventArgs) Handles picPreview.DoubleClick
             OpenLightboxForFocusedShot()
         End Sub
 
+        ''' <summary>
+        ''' Open・Lightbox（btnOpenLightbox）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenLightbox_Click(sender As Object, e As EventArgs) Handles btnOpenLightbox.Click
             OpenLightboxForFocusedShot()
         End Sub
 
+        ''' <summary>
+        ''' Go・上へ（btnGoUp）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnGoUp_Click(sender As Object, e As EventArgs) Handles btnGoUp.Click
             If String.IsNullOrWhiteSpace(_currentFolderRel) Then Return
             _currentFolderRel = ImportSortService.GetParentRelPath(_currentFolderRel)
@@ -2516,11 +2815,17 @@ Namespace Forms
             UpdateAllSummariesAndButtons()
         End Sub
 
+        ''' <summary>
+        ''' Show・Original・表示（chkShowOriginalView）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Sub chkShowOriginalView_CheckedChanged(sender As Object, e As EventArgs) Handles chkShowOriginalView.CheckedChanged
             If _isUpdatingUi Then Return
             RefreshShotsViewAsync()
         End Sub
 
+        ''' <summary>
+        ''' サムネイル・サイズ（cmbThumbSize）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbThumbSize_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbThumbSize.SelectedIndexChanged
             If _isUpdatingUi Then Return
             Select Case cmbThumbSize.SelectedIndex
@@ -2537,42 +2842,72 @@ Namespace Forms
             RefreshShotsViewAsync()
         End Sub
 
+        ''' <summary>
+        ''' Add・Seq・フォルダ（btnAddSeqFolder）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnAddSeqFolder_Click(sender As Object, e As EventArgs) Handles btnAddSeqFolder.Click
             AddSequentialSubFolder(_currentFolderRel)
         End Sub
 
+        ''' <summary>
+        ''' Add・Named・フォルダ（btnAddNamedFolder）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnAddNamedFolder_Click(sender As Object, e As EventArgs) Handles btnAddNamedFolder.Click
             AddNamedSubFolder(_currentFolderRel)
         End Sub
 
+        ''' <summary>
+        ''' リネーム・フォルダ（btnRenameFolder）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRenameFolder_Click(sender As Object, e As EventArgs) Handles btnRenameFolder.Click
             RenameCurrentFolder()
         End Sub
 
+        ''' <summary>
+        ''' Delete・Virtual・フォルダ（btnDeleteVirtualFolder）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnDeleteVirtualFolder_Click(sender As Object, e As EventArgs) Handles btnDeleteVirtualFolder.Click
             DeleteCurrentVirtualFolder()
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリー・貼り付け（mnuTreePaste）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuTreePaste_Click(sender As Object, e As EventArgs) Handles mnuTreePaste.Click
             PasteCutShotsToCurrentFolder()
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリー・Add・Seq（mnuTreeAddSeq）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuTreeAddSeq_Click(sender As Object, e As EventArgs) Handles mnuTreeAddSeq.Click
             AddSequentialSubFolder(_currentFolderRel)
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリー・Add・Named（mnuTreeAddNamed）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuTreeAddNamed_Click(sender As Object, e As EventArgs) Handles mnuTreeAddNamed.Click
             AddNamedSubFolder(_currentFolderRel)
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリー・リネーム（mnuTreeRename）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuTreeRename_Click(sender As Object, e As EventArgs) Handles mnuTreeRename.Click
             RenameCurrentFolder()
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリー・Delete・Virtual（mnuTreeDeleteVirtual）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuTreeDeleteVirtual_Click(sender As Object, e As EventArgs) Handles mnuTreeDeleteVirtual.Click
             DeleteCurrentVirtualFolder()
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリー・Open・エクスプローラー（mnuTreeOpenExplorer）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub mnuTreeOpenExplorer_Click(sender As Object, e As EventArgs) Handles mnuTreeOpenExplorer.Click
             If _workspace Is Nothing Then Return
             Dim fullPath As String = If(String.IsNullOrWhiteSpace(_currentFolderRel), _workspace.RootFolder, Path.Combine(_workspace.RootFolder, _currentFolderRel))
@@ -2584,14 +2919,23 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Cut・選択中項目（btnCutSelected）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCutSelected_Click(sender As Object, e As EventArgs) Handles btnCutSelected.Click
             CutSelectedShots()
         End Sub
 
+        ''' <summary>
+        ''' 貼り付け・Here（btnPasteHere）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnPasteHere_Click(sender As Object, e As EventArgs) Handles btnPasteHere.Click
             PasteCutShotsToCurrentFolder()
         End Sub
 
+        ''' <summary>
+        ''' 範囲・Assign（btnRangeAssign）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRangeAssign_Click(sender As Object, e As EventArgs) Handles btnRangeAssign.Click
             If _displayedShots.Count = 0 Then Return
             Dim chosenRel As String = PromptChooseTargetFolder("ここまで一括割当の移動先フォルダ選択")
@@ -2599,6 +2943,9 @@ Namespace Forms
             StageRangeFillUpToFocused(chosenRel)
         End Sub
 
+        ''' <summary>
+        ''' Delete・選択中項目（btnDeleteSelected）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnDeleteSelected_Click(sender As Object, e As EventArgs) Handles btnDeleteSelected.Click
             Dim sel As List(Of ImportSortShot) = GetSelectedShots()
             If sel.Count = 0 Then Return
@@ -2609,32 +2956,53 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Reset・選択中項目（btnResetSelected）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnResetSelected_Click(sender As Object, e As EventArgs) Handles btnResetSelected.Click
             StageResetShotsToOriginal(GetSelectedShots())
         End Sub
 
+        ''' <summary>
+        ''' ショット・Cut（mnuShotCut）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuShotCut_Click(sender As Object, e As EventArgs) Handles mnuShotCut.Click
             CutSelectedShots()
         End Sub
 
+        ''' <summary>
+        ''' ショット・Mark・Delete（mnuShotMarkDelete）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuShotMarkDelete_Click(sender As Object, e As EventArgs) Handles mnuShotMarkDelete.Click
             Dim sel As List(Of ImportSortShot) = GetSelectedShots()
             If sel.Count = 0 Then Return
             StageMoveShotsToFolder(sel, ImportSortShot.TrashRelPath, "削除予定指定", autoAdvanceSingle:=False)
         End Sub
 
+        ''' <summary>
+        ''' ショット・Delete・Now（mnuShotDeleteNow）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuShotDeleteNow_Click(sender As Object, e As EventArgs) Handles mnuShotDeleteNow.Click
             ExecuteImmediateDeleteSelectedAsync()
         End Sub
 
+        ''' <summary>
+        ''' ショット・Reset（mnuShotReset）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuShotReset_Click(sender As Object, e As EventArgs) Handles mnuShotReset.Click
             StageResetShotsToOriginal(GetSelectedShots())
         End Sub
 
+        ''' <summary>
+        ''' ショット・Lightbox（mnuShotLightbox）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuShotLightbox_Click(sender As Object, e As EventArgs) Handles mnuShotLightbox.Click
             OpenLightboxForFocusedShot()
         End Sub
 
+        ''' <summary>
+        ''' ショット・Reveal・エクスプローラー（mnuShotRevealExplorer）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub mnuShotRevealExplorer_Click(sender As Object, e As EventArgs) Handles mnuShotRevealExplorer.Click
             Dim s As ImportSortShot = GetPrimaryFocusedShot()
             If s Is Nothing OrElse String.IsNullOrWhiteSpace(s.PreviewImagePath) OrElse Not File.Exists(s.PreviewImagePath) Then Return
@@ -2644,18 +3012,30 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Staging・元に戻す（Undo）履歴（btnStagingUndo）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnStagingUndo_Click(sender As Object, e As EventArgs) Handles btnStagingUndo.Click
             PerformStagingUndo()
         End Sub
 
+        ''' <summary>
+        ''' Real・ファイル・元に戻す（Undo）履歴（btnRealFileUndo）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRealFileUndo_Click(sender As Object, e As EventArgs) Handles btnRealFileUndo.Click
             ExecuteRealFileUndoAsync()
         End Sub
 
+        ''' <summary>
+        ''' Execute・Move（btnExecuteMove）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnExecuteMove_Click(sender As Object, e As EventArgs) Handles btnExecuteMove.Click
             ExecuteBatchMoveAsync()
         End Sub
 
+        ''' <summary>
+        ''' Reload（btnReload）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnReload_Click(sender As Object, e As EventArgs) Handles btnReload.Click
             If _workspace IsNot Nothing AndAlso _workspace.Shots.Any(Function(s) s.IsPendingChange) Then
                 Dim ans As DialogResult = MessageBox.Show(
@@ -2670,10 +3050,16 @@ Namespace Forms
             LoadWorkspaceAsync(preserveFolderRel:=True)
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             Close()
         End Sub
 
+        ''' <summary>
+        ''' ImportSortDialog 画面を閉じる直前に未保存確認やバックグラウンド処理の停止を行う。
+        ''' </summary>
         Private Sub ImportSortDialog_FormClosing(sender As Object, e As FormClosingEventArgs) Handles MyBase.FormClosing
             If _isBusyExecuting Then
                 e.Cancel = True
@@ -2694,6 +3080,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' ImportSortDialog 画面を閉じた後にイベント購読解除とリソース解放を行う。
+        ''' </summary>
         Private Sub ImportSortDialog_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
             ClearDropHighlight()
             CancelThumbnailLoading()

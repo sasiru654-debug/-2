@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 OsRegistrationService.vb
+'   Windows レジストリ（HKCU）の右クリックメニュー、SendTo、デスクトップ／スタートメニューショートカット、埋め込みアイコンの登録・解除を担うOS連携基盤。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -14,6 +18,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Infrastructure
 
+    ''' <summary>
+    ''' 旧バージョンのレジストリ右クリックメニュー残骸を清掃した際の結果サマリー。
+    ''' </summary>
     Public Class LegacyContextMenuCleanupResult
         Public Property RemovedHkcuKeys As New List(Of String)()
         Public Property RemovedHklmKeys As New List(Of String)()
@@ -31,6 +38,9 @@ Namespace Infrastructure
     ''' HKCU レジストリ登録（フォルダ/ファイル右クリック / phototools:// プロトコル）・SendTo 連携・アイコン管理・ショートカット管理
     ''' </summary>
     Public NotInheritable Class OsRegistrationService
+        ''' <summary>
+        ''' OsRegistrationService のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -42,10 +52,16 @@ Namespace Infrastructure
         Private Const SHCNE_ASSOCCHANGED As Integer = &H8000000
         Private Const SHCNF_IDLIST As UInteger = 0UI
 
+        ''' <summary>
+        ''' SH・Change・Notifyに関する処理を実行する。
+        ''' </summary>
         <DllImport("shell32.dll", CharSet:=CharSet.Auto, SetLastError:=False)>
         Private Shared Sub SHChangeNotify(wEventId As Integer, uFlags As UInteger, dwItem1 As IntPtr, dwItem2 As IntPtr)
         End Sub
 
+        ''' <summary>
+        ''' Windowsシェル・Association・Changedについて通知イベントを発行・配信する。
+        ''' </summary>
         Public Shared Sub NotifyShellAssociationChanged()
             Try
                 SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero)
@@ -122,6 +138,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' メニュー・アイコン・値について対象パスや設定値を解決する。
+        ''' </summary>
         Private Shared Function ResolveMenuIconValue(preferredIconFileName As String, fallbackExePath As String) As String
             Dim icoPath As String = EnsureExtractedIconFile(preferredIconFileName)
             If Not String.IsNullOrWhiteSpace(icoPath) AndAlso File.Exists(icoPath) Then
@@ -130,6 +149,9 @@ Namespace Infrastructure
             Return If(String.IsNullOrWhiteSpace(fallbackExePath), "", fallbackExePath & ",0")
         End Function
 
+        ''' <summary>
+        ''' フォルダ・コンテキスト・メニューについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Shared Sub RegisterFolderContextMenu(photoToolsExePath As String)
             If String.IsNullOrWhiteSpace(photoToolsExePath) Then
                 Throw New ArgumentException("PhotoTools.exe のパスが指定されていません。", NameOf(photoToolsExePath))
@@ -157,6 +179,9 @@ Namespace Infrastructure
             NotifyShellAssociationChanged()
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・コンテキスト・メニューについてOS・レジストリ・管理テーブルから登録解除する。
+        ''' </summary>
         Public Shared Sub UnregisterFolderContextMenu()
             Dim menuRoots As String() = {
                 "Software\Classes\Directory\shell\PhotoToolsEdit",
@@ -171,6 +196,9 @@ Namespace Infrastructure
             NotifyShellAssociationChanged()
         End Sub
 
+        ''' <summary>
+        ''' ギガファイル便・コンテキスト・メニューについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Shared Sub RegisterGigaFileContextMenu(gigaFileExePath As String)
             If String.IsNullOrWhiteSpace(gigaFileExePath) Then
                 Throw New ArgumentException("GigaFileUploader.exe のパスが指定されていません。", NameOf(gigaFileExePath))
@@ -178,6 +206,9 @@ Namespace Infrastructure
             RegisterGigaFileContextMenuCore(gigaFileExePath, "")
         End Sub
 
+        ''' <summary>
+        ''' ギガファイル便・コンテキスト・メニュー・Via・写真についてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Shared Sub RegisterGigaFileContextMenuViaPhotoTools(photoToolsExePath As String)
             If String.IsNullOrWhiteSpace(photoToolsExePath) Then
                 Throw New ArgumentException("PhotoTools.exe のパスが指定されていません。", NameOf(photoToolsExePath))
@@ -185,6 +216,9 @@ Namespace Infrastructure
             RegisterGigaFileContextMenuCore(photoToolsExePath, "--gigafile ")
         End Sub
 
+        ''' <summary>
+        ''' ギガファイル便・コンテキスト・メニュー・中核についてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Private Shared Sub RegisterGigaFileContextMenuCore(exePath As String, extraArgPrefix As String)
             Dim iconValue As String = ResolveMenuIconValue(GigaFileIconFileName, exePath)
             Dim menuRoots As String() = {
@@ -206,6 +240,9 @@ Namespace Infrastructure
             NotifyShellAssociationChanged()
         End Sub
 
+        ''' <summary>
+        ''' ギガファイル便・コンテキスト・メニューについてOS・レジストリ・管理テーブルから登録解除する。
+        ''' </summary>
         Public Shared Sub UnregisterGigaFileContextMenu()
             Dim menuRoots As String() = {
                 "Software\Classes\Directory\shell\PhotoToolsGigaFile",
@@ -221,6 +258,9 @@ Namespace Infrastructure
             NotifyShellAssociationChanged()
         End Sub
 
+        ''' <summary>
+        ''' 過去フォルダ・メモ・メニュー・キーが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsLegacyMemoMenuKey(subKeyName As String, subKey As RegistryKey) As Boolean
             If subKey Is Nothing Then Return False
             Dim defaultText As String = If(TryCast(subKey.GetValue(""), String), "")
@@ -245,6 +285,9 @@ Namespace Infrastructure
             Return False
         End Function
 
+        ''' <summary>
+        ''' 過去フォルダ・メモ・Sub・Keysが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Private Shared Function FindLegacyMemoSubKeys(hive As RegistryKey) As List(Of String)
             Dim found As New List(Of String)()
             Dim parentPaths As String() = {
@@ -347,6 +390,9 @@ Namespace Infrastructure
             Return res
         End Function
 
+        ''' <summary>
+        ''' カスタム・ProtocolについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Shared Sub RegisterCustomProtocol(photoToolsExePath As String)
             If String.IsNullOrWhiteSpace(photoToolsExePath) Then
                 Throw New ArgumentException("PhotoTools.exe のパスが指定されていません。", NameOf(photoToolsExePath))
@@ -366,6 +412,9 @@ Namespace Infrastructure
             NotifyShellAssociationChanged()
         End Sub
 
+        ''' <summary>
+        ''' カスタム・ProtocolについてOS・レジストリ・管理テーブルから登録解除する。
+        ''' </summary>
         Public Shared Sub UnregisterCustomProtocol()
             Try
                 Registry.CurrentUser.DeleteSubKeyTree("Software\Classes\phototools", False)
@@ -374,11 +423,17 @@ Namespace Infrastructure
             NotifyShellAssociationChanged()
         End Sub
 
+        ''' <summary>
+        ''' ギガファイル便・送る(SendTo)・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetGigaFileSendToPath() As String
             Dim sendToDir As String = Environment.GetFolderPath(Environment.SpecialFolder.SendTo)
             Return Path.Combine(sendToDir, "ギガファイル便で送る (VB.NET).cmd")
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・送る(SendTo)についてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Shared Function RegisterGigaFileSendTo(gigaFileExePath As String) As String
             If String.IsNullOrWhiteSpace(gigaFileExePath) Then
                 Throw New ArgumentException("GigaFileUploader.exe のパスが指定されていません。", NameOf(gigaFileExePath))
@@ -392,6 +447,9 @@ Namespace Infrastructure
             Return cmdPath
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・送る(SendTo)・Via・写真・ToolsについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Shared Function RegisterGigaFileSendToViaPhotoTools(photoToolsExePath As String) As String
             If String.IsNullOrWhiteSpace(photoToolsExePath) Then
                 Throw New ArgumentException("PhotoTools.exe のパスが指定されていません。", NameOf(photoToolsExePath))
@@ -405,6 +463,9 @@ Namespace Infrastructure
             Return cmdPath
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・送る(SendTo)についてOS・レジストリ・管理テーブルから登録解除する。
+        ''' </summary>
         Public Shared Sub UnregisterGigaFileSendTo()
             Try
                 Dim cmdPath As String = GetGigaFileSendToPath()
@@ -415,16 +476,25 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' ギガファイル便・Desktop・ショートカット・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetGigaFileDesktopShortcutPath() As String
             Dim desktopDir As String = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
             Return Path.Combine(desktopDir, "ギガファイル便アップローダー (PhotoTools).lnk")
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・Start・メニュー・ショートカット・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetGigaFileStartMenuShortcutPath() As String
             Dim programsDir As String = Environment.GetFolderPath(Environment.SpecialFolder.Programs)
             Return Path.Combine(programsDir, "PhotoTools", "ギガファイル便アップローダー.lnk")
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・Shortcuts・Via・写真・ToolsについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Shared Sub RegisterGigaFileShortcutsViaPhotoTools(photoToolsExePath As String)
             If String.IsNullOrWhiteSpace(photoToolsExePath) Then
                 Throw New ArgumentException("PhotoTools.exe のパスが指定されていません。", NameOf(photoToolsExePath))
@@ -443,6 +513,9 @@ Namespace Infrastructure
             CreateShellShortcut(startMenuLnk, photoToolsExePath, "--gigafile", workDir, "ギガファイル便アップローダー (PhotoTools)", iconLoc)
         End Sub
 
+        ''' <summary>
+        ''' ギガファイル便・ShortcutsについてOS・レジストリ・管理テーブルから登録解除する。
+        ''' </summary>
         Public Shared Sub UnregisterGigaFileShortcuts()
             Try
                 Dim desktopLnk As String = GetGigaFileDesktopShortcutPath()
@@ -463,6 +536,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Windowsシェル・ショートカットについて新規に生成する。
+        ''' </summary>
         Public Shared Sub CreateShellShortcut(lnkPath As String,
                                               targetPath As String,
                                               arguments As String,
@@ -504,6 +580,9 @@ Namespace Infrastructure
         ' Windows 起動時の自動起動（HKCU\...\Run、サービス化不要・UAC不要）
         ' ====================================================================
 
+        ''' <summary>
+        ''' Windows・Startup・Commandについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildWindowsStartupCommand(photoToolsExePath As String) As String
             If String.IsNullOrWhiteSpace(photoToolsExePath) Then Return ""
             Dim cleanExe As String = photoToolsExePath.Trim().Trim(""""c)
@@ -511,6 +590,9 @@ Namespace Infrastructure
             Return String.Format("""{0}"" --tray", cleanExe)
         End Function
 
+        ''' <summary>
+        ''' Windows・StartupについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Shared Sub RegisterWindowsStartup(photoToolsExePath As String)
             If String.IsNullOrWhiteSpace(photoToolsExePath) Then
                 Throw New ArgumentException("PhotoTools.exe のパスが指定されていません。", NameOf(photoToolsExePath))
@@ -525,6 +607,9 @@ Namespace Infrastructure
             AppLogger.Write("OsRegistrationService", "Windows 起動時の自動起動を登録しました: " & cmd, "INFO")
         End Sub
 
+        ''' <summary>
+        ''' Windows・StartupについてOS・レジストリ・管理テーブルから登録解除する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Sub UnregisterWindowsStartup()
             Try
                 Using runKey As RegistryKey = Registry.CurrentUser.OpenSubKey(WindowsStartupRunKeyPath, writable:=True)
@@ -538,6 +623,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Registered・Windows・Startup・Commandについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetRegisteredWindowsStartupCommand() As String
             Try
                 Using runKey As RegistryKey = Registry.CurrentUser.OpenSubKey(WindowsStartupRunKeyPath, writable:=False)
@@ -550,6 +638,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' Windows・Startup・Registeredが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsWindowsStartupRegistered(Optional expectedExePath As String = "") As Boolean
             Dim cmd As String = GetRegisteredWindowsStartupCommand()
             If String.IsNullOrWhiteSpace(cmd) Then Return False

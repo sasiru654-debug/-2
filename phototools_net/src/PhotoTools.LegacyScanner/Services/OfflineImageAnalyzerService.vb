@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 OfflineImageAnalyzerService.vb
+'   外部通信なしでフォルダ内画像の解像度・向き・類似度・代表フレーム特徴を解析し、衣装や被写体グループの分類を行うオフライン画像解析サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -25,6 +29,9 @@ Imports ZXing.Windows.Compatibility
 
 Namespace Services
 
+    ''' <summary>
+    ''' オフライン画像解析によるフォルダ内画像の分類・品質・代表画像判定結果。
+    ''' </summary>
     Public Class ImageClassificationResult
         Public Property Kind As CandidatePhotoKind = CandidatePhotoKind.Unknown
         Public Property Score As Integer = 0
@@ -32,6 +39,9 @@ Namespace Services
         Public Property Breakdown As String = ""
     End Class
 
+    ''' <summary>
+    ''' 画像・Analysis・結果（ImageAnalysisResult）を表すクラス。
+    ''' </summary>
     Public Class ImageAnalysisResult
         Public Property QrText As String = ""
         Public Property RawOcrText As String = ""
@@ -42,6 +52,9 @@ Namespace Services
         Public Property ErrorMessage As String = ""
     End Class
 
+    ''' <summary>
+    ''' Windows・Ocr・Diagnostic（WindowsOcrDiagnostic）を表すクラス。
+    ''' </summary>
     Public Class WindowsOcrDiagnostic
         Public Property IsAvailable As Boolean = False
         Public Property AvailableLanguages As List(Of String) = New List(Of String)()
@@ -52,6 +65,9 @@ Namespace Services
     ''' 完全オフラインの画像候補分類（スマホ画面・名刺・スケッチブック推定）＋ ZXing QRデコード ＋ Windows.Media.Ocr 多段認識エンジン。
     ''' </summary>
     Public NotInheritable Class OfflineImageAnalyzerService
+        ''' <summary>
+        ''' 静的ユーティリティクラス OfflineImageAnalyzerService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -59,6 +75,9 @@ Namespace Services
         Private Const ExifMakeTagId As Integer = &H10F
         Private Const ExifModelTagId As Integer = &H110
 
+        ''' <summary>
+        ''' Windows・Ocr・ステータスが条件や状態を判定する。
+        ''' </summary>
         Public Shared Function CheckWindowsOcrStatus() As WindowsOcrDiagnostic
             Dim diag As New WindowsOcrDiagnostic()
             Try
@@ -83,6 +102,9 @@ Namespace Services
             Return diag
         End Function
 
+        ''' <summary>
+        ''' Available・Ocr・Enginesについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Function BuildAvailableOcrEngines() As List(Of OcrEngine)
             Dim list As New List(Of OcrEngine)()
             Dim addedTags As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -209,6 +231,9 @@ Namespace Services
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' Camera・EXIF情報・Metadataについて対象を保持・存在するかどうかを判定する。
+        ''' </summary>
         Private Shared Function HasCameraExifMetadata(img As Image) As Boolean
             Try
                 Dim ids As Integer() = img.PropertyIdList
@@ -221,6 +246,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' EXIF情報・回転向きについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadExifOrientation(img As Image) As Integer
             Try
                 If img.PropertyIdList IsNot Nothing AndAlso img.PropertyIdList.Contains(ExifOrientationTagId) Then
@@ -234,6 +262,9 @@ Namespace Services
             Return 1
         End Function
 
+        ''' <summary>
+        ''' EXIF情報・回転向きについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Shared Sub ApplyExifOrientation(bmp As Bitmap, orientation As Integer)
             Select Case orientation
                 Case 2 : bmp.RotateFlip(RotateFlipType.RotateNoneFlipX)
@@ -638,6 +669,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Decode・Qr・ビットマップ画像について例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryDecodeQrFromBitmap(bmp As Bitmap, tryHarder As Boolean) As String
             If bmp Is Nothing Then Return ""
             Try
@@ -658,6 +692,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Windows・Ocr・ビットマップ画像について非同期で処理を実行する。
+        ''' </summary>
         Private Shared Async Function RunWindowsOcrOnBitmapAsync(bmp As Bitmap,
                                                                  engines As List(Of OcrEngine),
                                                                  ct As CancellationToken) As Task(Of String)
@@ -700,6 +737,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' 最大・Sideについてサイズや配置を再計算して調整する。
+        ''' </summary>
         Private Shared Function ResizeMaxSide(src As Bitmap, maxSide As Integer) As Bitmap
             If src.Width <= maxSide AndAlso src.Height <= maxSide Then
                 Return New Bitmap(src)
@@ -716,6 +756,9 @@ Namespace Services
             Return dst
         End Function
 
+        ''' <summary>
+        ''' Scale・ビットマップ画像に関する処理を実行する。
+        ''' </summary>
         Private Shared Function ScaleBitmap(src As Bitmap, factor As Double, maxSide As Integer) As Bitmap
             Dim nw As Integer = CInt(Math.Round(src.Width * factor))
             Dim nh As Integer = CInt(Math.Round(src.Height * factor))
@@ -732,6 +775,9 @@ Namespace Services
             Return dst
         End Function
 
+        ''' <summary>
+        ''' トリミング・Center・Regionに関する処理を実行する。
+        ''' </summary>
         Private Shared Function CropCenterRegion(src As Bitmap, ratio As Double) As Bitmap
             Dim cw As Integer = Math.Max(32, CInt(Math.Round(src.Width * ratio)))
             Dim ch As Integer = Math.Max(32, CInt(Math.Round(src.Height * ratio)))
@@ -744,6 +790,9 @@ Namespace Services
             Return dst
         End Function
 
+        ''' <summary>
+        ''' 回転・ビットマップ画像に関する処理を実行する。
+        ''' </summary>
         Private Shared Function RotateBitmap(src As Bitmap, degrees As Integer) As Bitmap
             Dim dst As New Bitmap(src)
             Dim norm As Integer = ((degrees Mod 360) + 360) Mod 360
@@ -755,6 +804,9 @@ Namespace Services
             Return dst
         End Function
 
+        ''' <summary>
+        ''' Inverted・Contrast・ビットマップ画像について新規に生成する。
+        ''' </summary>
         Private Shared Function CreateInvertedContrastBitmap(src As Bitmap) As Bitmap
             Dim dst As New Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb)
             Using g As Graphics = Graphics.FromImage(dst)
@@ -787,6 +839,9 @@ Namespace Services
             Return dst
         End Function
 
+        ''' <summary>
+        ''' Contrast・Stretch・ビットマップ画像について新規に生成する。
+        ''' </summary>
         Private Shared Function CreateContrastStretchBitmap(src As Bitmap) As Bitmap
             Dim dst As New Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb)
             Using g As Graphics = Graphics.FromImage(dst)
@@ -851,6 +906,9 @@ Namespace Services
             Return dst
         End Function
 
+        ''' <summary>
+        ''' Threshold・ビットマップ画像について新規に生成する。
+        ''' </summary>
         Private Shared Function CreateThresholdBitmap(src As Bitmap, invert As Boolean) As Bitmap
             Dim dst As New Bitmap(src.Width, src.Height, PixelFormat.Format24bppRgb)
             Using g As Graphics = Graphics.FromImage(dst)

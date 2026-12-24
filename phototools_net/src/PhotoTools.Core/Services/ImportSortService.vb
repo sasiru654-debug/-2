@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 ImportSortService.vb
+'   取込直後の JPEG/RAW ペアを連写グループ・時系列で解析し、被写体別サブフォルダへの安全な仕分け移動と Undo 復元を担うサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -41,9 +45,15 @@ Namespace Services
             .WriteIndented = True
         }
 
+        ''' <summary>
+        ''' 静的ユーティリティクラス ImportSortService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' Rel・パスについて表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Public Shared Function NormalizeRelPath(relPath As String) As String
             If String.IsNullOrWhiteSpace(relPath) Then Return ""
             Dim trimmed As String = relPath.Trim()
@@ -57,6 +67,9 @@ Namespace Services
             Return cleaned.Trim("\"c)
         End Function
 
+        ''' <summary>
+        ''' 親・Rel・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetParentRelPath(relPath As String) As String
             Dim norm As String = NormalizeRelPath(relPath)
             If String.IsNullOrWhiteSpace(norm) Then Return ""
@@ -65,6 +78,9 @@ Namespace Services
             Return norm.Substring(0, idx)
         End Function
 
+        ''' <summary>
+        ''' 末端・名称について対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetLeafName(relPath As String) As String
             Dim norm As String = NormalizeRelPath(relPath)
             If String.IsNullOrWhiteSpace(norm) Then Return ""
@@ -73,6 +89,9 @@ Namespace Services
             Return norm.Substring(idx + 1)
         End Function
 
+        ''' <summary>
+        ''' Combine・Rel・パスに関する処理を実行する。
+        ''' </summary>
         Public Shared Function CombineRelPath(parentRel As String, childName As String) As String
             Dim p As String = NormalizeRelPath(parentRel)
             Dim c As String = NormalizeRelPath(childName)
@@ -81,11 +100,17 @@ Namespace Services
             Return p & "\" & c
         End Function
 
+        ''' <summary>
+        ''' 元に戻す（Undo）履歴・履歴・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetUndoHistoryPath(cfg As AppConfig) As String
-            Dim dataDir As String = If(cfg IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(cfg.DataDir), cfg.DataDir, "D:\PhotoTools\data")
+            Dim dataDir As String = If(cfg IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(cfg.DataDir), cfg.DataDir, Path.Combine(ConfigService.GetPersistentAppDataDir(), "data"))
             Return Path.Combine(dataDir, "sort_undo_history.json")
         End Function
 
+        ''' <summary>
+        ''' パス・Under・ルートが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsPathUnderRoot(fullPath As String, rootPath As String) As Boolean
             If String.IsNullOrWhiteSpace(fullPath) OrElse String.IsNullOrWhiteSpace(rootPath) Then Return False
             Dim normRoot As String = rootPath.Trim().TrimEnd("\"c, "/"c)
@@ -94,7 +119,12 @@ Namespace Services
             Return normFile.StartsWith(normRoot & "\", StringComparison.OrdinalIgnoreCase)
         End Function
 
+        ''' <summary>
+        ''' Paired・RAW・ルートについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Shared Function ResolvePairedRawRoot(normImportRoot As String, explicitRawRoot As String, cfg As AppConfig) As String
+            ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+            If cfg IsNot Nothing AndAlso Not cfg.EnableRawWorkflow Then Return ""
             Dim cand As String = ConfigService.NormalizeDirPath(explicitRawRoot)
             If String.IsNullOrWhiteSpace(cand) AndAlso Not String.IsNullOrWhiteSpace(normImportRoot) Then
                 Try
@@ -187,6 +217,9 @@ Namespace Services
             Return ws
         End Function
 
+        ''' <summary>
+        ''' 相対・Directoriesについて対象データを収集する。
+        ''' </summary>
         Private Shared Sub CollectRelativeDirectories(baseRoot As String, targetSet As HashSet(Of String))
             If String.IsNullOrWhiteSpace(baseRoot) OrElse Not Directory.Exists(baseRoot) Then Return
             Dim dirQueue As New Queue(Of String)()
@@ -219,6 +252,9 @@ Namespace Services
             End While
         End Sub
 
+        ''' <summary>
+        ''' ショット・コア・キーについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetShotCoreKey(fileNameOrPath As String) As String
             Dim core As String = CanonNameNormalizer.GetCoreImageName(fileNameOrPath)
             If Not String.IsNullOrWhiteSpace(core) Then Return core
@@ -226,6 +262,9 @@ Namespace Services
             Return stem.ToUpperInvariant()
         End Function
 
+        ''' <summary>
+        ''' ディレクトリ・ショット群についてフォルダやデータを走査・スキャンする。
+        ''' </summary>
         Private Shared Sub ScanDirectoryShots(importRoot As String,
                                               rawRoot As String,
                                               relDir As String,
@@ -264,7 +303,8 @@ Namespace Services
                         If String.IsNullOrWhiteSpace(ext) Then Continue For
 
                         Dim fp As String = fi.FullName
-                        If cfg.IsImageExtension(ext) OrElse cfg.IsRawExtension(ext) Then
+                        Dim isTargetMedia As Boolean = cfg.IsImageExtension(ext) OrElse (cfg.EnableRawWorkflow AndAlso cfg.IsRawExtension(ext))
+                        If isTargetMedia Then
                             Dim coreKey As String = GetShotCoreKey(fn)
                             If String.IsNullOrWhiteSpace(coreKey) Then Continue For
                             Dim grp As List(Of String) = Nothing
@@ -382,6 +422,9 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' Better・プレビュー・候補が条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsBetterPreviewCandidate(candidatePath As String, currentBest As String) As Boolean
             If String.IsNullOrWhiteSpace(candidatePath) Then Return False
             If String.IsNullOrWhiteSpace(currentBest) Then Return True
@@ -404,6 +447,9 @@ Namespace Services
             Return NaturalCompareStrings(candStem, curStem) < 0
         End Function
 
+        ''' <summary>
+        ''' Cross・フォルダ・RAW・Into・画像について複数データを統合・マージする。
+        ''' </summary>
         Private Shared Sub MergeCrossFolderRawIntoImageShots(shots As List(Of ImportSortShot))
             If shots Is Nothing OrElse shots.Count <= 1 Then Return
 
@@ -504,12 +550,18 @@ Namespace Services
             ws.Folders.Add(trashNode)
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・ツリーノードが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Public Shared Function FindFolderNode(ws As ImportSortWorkspace, relPath As String) As ImportSortFolderNode
             If ws Is Nothing Then Return Nothing
             Dim norm As String = NormalizeRelPath(relPath)
             Return ws.Folders.FirstOrDefault(Function(f) String.Equals(f.RelPath, norm, StringComparison.OrdinalIgnoreCase))
         End Function
 
+        ''' <summary>
+        ''' フォルダ・ショートカットが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Public Shared Function FindFolderByShortcut(ws As ImportSortWorkspace, shortcutNo As Integer) As ImportSortFolderNode
             If ws Is Nothing OrElse shortcutNo < 1 OrElse shortcutNo > 9 Then Return Nothing
             Return ws.Folders.FirstOrDefault(Function(f) f.ShortcutIndex = shortcutNo)
@@ -1093,6 +1145,9 @@ Namespace Services
             Return res
         End Function
 
+        ''' <summary>
+        ''' ディレクトリ・Chain・Recordedについて必要に応じて生成・確保する。
+        ''' </summary>
         Private Shared Sub EnsureDirectoryChainRecorded(rootFolder As String,
                                                         targetDir As String,
                                                         createdList As List(Of String),
@@ -1120,6 +1175,9 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' Latest・元に戻す（Undo）履歴・バッチ処理・ルートについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetLatestUndoBatchForRoot(rootFolder As String, cfg As AppConfig) As ImportSortUndoBatch
             Dim normRoot As String = ConfigService.NormalizeDirPath(rootFolder)
             If String.IsNullOrWhiteSpace(normRoot) Then Return Nothing
@@ -1238,6 +1296,9 @@ Namespace Services
             Return res
         End Function
 
+        ''' <summary>
+        ''' 元に戻す（Undo）履歴・履歴・ストアについて読み込み、画面または内部状態へ反映する（エラー時はログ記録）。
+        ''' </summary>
         Private Shared Function LoadUndoHistoryStore(cfg As AppConfig) As ImportSortUndoHistoryStore
             Dim pathStr As String = GetUndoHistoryPath(cfg)
             If Not File.Exists(pathStr) Then Return New ImportSortUndoHistoryStore()
@@ -1253,6 +1314,9 @@ Namespace Services
             Return New ImportSortUndoHistoryStore()
         End Function
 
+        ''' <summary>
+        ''' 元に戻す（Undo）履歴・バッチ処理について現在の内容を保存する。
+        ''' </summary>
         Private Shared Sub SaveUndoBatch(cfg As AppConfig, batch As ImportSortUndoBatch)
             Dim store As ImportSortUndoHistoryStore = LoadUndoHistoryStore(cfg)
             store.Batches.Add(batch)
@@ -1263,6 +1327,9 @@ Namespace Services
             SaveUndoHistoryStore(cfg, store)
         End Sub
 
+        ''' <summary>
+        ''' 元に戻す（Undo）履歴・履歴・ストアについて現在の内容を保存する（エラー時はログ記録）。
+        ''' </summary>
         Private Shared Sub SaveUndoHistoryStore(cfg As AppConfig, store As ImportSortUndoHistoryStore)
             Try
                 Dim pathStr As String = GetUndoHistoryPath(cfg)
@@ -1277,10 +1344,16 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Natural・Compare・Pathsに関する処理を実行する。
+        ''' </summary>
         Private Shared Function NaturalComparePaths(a As String, b As String) As Integer
             Return NaturalCompareStrings(Path.GetFileName(a), Path.GetFileName(b))
         End Function
 
+        ''' <summary>
+        ''' Natural・Compare・Stringsに関する処理を実行する。
+        ''' </summary>
         Public Shared Function NaturalCompareStrings(a As String, b As String) As Integer
             Dim sa As String = If(a, "")
             Dim sb As String = If(b, "")

@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 OnlineXNameResolverService.vb
+'   抽出された X アカウント ID や表示名候補について、オンライン照合や既存 DB との名寄せを行い確度スコアを算出する名前解決サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -22,11 +26,17 @@ Namespace Services
     ''' 厳密なハンドル検証 (^[A-Za-z0-9_]{1,15}$) とセッション内キャッシュ・礼儀正しいウェイト付きで多段フォールバックします。
     ''' </summary>
     Public NotInheritable Class OnlineXNameResolverService
+        ''' <summary>
+        ''' 静的ユーティリティクラス OnlineXNameResolverService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
         Private Shared ReadOnly _http As HttpClient = CreateHttpClient()
 
+        ''' <summary>
+        ''' HTTP通信・クライアントについて新規に生成する。
+        ''' </summary>
         Private Shared Function CreateHttpClient() As HttpClient
             Dim handler As New HttpClientHandler() With {
                 .AutomaticDecompression = DecompressionMethods.GZip Or DecompressionMethods.Deflate,
@@ -189,6 +199,9 @@ Namespace Services
             Return resolvedCount
         End Function
 
+        ''' <summary>
+        ''' オンライン照合・キャッシュ・セッション・検出一覧について設定や変更内容を反映・適用する。
+        ''' </summary>
         Public Shared Sub ApplyOnlineCacheToSessionFindings(session As LegacyScanSession)
             If session Is Nothing Then Return
             LegacySessionService.NormalizeSessionCollections(session)
@@ -209,6 +222,9 @@ Namespace Services
         End Sub
 
         ' Return Tuple: (Success, IsNetworkError, DisplayName, CodeOrReason)
+        ''' <summary>
+        ''' Fetch・Fx・Twitterについて非同期で例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Async Function TryFetchFromFxTwitterAsync(bareHandle As String, ct As CancellationToken) As Task(Of Tuple(Of Boolean, Boolean, String, String))
             Try
                 Dim url As String = "https://api.fxtwitter.com/" & Uri.EscapeDataString(bareHandle)
@@ -242,6 +258,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Fetch・X（旧Twitter）・公開用・HTMLについて非同期で例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Async Function TryFetchFromXPublicHtmlAsync(bareHandle As String, ct As CancellationToken) As Task(Of Tuple(Of Boolean, Boolean, String, String))
             Try
                 Dim url As String = "https://x.com/" & Uri.EscapeDataString(bareHandle)
@@ -285,6 +304,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Fetch・O・埋め込みカードについて非同期で例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Async Function TryFetchFromOEmbedAsync(bareHandle As String, ct As CancellationToken) As Task(Of Tuple(Of Boolean, Boolean, String, String))
             Try
                 Dim profileUrl As String = "https://twitter.com/" & Uri.EscapeDataString(bareHandle)
@@ -315,6 +337,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' 名称・タイトル・文字列について対象から必要な情報を抽出する。
+        ''' </summary>
         Private Shared Function ExtractNameFromTitleText(titleText As String, bareHandle As String) As String
             If String.IsNullOrWhiteSpace(titleText) Then Return ""
             Dim s As String = titleText.Trim()
@@ -328,6 +353,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Resolved・表示・名称について不要データや文字列をクレンジングする。
+        ''' </summary>
         Private Shared Function CleanResolvedDisplayName(rawName As String, bareHandle As String) As String
             If String.IsNullOrWhiteSpace(rawName) Then Return ""
             Dim cleaned As String = rawName.Trim()

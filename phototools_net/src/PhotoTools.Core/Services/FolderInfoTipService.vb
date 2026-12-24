@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 FolderInfoTipService.vb
+'   Windows エクスプローラーの desktop.ini（InfoTip）へ被写体名・衣装・送付状況などを書き込み、フォルダのツールチップ表示を同期するサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -11,6 +15,9 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' フォルダ・フォルダInfoTip・Sync・結果（FolderInfoTipSyncResult）を表すクラス。
+    ''' </summary>
     Public Class FolderInfoTipSyncResult
         Public Property UpdatedCount As Integer = 0
         Public Property SkippedCount As Integer = 0
@@ -21,6 +28,9 @@ Namespace Services
     ''' Windows エクスプローラーのフォルダポップアップ説明（desktop.ini の InfoTip）自動反映サービス
     ''' </summary>
     Public NotInheritable Class FolderInfoTipService
+        ''' <summary>
+        ''' 静的ユーティリティクラス FolderInfoTipService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -29,6 +39,9 @@ Namespace Services
         Private Const SHCNE_UPDATEITEM As Integer = &H2000
         Private Const SHCNF_PATHW As UInteger = &H5UI
 
+        ''' <summary>
+        ''' Windows ネイティブ API「SHChangeNotify」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("shell32.dll", CharSet:=CharSet.Unicode)>
         Private Shared Sub SHChangeNotify(wEventId As Integer, uFlags As UInteger, dwItem1 As String, dwItem2 As IntPtr)
         End Sub
@@ -94,7 +107,9 @@ Namespace Services
             Dim statusText As String = If(doc.IsSent OrElse String.Equals(doc.SentStatus, "送付済み", StringComparison.OrdinalIgnoreCase), "送付済み", "未送付")
             Dim linkKinds As New List(Of String)()
             If Not String.IsNullOrWhiteSpace(doc.MegaLink) Then linkKinds.Add("MEGA")
+            If Not String.IsNullOrWhiteSpace(doc.GoogleDriveLink) Then linkKinds.Add("Gドライブ")
             If Not String.IsNullOrWhiteSpace(doc.GigaFileLink) Then linkKinds.Add("ギガ便")
+            If Not String.IsNullOrWhiteSpace(doc.PicolinLink) Then linkKinds.Add("Picolin")
             If linkKinds.Count > 0 Then
                 statusText &= "(" & String.Join("/", linkKinds) & ")"
             End If
@@ -418,6 +433,9 @@ Namespace Services
             End While
         End Sub
 
+        ''' <summary>
+        ''' desktop.ini・行一覧についてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadDesktopIniLines(iniPath As String) As List(Of String)
             Dim bytes As Byte() = File.ReadAllBytes(iniPath)
             Dim text As String
@@ -438,6 +456,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' Upsert・フォルダInfoTip・INI設定・行一覧に関する処理を実行する。
+        ''' </summary>
         Private Shared Function UpsertInfoTipInIniLines(existingLines As List(Of String), infoTipText As String) As List(Of String)
             Dim result As New List(Of String)()
             Dim foundSection As Boolean = False
@@ -484,6 +505,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' フォルダInfoTip・行について禁止文字や不正文字を安全な文字列へ変換する。
+        ''' </summary>
         Private Shared Function SanitizeInfoTipLine(raw As String) As String
             If String.IsNullOrWhiteSpace(raw) Then Return ""
             Dim s As String = raw.Replace(ControlChars.Cr, " "c).Replace(ControlChars.Lf, " "c).Replace(ControlChars.Tab, " "c).Trim()
@@ -496,6 +520,9 @@ Namespace Services
             Return s
         End Function
 
+        ''' <summary>
+        ''' エクスプローラー・フォルダ・Updatedについて通知イベントを発行・配信する。
+        ''' </summary>
         Private Shared Sub NotifyExplorerFolderUpdated(folderPath As String)
             Try
                 If OperatingSystem.IsWindows() Then
@@ -505,6 +532,9 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Enumerate・ファイル群・安全に関する処理を実行する。
+        ''' </summary>
         Private Shared Function EnumerateFilesSafe(rootDir As String, fileName As String) As List(Of String)
             Dim found As New List(Of String)()
             Dim stack As New Stack(Of String)()

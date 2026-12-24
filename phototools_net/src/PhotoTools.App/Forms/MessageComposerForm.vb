@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 MessageComposerForm.vb
+'   被写体ごとの送付メッセージ作成画面。定型文・ギガファイル便・Picolin・MEGA・X DM 自動入力・送付済み記録を一元操作する。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -19,8 +23,14 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 被写体ごとの送付メッセージ作成画面。定型文・ギガファイル便・Picolin・MEGA・X DM 自動入力・送付済み記録を一元操作する。
+    ''' </summary>
     Public Class MessageComposerForm
 
+        ''' <summary>
+        ''' 送付先・候補（RecipientCandidate）を表すクラス。
+        ''' </summary>
         Private Class RecipientCandidate
             Public Property Key As String = ""
             Public Property Name As String = ""
@@ -45,6 +55,9 @@ Namespace Forms
                 End Get
             End Property
 
+            ''' <summary>
+            ''' デバッグや一覧表示向けの文字列表現を返す。
+            ''' </summary>
             Public Overrides Function ToString() As String
                 Return Display
             End Function
@@ -66,7 +79,19 @@ Namespace Forms
         Private _sameDayExpanded As Boolean = False
         Private _xDmCts As CancellationTokenSource = Nothing
         Private _isRunningXDm As Boolean = False
+        Private _btnXBrowserLogin As Button = Nothing
+        Private _chkIncludeGoogleDrive As CheckBox = Nothing
+        Private _btnFetchGoogleDriveLinks As Button = Nothing
+        Private _lblGoogleDriveHint As Label = Nothing
+        Private _colGoogleDrive As ColumnHeader = Nothing
+        Private _baseLayoutCaptured As Boolean = False
+        Private _baseGrpCondHeight As Integer = 114
+        Private _baseGrpFoldersTop As Integer = 180
+        Private _baseGrpFoldersHeight As Integer = 152
 
+        ''' <summary>
+        ''' MessageComposerForm のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
             _folderPaths = New List(Of String)()
@@ -74,6 +99,9 @@ Namespace Forms
             _isInitialized = True
         End Sub
 
+        ''' <summary>
+        ''' MessageComposerForm のインスタンスを初期化する（引数: folderPaths、cfg、preferredLinkType、overrideDlPassword）。
+        ''' </summary>
         Public Sub New(folderPaths As List(Of String), cfg As AppConfig, Optional preferredLinkType As String = "", Optional overrideDlPassword As String = "", Optional overrideExpiryText As String = "", Optional initialRecipientIndex As Integer = 0)
             _cfg = If(cfg, ConfigService.Load())
             _folderPaths = If(folderPaths, New List(Of String)())
@@ -85,6 +113,119 @@ Namespace Forms
             _isInitialized = True
         End Sub
 
+        ''' <summary>
+        ''' Googleドライブ（rclone）連携が有効かどうかを返す。
+        ''' </summary>
+        Private Function IsGoogleDriveEnabled() As Boolean
+            Return _cfg IsNot Nothing AndAlso _cfg.IsGoogleDriveEnabled
+        End Function
+
+        ''' <summary>
+        ''' Googleドライブリンク出力がチェックされているかどうかを返す。
+        ''' </summary>
+        Private Function IsGoogleDriveChecked() As Boolean
+            Return IsGoogleDriveEnabled() AndAlso _chkIncludeGoogleDrive IsNot Nothing AndAlso _chkIncludeGoogleDrive.Checked
+        End Function
+
+        ''' <summary>
+        ''' Googleドライブ連携用の追加UI（チェックボックス・取得ボタン・一覧列）を一度だけ生成する。
+        ''' </summary>
+        Private Sub EnsureGoogleDriveUiInitialized()
+            If Not _baseLayoutCaptured AndAlso grpCond IsNot Nothing AndAlso grpFolders IsNot Nothing Then
+                _baseGrpCondHeight = grpCond.Height
+                _baseGrpFoldersTop = grpFolders.Top
+                _baseGrpFoldersHeight = grpFolders.Height
+                _baseLayoutCaptured = True
+            End If
+
+            If _chkIncludeGoogleDrive Is Nothing AndAlso grpCond IsNot Nothing Then
+                _chkIncludeGoogleDrive = New CheckBox() With {
+                    .Name = "chkIncludeGoogleDrive",
+                    .AutoSize = True,
+                    .Location = New Point(12, 113),
+                    .Text = "Googleドライブ追加",
+                    .UseVisualStyleBackColor = True,
+                    .Visible = False
+                }
+                AddHandler _chkIncludeGoogleDrive.CheckedChanged, AddressOf OnIncludeGoogleDriveCheckedChanged
+                grpCond.Controls.Add(_chkIncludeGoogleDrive)
+
+                _btnFetchGoogleDriveLinks = New Button() With {
+                    .Name = "btnFetchGoogleDriveLinks",
+                    .BackColor = Color.FromArgb(220, 252, 231),
+                    .FlatStyle = FlatStyle.Flat,
+                    .Font = New Font("Yu Gothic UI", 8.5!, FontStyle.Bold, GraphicsUnit.Point),
+                    .ForeColor = Color.FromArgb(21, 128, 61),
+                    .Location = New Point(164, 109),
+                    .Size = New Size(138, 26),
+                    .Text = "Gドライブ一括取得",
+                    .UseVisualStyleBackColor = False,
+                    .Visible = False
+                }
+                AddHandler _btnFetchGoogleDriveLinks.Click, AddressOf OnFetchGoogleDriveLinksClick
+                grpCond.Controls.Add(_btnFetchGoogleDriveLinks)
+
+                _lblGoogleDriveHint = New Label() With {
+                    .Name = "lblGoogleDriveHint",
+                    .AutoSize = True,
+                    .ForeColor = Color.FromArgb(100, 116, 139),
+                    .Location = New Point(312, 114),
+                    .Text = "※ rclone で共有リンクを取得し {データリンク} / {GoogleドライブURL} へ出力します",
+                    .Visible = False
+                }
+                grpCond.Controls.Add(_lblGoogleDriveHint)
+            End If
+
+            If _colGoogleDrive Is Nothing AndAlso lvFolders IsNot Nothing Then
+                _colGoogleDrive = New ColumnHeader() With {
+                    .Text = "Gドライブ",
+                    .Width = 0
+                }
+                Dim insertIdx As Integer = Math.Min(4, lvFolders.Columns.Count)
+                lvFolders.Columns.Insert(insertIdx, _colGoogleDrive)
+            End If
+        End Sub
+
+        ''' <summary>
+        ''' 機能ON/OFF・モード・UIについて設定や変更内容を反映・適用する。
+        ''' </summary>
+        Private Sub ApplyFeatureAndModeUi()
+            EnsureGoogleDriveUiInitialized()
+
+            Me.Text = If(_cfg IsNot Nothing, _cfg.FormatWindowTitle("送付メッセージ作成"), "送付メッセージ作成")
+            Dim showMega As Boolean = (_cfg Is Nothing OrElse _cfg.IsMegaEnabled)
+            Dim showGoogleDrive As Boolean = IsGoogleDriveEnabled()
+
+            If lblMegaAlways IsNot Nothing Then lblMegaAlways.Visible = showMega
+            If lblMegaComment IsNot Nothing Then lblMegaComment.Visible = showMega
+            If cmbMegaComment IsNot Nothing Then cmbMegaComment.Visible = showMega
+            If btnCopyImportMega IsNot Nothing Then btnCopyImportMega.Visible = showMega
+            If btnOpenSelectedMega IsNot Nothing Then btnOpenSelectedMega.Visible = showMega
+            If pnlMegaBgBar IsNot Nothing Then pnlMegaBgBar.Visible = showMega
+            If colMega IsNot Nothing Then colMega.Width = If(showMega, 64, 0)
+            If _colGoogleDrive IsNot Nothing Then _colGoogleDrive.Width = If(showGoogleDrive, 68, 0)
+            If btnOpenTplSettings IsNot Nothing Then
+                btnOpenTplSettings.Text = If(showMega, "定型文・MEGAコメント設定", "送付メッセージ定型文設定")
+            End If
+
+            If _chkIncludeGoogleDrive IsNot Nothing Then
+                _chkIncludeGoogleDrive.Visible = showGoogleDrive
+                If Not showGoogleDrive Then _chkIncludeGoogleDrive.Checked = False
+            End If
+            If _btnFetchGoogleDriveLinks IsNot Nothing Then _btnFetchGoogleDriveLinks.Visible = showGoogleDrive
+            If _lblGoogleDriveHint IsNot Nothing Then _lblGoogleDriveHint.Visible = showGoogleDrive
+
+            If _baseLayoutCaptured AndAlso grpCond IsNot Nothing AndAlso grpFolders IsNot Nothing Then
+                Dim extraH As Integer = If(showGoogleDrive, 30, 0)
+                grpCond.Height = _baseGrpCondHeight + extraH
+                grpFolders.Top = _baseGrpFoldersTop + extraH
+                grpFolders.Height = Math.Max(90, _baseGrpFoldersHeight - extraH)
+            End If
+        End Sub
+
+        ''' <summary>
+        ''' MessageComposerForm 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub MessageComposerForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
             Try
                 Dim appIcon As System.Drawing.Icon = OsRegistrationService.TryLoadEmbeddedIcon(OsRegistrationService.PhotoToolsIconFileName)
@@ -92,9 +233,13 @@ Namespace Forms
             Catch
             End Try
 
-            AddHandler MegaBackgroundQueueService.StatusChanged, AddressOf OnMegaQueueStatusChanged
-            AddHandler MegaBackgroundQueueService.FolderMegaLinkAcquired, AddressOf OnBackgroundMegaLinkAcquired
-            UpdateMegaQueueStatusLabel(MegaBackgroundQueueService.GetCurrentStatus())
+            ApplyFeatureAndModeUi()
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg Is Nothing OrElse _cfg.IsMegaEnabled Then
+                AddHandler MegaBackgroundQueueService.StatusChanged, AddressOf OnMegaQueueStatusChanged
+                AddHandler MegaBackgroundQueueService.FolderMegaLinkAcquired, AddressOf OnBackgroundMegaLinkAcquired
+                UpdateMegaQueueStatusLabel(MegaBackgroundQueueService.GetCurrentStatus())
+            End If
 
             HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicMessageComposer)
             If pnlHeader IsNot Nothing AndAlso btnOpenTplSettings IsNot Nothing AndAlso pnlHeader.Controls("btnContextHelp") Is Nothing Then
@@ -103,6 +248,28 @@ Namespace Forms
                 btnHelp.Anchor = AnchorStyles.Top Or AnchorStyles.Right
                 btnHelp.Location = New System.Drawing.Point(btnOpenTplSettings.Left - 94, btnOpenTplSettings.Top)
                 pnlHeader.Controls.Add(btnHelp)
+            End If
+
+            If chkMarkSent IsNot Nothing Then
+                chkMarkSent.Text = "送付済へ自動更新"
+            End If
+            If btnOpenXDmAndPaste IsNot Nothing AndAlso _btnXBrowserLogin Is Nothing Then
+                _btnXBrowserLogin = New Button() With {
+                    .Name = "btnXBrowserLogin",
+                    .Anchor = AnchorStyles.Bottom Or AnchorStyles.Right,
+                    .BackColor = Color.FromArgb(241, 245, 249),
+                    .FlatStyle = FlatStyle.Flat,
+                    .Font = New Font("Yu Gothic UI", 8.5!, FontStyle.Bold, GraphicsUnit.Point),
+                    .ForeColor = Color.FromArgb(30, 41, 59),
+                    .Location = New Point(btnOpenXDmAndPaste.Left - 90, btnOpenXDmAndPaste.Top),
+                    .Size = New Size(84, btnOpenXDmAndPaste.Height),
+                    .Text = "Xログイン",
+                    .UseVisualStyleBackColor = False
+                }
+                _btnXBrowserLogin.FlatAppearance.BorderColor = Color.FromArgb(148, 163, 184)
+                AddHandler _btnXBrowserLogin.Click, AddressOf OnOpenXBrowserLoginClick
+                Me.Controls.Add(_btnXBrowserLogin)
+                _btnXBrowserLogin.BringToFront()
             End If
 
             _isUpdatingUi = True
@@ -121,8 +288,12 @@ Namespace Forms
             Finally
                 _isUpdatingUi = False
             End Try
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' MessageComposerForm 画面を閉じた後にイベント購読解除とリソース解放を行う。
+        ''' </summary>
         Private Sub MessageComposerForm_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
             Try
                 If _xDmCts IsNot Nothing Then
@@ -136,6 +307,9 @@ Namespace Forms
             RemoveHandler MegaBackgroundQueueService.FolderMegaLinkAcquired, AddressOf OnBackgroundMegaLinkAcquired
         End Sub
 
+        ''' <summary>
+        ''' MEGA・キュー・ステータス・Changedについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnMegaQueueStatusChanged(snapshot As MegaQueueStatusSnapshot)
             If IsDisposed OrElse Disposing OrElse Not IsHandleCreated Then Return
             Try
@@ -144,12 +318,18 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' MEGA・キュー・ステータス・ラベルについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateMegaQueueStatusLabel(snapshot As MegaQueueStatusSnapshot)
             If lblMegaBgStatus Is Nothing OrElse IsDisposed Then Return
             Dim text As String = If(snapshot IsNot Nothing, snapshot.SummaryText, "")
             lblMegaBgStatus.Text = If(String.IsNullOrWhiteSpace(text), "MEGA自動取得: 待機中（実ファイルありの未取得フォルダを余裕時に自動補完）", text)
         End Sub
 
+        ''' <summary>
+        ''' バックグラウンド・MEGA・共有リンク・Acquiredについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnBackgroundMegaLinkAcquired(devFolderPath As String, megaUrl As String)
             If IsDisposed OrElse Disposing OrElse Not IsHandleCreated Then Return
             Try
@@ -175,6 +355,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' アクティブ・撮影区分について対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetActiveCategory() As String
             For Each rec In _records
                 If rec.Selected AndAlso rec.PhotoInfo IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(rec.PhotoInfo.Category) Then
@@ -189,12 +372,41 @@ Namespace Forms
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Initial・ギガファイル便・Checkbox・選択状態について設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Sub ApplyInitialGigaCheckboxSelection()
-            ' 原則 MEGA のみ出力。ギガファイル便 / Picolin から明示起動された場合のみ初期ON
-            chkIncludeGigaFile.Checked = String.Equals(_preferredLinkType, "GigaFile", StringComparison.OrdinalIgnoreCase)
-            chkIncludePicolin.Checked = String.Equals(_preferredLinkType, "Picolin", StringComparison.OrdinalIgnoreCase)
+            Dim isMegaEnabled As Boolean = (_cfg Is Nothing OrElse _cfg.IsMegaEnabled)
+            Dim showGoogleDrive As Boolean = IsGoogleDriveEnabled()
+            Dim prefGd As Boolean = showGoogleDrive AndAlso String.Equals(_preferredLinkType, "GoogleDrive", StringComparison.OrdinalIgnoreCase)
+
+            If isMegaEnabled Then
+                ' 通常版：原則 MEGA のみ出力。ギガファイル便 / Picolin / Googleドライブから明示起動された場合のみ初期ON
+                chkIncludeGigaFile.Checked = String.Equals(_preferredLinkType, "GigaFile", StringComparison.OrdinalIgnoreCase)
+                chkIncludePicolin.Checked = String.Equals(_preferredLinkType, "Picolin", StringComparison.OrdinalIgnoreCase)
+                If _chkIncludeGoogleDrive IsNot Nothing Then _chkIncludeGoogleDrive.Checked = prefGd
+            Else
+                ' 配布モード：MEGA を使用しないため、指定種別または登録済みリンク状況に応じて初期ONを判定する
+                Dim prefPico As Boolean = String.Equals(_preferredLinkType, "Picolin", StringComparison.OrdinalIgnoreCase)
+                Dim prefGiga As Boolean = String.Equals(_preferredLinkType, "GigaFile", StringComparison.OrdinalIgnoreCase)
+                Dim anyHasGd As Boolean = showGoogleDrive AndAlso _records.Any(Function(r) r IsNot Nothing AndAlso r.PhotoInfo IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(r.PhotoInfo.GoogleDriveLink))
+                Dim anyHasGiga As Boolean = _records.Any(Function(r) r IsNot Nothing AndAlso r.PhotoInfo IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(r.PhotoInfo.GigaFileLink))
+
+                If prefGd OrElse (showGoogleDrive AndAlso Not prefPico AndAlso Not prefGiga AndAlso anyHasGd AndAlso Not anyHasGiga) Then
+                    If _chkIncludeGoogleDrive IsNot Nothing Then _chkIncludeGoogleDrive.Checked = True
+                    chkIncludePicolin.Checked = False
+                    chkIncludeGigaFile.Checked = False
+                Else
+                    If _chkIncludeGoogleDrive IsNot Nothing Then _chkIncludeGoogleDrive.Checked = False
+                    chkIncludePicolin.Checked = prefPico
+                    chkIncludeGigaFile.Checked = (Not prefPico) OrElse prefGiga
+                End If
+            End If
         End Sub
 
+        ''' <summary>
+        ''' 定型文一覧・プリセット一覧について読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadTemplatesAndPresets(Optional targetCategory As String = "")
             _store = MessageTemplateService.LoadStore(_cfg)
 
@@ -231,6 +443,9 @@ Namespace Forms
             cmbMegaComment.Enabled = True
         End Sub
 
+        ''' <summary>
+        ''' 自動・Select・定型文テンプレート・撮影区分に関する処理を実行する。
+        ''' </summary>
         Private Sub AutoSelectTemplateForCategory(category As String)
             If _store Is Nothing OrElse _store.Templates Is Nothing OrElse _store.Templates.Count = 0 Then Return
             Dim defTpl As MessageTemplateItem = MessageTemplateService.SelectDefaultTemplateForCategory(_store, category)
@@ -252,10 +467,16 @@ Namespace Forms
             Next
         End Sub
 
+        ''' <summary>
+        ''' 送付メッセージ作成・レコードについてデータを読み取る（写真情報.txt を操作）。
+        ''' </summary>
         Private Function ReadComposerRecord(folderPath As String) As ComposerFolderRecord
             Dim pair As FolderPair = FolderPairService.ResolvePairedFolders(folderPath, _cfg)
             Dim infoDir As String = folderPath
-            For Each candDir In New String() {pair.DevFolder, pair.TargetFolder, pair.ImportFolder}
+            Dim candidates As String() = If(_cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow,
+                                            New String() {pair.ImportFolder, pair.TargetFolder, pair.DevFolder},
+                                            New String() {pair.DevFolder, pair.TargetFolder, pair.ImportFolder})
+            For Each candDir In candidates
                 If Not String.IsNullOrWhiteSpace(candDir) AndAlso File.Exists(Path.Combine(candDir, PhotoInfoService.PhotoInfoFileName)) Then
                     infoDir = candDir
                     Exit For
@@ -263,18 +484,51 @@ Namespace Forms
             Next
             Dim doc As PhotoInfoDocument = PhotoInfoService.Read(infoDir)
 
-            Dim sc As SceneDocument = SceneService.ResolveForFolder(infoDir)
-            If sc Is Nothing AndAlso Not String.IsNullOrWhiteSpace(pair.ImportFolder) Then
-                sc = SceneService.ResolveForFolder(pair.ImportFolder)
-            End If
+            Dim sc As SceneDocument = SceneService.ResolveForFolderPair(pair, infoDir)
             If sc IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(sc.EventName) Then
                 doc.EventName = sc.EventName.Trim()
                 If Not String.IsNullOrWhiteSpace(sc.Category) Then
                     doc.Category = sc.Category.Trim()
                 End If
+            ElseIf sc IsNot Nothing AndAlso String.IsNullOrWhiteSpace(doc.Category) AndAlso Not String.IsNullOrWhiteSpace(sc.Category) Then
+                doc.Category = sc.Category.Trim()
             End If
+
+            ' infoDir 側の 写真情報.txt や scene.txt にイベント名がない場合は、対向ルート側の 写真情報.txt もフォールバック参照
+            If String.IsNullOrWhiteSpace(doc.EventName) Then
+                Dim normInfoDir As String = ConfigService.NormalizeDirPath(infoDir)
+                Dim extraInfoDirs As String() = New String() {pair.DevFolder, pair.TargetFolder, pair.ImportFolder, pair.RawFolder}
+                For Each candDir In extraInfoDirs
+                    If String.IsNullOrWhiteSpace(candDir) Then Continue For
+                    If String.Equals(ConfigService.NormalizeDirPath(candDir), normInfoDir, StringComparison.OrdinalIgnoreCase) Then Continue For
+                    If Not File.Exists(Path.Combine(candDir, PhotoInfoService.PhotoInfoFileName)) Then Continue For
+                    Dim altDoc As PhotoInfoDocument = PhotoInfoService.Read(candDir)
+                    If altDoc IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(altDoc.EventName) Then
+                        doc.EventName = altDoc.EventName.Trim()
+                        If String.IsNullOrWhiteSpace(doc.Category) AndAlso Not String.IsNullOrWhiteSpace(altDoc.Category) Then
+                            doc.Category = altDoc.Category.Trim()
+                        End If
+                        Exit For
+                    End If
+                Next
+            End If
+
             If String.IsNullOrWhiteSpace(doc.ShootDate) AndAlso Not String.IsNullOrWhiteSpace(pair.DateFolderName) Then
                 doc.ShootDate = pair.DateFolderName
+            End If
+
+            ' それでもイベント名が空の場合は SQLite 台帳（folders / shoots）からフォールバック補完
+            If String.IsNullOrWhiteSpace(doc.EventName) Then
+                Dim dbScene As Tuple(Of String, String) = SqliteDbService.FindSceneForFolderOrDate(
+                    _cfg,
+                    New String() {infoDir, pair.DevFolder, pair.TargetFolder, pair.ImportFolder, pair.RawFolder},
+                    doc.ShootDate)
+                If dbScene IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(dbScene.Item1) Then
+                    doc.EventName = dbScene.Item1.Trim()
+                    If String.IsNullOrWhiteSpace(doc.Category) AndAlso Not String.IsNullOrWhiteSpace(dbScene.Item2) Then
+                        doc.Category = dbScene.Item2.Trim()
+                    End If
+                End If
             End If
 
             ' 孫フォルダがある場合は「親\孫」が識別しやすい表示名にする
@@ -291,6 +545,9 @@ Namespace Forms
             }
         End Function
 
+        ''' <summary>
+        ''' フォルダ・Recordsについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadFolderRecords()
             _records.Clear()
             Dim seenFolders As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -306,6 +563,9 @@ Namespace Forms
             RefreshFolderListView()
         End Sub
 
+        ''' <summary>
+        ''' Rebuild・Recipients・一覧に関する処理を実行する（写真情報.txt を操作）。
+        ''' </summary>
         Private Sub RebuildRecipientsList(Optional preserveKey As String = "")
             _recipients.Clear()
             Dim byKey As New Dictionary(Of String, RecipientCandidate)(StringComparer.OrdinalIgnoreCase)
@@ -405,6 +665,9 @@ Namespace Forms
             RefreshMemberListView()
         End Sub
 
+        ''' <summary>
+        ''' メンバー・一覧・表示について表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshMemberListView()
             If lvMembers Is Nothing Then Return
             Dim prevUpdating As Boolean = _isUpdatingUi
@@ -446,6 +709,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' メンバー・進捗・件数集計について状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateMemberProgressCounts()
             For Each cand In _recipients
                 cand.FolderCount = 0
@@ -469,6 +735,9 @@ Namespace Forms
             RefreshMemberListView()
         End Sub
 
+        ''' <summary>
+        ''' Same・Day・Expand・ボタン・Visibilityについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateSameDayExpandButtonVisibility()
             If btnLoadSameDay Is Nothing Then Return
             If _sameDayExpanded OrElse _records.Count <> 1 Then
@@ -497,6 +766,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・送付先について対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetSelectedRecipient() As RecipientCandidate
             Dim sel As RecipientCandidate = TryCast(cmbRecipient.SelectedItem, RecipientCandidate)
             If sel IsNot Nothing Then Return sel
@@ -506,6 +778,9 @@ Namespace Forms
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' フォルダ・Matches・送付先に関する処理を実行する（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function FolderMatchesRecipient(rec As ComposerFolderRecord, target As RecipientCandidate) As Boolean
             If rec Is Nothing OrElse rec.PhotoInfo Is Nothing OrElse target Is Nothing Then Return False
             Dim targetX As String = PhotoInfoService.NormalizeXAccount(target.XAccount)
@@ -534,6 +809,9 @@ Namespace Forms
             Return False
         End Function
 
+        ''' <summary>
+        ''' 選択中項目・送付先・Folders・フィールド群について設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Sub ApplySelectedRecipientToFoldersAndFields()
             Dim sel As RecipientCandidate = GetSelectedRecipient()
 
@@ -557,6 +835,9 @@ Namespace Forms
             PopulateBulkOverrideFieldsFromChecked()
         End Sub
 
+        ''' <summary>
+        ''' Bulk・Override・フィールド群・Checkedについて一覧・辞書・コンボボックスへ初期項目を投入する。
+        ''' </summary>
         Private Sub PopulateBulkOverrideFieldsFromChecked()
             Dim preferPicolinOnly As Boolean = (chkIncludePicolin IsNot Nothing AndAlso chkIncludePicolin.Checked AndAlso Not chkIncludeGigaFile.Checked)
 
@@ -587,6 +868,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・一覧・表示について表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshFolderListView()
             Dim prevUpdating As Boolean = _isUpdatingUi
             _isUpdatingUi = True
@@ -617,8 +901,15 @@ Namespace Forms
                     lvi.SubItems.Add(kindTag)
                     lvi.SubItems.Add(String.Join(" / ", rec.PhotoInfo.Persons.Select(Function(p) p.CostumeOrChar).Where(Function(s) Not String.IsNullOrWhiteSpace(s))))
 
-                    Dim megaOk As Boolean = Not String.IsNullOrWhiteSpace(rec.PhotoInfo.MegaLink)
-                    lvi.SubItems.Add(If(megaOk, "取得済", "未取得"))
+                    Dim showMega As Boolean = (_cfg Is Nothing OrElse _cfg.IsMegaEnabled)
+                    Dim showGoogleDrive As Boolean = IsGoogleDriveEnabled()
+                    Dim megaOk As Boolean = (Not showMega) OrElse Not String.IsNullOrWhiteSpace(rec.PhotoInfo.MegaLink)
+                    lvi.SubItems.Add(If(Not showMega, "", If(megaOk, "取得済", "未取得")))
+
+                    Dim gdOk As Boolean = (Not showGoogleDrive) OrElse Not String.IsNullOrWhiteSpace(rec.PhotoInfo.GoogleDriveLink)
+                    If _colGoogleDrive IsNot Nothing Then
+                        lvi.SubItems.Add(If(Not showGoogleDrive, "", If(gdOk, "取得済", "未取得")))
+                    End If
 
                     Dim expDt As DateTime? = Nothing
                     Dim gigaState As MessageTemplateService.GigaFileLinkState = MessageTemplateService.EvaluateGigaFileStatus(rec.PhotoInfo, expDt)
@@ -634,7 +925,7 @@ Namespace Forms
                         If (gigaState = MessageTemplateService.GigaFileLinkState.Expired AndAlso chkIncludeGigaFile.Checked) OrElse
                            (picoState = MessageTemplateService.GigaFileLinkState.Expired AndAlso chkIncludePicolin.Checked) Then
                             lvi.ForeColor = Color.FromArgb(185, 28, 28)
-                        ElseIf Not megaOk Then
+                        ElseIf (showMega AndAlso Not megaOk) OrElse (IsGoogleDriveChecked() AndAlso Not gdOk) Then
                             lvi.ForeColor = Color.FromArgb(180, 83, 9)
                         End If
                     Else
@@ -649,6 +940,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Checked・Recordsについて対象データを収集する。
+        ''' </summary>
         Private Function CollectCheckedRecords() As List(Of ComposerFolderRecord)
             Dim checkedRecords As New List(Of ComposerFolderRecord)()
             For Each lvi As ListViewItem In lvFolders.Items
@@ -661,6 +955,9 @@ Namespace Forms
             Return checkedRecords
         End Function
 
+        ''' <summary>
+        ''' 送付メッセージ・Recordsについて画面要素やプレビューを描画する。
+        ''' </summary>
         Private Sub RenderMessageForRecords(checkedRecords As List(Of ComposerFolderRecord))
             Dim recipientName As String = ""
             Dim recipientX As String = ""
@@ -683,59 +980,164 @@ Namespace Forms
                 megaCommentBody = _store.MegaCommentPresets(cmbMegaComment.SelectedIndex).Body
             End If
 
+            Dim includeMega As Boolean = (_cfg Is Nothing OrElse _cfg.IsMegaEnabled)
             Dim includeGiga As Boolean = chkIncludeGigaFile.Checked
             Dim includePicolin As Boolean = chkIncludePicolin.Checked
+            Dim includeGoogleDrive As Boolean = IsGoogleDriveChecked()
+            Dim photographerName As String = If(_cfg IsNot Nothing, _cfg.PhotographerName, "")
             txtMessage.Text = MessageTemplateService.BuildMessage(
                 tplBody,
                 recipientName,
                 recipientX,
                 checkedRecords,
-                includeMega:=True,
+                includeMega:=includeMega,
                 includeGigaFile:=includeGiga,
-                megaCommentBody:=megaCommentBody,
+                megaCommentBody:=If(includeMega, megaCommentBody, ""),
                 dlPassword:=If(includeGiga, txtDlPw.Text, ""),
                 expiryText:=If(includeGiga, txtExpiry.Text, ""),
                 includePicolin:=includePicolin,
                 picolinPassword:=If(includePicolin, txtDlPw.Text, ""),
-                picolinExpiryText:=If(includePicolin, txtExpiry.Text, ""))
+                picolinExpiryText:=If(includePicolin, txtExpiry.Text, ""),
+                photographerName:=photographerName,
+                includeGoogleDrive:=includeGoogleDrive)
         End Sub
 
+        ''' <summary>
+        ''' 共有リンク・Type・UIについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateLinkTypeUi()
             If chkIncludeGigaFile Is Nothing OrElse chkIncludePicolin Is Nothing OrElse cmbMegaComment Is Nothing OrElse txtDlPw Is Nothing OrElse txtExpiry Is Nothing Then Return
-            cmbMegaComment.Enabled = True
+            cmbMegaComment.Enabled = (_cfg Is Nothing OrElse _cfg.IsMegaEnabled)
             Dim needsExtraFields As Boolean = (chkIncludeGigaFile.Checked OrElse chkIncludePicolin.Checked)
             txtDlPw.Enabled = needsExtraFields
             txtExpiry.Enabled = needsExtraFields
         End Sub
 
+        ''' <summary>
+        ''' Include・ギガファイル便（chkIncludeGigaFile）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Sub chkIncludeGigaFile_CheckedChanged(sender As Object, e As EventArgs) Handles chkIncludeGigaFile.CheckedChanged
             If Not _isInitialized OrElse _isUpdatingUi Then Return
             UpdateLinkTypeUi()
             RefreshFolderListView()
             PopulateBulkOverrideFieldsFromChecked()
+            Dim showMega As Boolean = (_cfg Is Nothing OrElse _cfg.IsMegaEnabled)
             If chkIncludeGigaFile.Checked Then
                 lblStatusMsg.Text = "ギガファイル便追加ON：期限内リンクは再利用し、未作成・期限切れは「メッセージを作成」時に作成フェーズへ移行します。"
             ElseIf chkIncludePicolin.Checked Then
-                lblStatusMsg.Text = "MEGA + Picolin で作成します。「メッセージを作成」ボタンを押してください。"
+                lblStatusMsg.Text = If(showMega, "MEGA + Picolin で作成します。「メッセージを作成」ボタンを押してください。", "Picolin リンクで作成します。「メッセージを作成」ボタンを押してください。")
             Else
-                lblStatusMsg.Text = "MEGAリンクのみで作成します。「メッセージを作成」ボタンを押してください。"
+                lblStatusMsg.Text = If(showMega, "MEGAリンクのみで作成します。「メッセージを作成」ボタンを押してください。", "リンク種別（ギガファイル便 / Picolin）を選択するか、定型文のみで作成します。")
             End If
         End Sub
 
+        ''' <summary>
+        ''' Include・Picolin（chkIncludePicolin）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Sub chkIncludePicolin_CheckedChanged(sender As Object, e As EventArgs) Handles chkIncludePicolin.CheckedChanged
             If Not _isInitialized OrElse _isUpdatingUi Then Return
             UpdateLinkTypeUi()
             RefreshFolderListView()
             PopulateBulkOverrideFieldsFromChecked()
+            Dim showMega As Boolean = (_cfg Is Nothing OrElse _cfg.IsMegaEnabled)
             If chkIncludePicolin.Checked Then
                 lblStatusMsg.Text = "Picolin追加ON：登録済みリンクを出力します。未登録・期限切れフォルダは「Picolin連携・取込」または作成時に取り込めます。"
             ElseIf chkIncludeGigaFile.Checked Then
-                lblStatusMsg.Text = "MEGA + ギガファイル便で作成します。「メッセージを作成」ボタンを押してください。"
+                lblStatusMsg.Text = If(showMega, "MEGA + ギガファイル便で作成します。「メッセージを作成」ボタンを押してください。", "ギガファイル便リンクで作成します。「メッセージを作成」ボタンを押してください。")
+            ElseIf IsGoogleDriveChecked() Then
+                lblStatusMsg.Text = If(showMega, "MEGA + Googleドライブで作成します。「メッセージを作成」ボタンを押してください。", "Googleドライブリンクで作成します。「メッセージを作成」ボタンを押してください。")
             Else
-                lblStatusMsg.Text = "MEGAリンクのみで作成します。「メッセージを作成」ボタンを押してください。"
+                lblStatusMsg.Text = If(showMega, "MEGAリンクのみで作成します。「メッセージを作成」ボタンを押してください。", "リンク種別（Googleドライブ / ギガファイル便 / Picolin）を選択するか、定型文のみで作成します。")
             End If
         End Sub
 
+        ''' <summary>
+        ''' Googleドライブ追加（chkIncludeGoogleDrive）のチェック状態変更時イベントを処理する。
+        ''' </summary>
+        Private Sub OnIncludeGoogleDriveCheckedChanged(sender As Object, e As EventArgs)
+            If Not _isInitialized OrElse _isUpdatingUi Then Return
+            UpdateLinkTypeUi()
+            RefreshFolderListView()
+            Dim showMega As Boolean = (_cfg Is Nothing OrElse _cfg.IsMegaEnabled)
+            If IsGoogleDriveChecked() Then
+                lblStatusMsg.Text = "Googleドライブ追加ON：取得済みリンクを出力し、未取得フォルダは「メッセージを作成」または「Gドライブ一括取得」で rclone 取得できます。"
+            ElseIf chkIncludeGigaFile.Checked Then
+                lblStatusMsg.Text = If(showMega, "MEGA + ギガファイル便で作成します。「メッセージを作成」ボタンを押してください。", "ギガファイル便リンクで作成します。「メッセージを作成」ボタンを押してください。")
+            ElseIf chkIncludePicolin.Checked Then
+                lblStatusMsg.Text = If(showMega, "MEGA + Picolin で作成します。「メッセージを作成」ボタンを押してください。", "Picolin リンクで作成します。「メッセージを作成」ボタンを押してください。")
+            Else
+                lblStatusMsg.Text = If(showMega, "MEGAリンクのみで作成します。「メッセージを作成」ボタンを押してください。", "リンク種別（Googleドライブ / ギガファイル便 / Picolin）を選択するか、定型文のみで作成します。")
+            End If
+        End Sub
+
+        ''' <summary>
+        ''' Gドライブ一括取得（btnFetchGoogleDriveLinks）のクリック時イベントを処理する。
+        ''' </summary>
+        Private Sub OnFetchGoogleDriveLinksClick(sender As Object, e As EventArgs)
+            If Not IsGoogleDriveEnabled() Then Return
+            Dim checkedRecords As List(Of ComposerFolderRecord) = CollectCheckedRecords()
+            Dim targets As List(Of ComposerFolderRecord) = If(checkedRecords.Count > 0, checkedRecords, _records)
+            If targets.Count = 0 Then
+                MessageBox.Show(Me, "対象フォルダがありません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                Return
+            End If
+            FetchMissingGoogleDriveLinks(targets, askBeforeFetch:=False)
+        End Sub
+
+        ''' <summary>
+        ''' 未取得フォルダの Googleドライブ共有リンクを rclone で順次取得し、写真情報.txt と SQLite へ保存する。
+        ''' </summary>
+        Private Sub FetchMissingGoogleDriveLinks(targetRecords As List(Of ComposerFolderRecord), askBeforeFetch As Boolean)
+            If Not IsGoogleDriveEnabled() OrElse targetRecords Is Nothing OrElse targetRecords.Count = 0 Then Return
+
+            Dim missingGd As List(Of ComposerFolderRecord) = targetRecords.Where(Function(r) r IsNot Nothing AndAlso (r.PhotoInfo Is Nothing OrElse String.IsNullOrWhiteSpace(r.PhotoInfo.GoogleDriveLink))).ToList()
+            If missingGd.Count = 0 Then
+                If Not askBeforeFetch Then
+                    MessageBox.Show(Me, "対象フォルダはすべて Googleドライブ共有リンクを取得済みです。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                End If
+                Return
+            End If
+
+            If askBeforeFetch Then
+                Dim ans As DialogResult = MessageBox.Show(Me,
+                    String.Format("Googleドライブリンク未取得のフォルダが {0} 件あります。今すぐ rclone で共有リンクを取得しますか？", missingGd.Count),
+                    "Googleドライブリンク取得確認", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+                If ans <> DialogResult.Yes Then Return
+            End If
+
+            Dim savedAnyGd As Boolean = False
+            Dim acquiredCount As Integer = 0
+            For Each gRec In missingGd
+                Dim pair As FolderPair = FolderPairService.ResolvePairedFolders(gRec.FolderPath, _cfg)
+                Dim gdTarget As String = If(_cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow,
+                                            If(Not String.IsNullOrWhiteSpace(pair.ImportFolder) AndAlso Directory.Exists(pair.ImportFolder), pair.ImportFolder, gRec.FolderPath),
+                                            If(Not String.IsNullOrWhiteSpace(pair.DevFolder) AndAlso Directory.Exists(pair.DevFolder), pair.DevFolder, gRec.FolderPath))
+                Using dlg As New GoogleDriveProgressDialog(gdTarget, _cfg)
+                    If dlg.ShowDialog(Me) = DialogResult.OK AndAlso dlg.LinkResult IsNot Nothing AndAlso dlg.LinkResult.Success AndAlso Not String.IsNullOrWhiteSpace(dlg.LinkResult.ShareUrl) Then
+                        If gRec.PhotoInfo Is Nothing Then gRec.PhotoInfo = New PhotoInfoDocument()
+                        gRec.PhotoInfo.GoogleDriveLink = dlg.LinkResult.ShareUrl.Trim()
+                        Try
+                            FolderPairService.SaveMegaLinkQuietly(gRec.PhotoInfo, pair, _cfg)
+                            savedAnyGd = True
+                            acquiredCount += 1
+                        Catch ex As Exception
+                            AppLogger.WriteError("MessageComposerForm", ex, "FetchMissingGoogleDriveLinks.Save")
+                            MessageBox.Show(Me, "Googleドライブリンクの保存中にエラーが発生しました: " & ex.Message, "保存警告", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                        End Try
+                    End If
+                End Using
+            Next
+
+            If savedAnyGd Then
+                HybridSyncService.ScheduleBackgroundExcelSync(_cfg, delayMs:=3000)
+                lblStatusMsg.Text = String.Format("Googleドライブ共有リンクを {0} 件取得して保存しました。", acquiredCount)
+            End If
+            RefreshFolderListView()
+        End Sub
+
+        ''' <summary>
+        ''' Open・Picolin・Assist（btnOpenPicolinAssist）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenPicolinAssist_Click(sender As Object, e As EventArgs) Handles btnOpenPicolinAssist.Click
             Dim checkedRecords As List(Of ComposerFolderRecord) = CollectCheckedRecords()
             Dim targets As List(Of ComposerFolderRecord) = If(checkedRecords.Count > 0, checkedRecords, _records)
@@ -746,11 +1148,16 @@ Namespace Forms
             OpenPicolinAssistForRecords(targets)
         End Sub
 
+        ''' <summary>
+        ''' Picolin・Assist・Recordsについて対象フォルダ・画面・外部ツールを開く（PicolinAssistDialog を開く）。
+        ''' </summary>
         Private Sub OpenPicolinAssistForRecords(targetRecords As List(Of ComposerFolderRecord))
             Dim targetPaths As New List(Of String)()
             For Each nr In targetRecords
                 Dim pair As FolderPair = FolderPairService.ResolvePairedFolders(nr.FolderPath, _cfg)
-                Dim targetDir As String = If(Not String.IsNullOrWhiteSpace(pair.DevFolder) AndAlso Directory.Exists(pair.DevFolder), pair.DevFolder, nr.FolderPath)
+                Dim targetDir As String = If(_cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow,
+                                             If(Not String.IsNullOrWhiteSpace(pair.ImportFolder) AndAlso Directory.Exists(pair.ImportFolder), pair.ImportFolder, nr.FolderPath),
+                                             If(Not String.IsNullOrWhiteSpace(pair.DevFolder) AndAlso Directory.Exists(pair.DevFolder), pair.DevFolder, nr.FolderPath))
                 If Directory.Exists(targetDir) Then targetPaths.Add(targetDir)
             Next
             If targetPaths.Count = 0 Then Return
@@ -768,11 +1175,17 @@ Namespace Forms
             PopulateBulkOverrideFieldsFromChecked()
         End Sub
 
+        ''' <summary>
+        ''' メンバー・検索（txtMemberSearch）の入力テキスト変更時イベントを処理する。
+        ''' </summary>
         Private Sub txtMemberSearch_TextChanged(sender As Object, e As EventArgs) Handles txtMemberSearch.TextChanged
             If Not _isInitialized OrElse _isUpdatingUi Then Return
             RefreshMemberListView()
         End Sub
 
+        ''' <summary>
+        ''' Members（lvMembers）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvMembers_SelectedIndexChanged(sender As Object, e As EventArgs) Handles lvMembers.SelectedIndexChanged
             If Not _isInitialized OrElse _isUpdatingUi Then Return
             If lvMembers.SelectedItems.Count = 0 Then Return
@@ -785,6 +1198,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Load・Same・Day（btnLoadSameDay）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnLoadSameDay_Click(sender As Object, e As EventArgs) Handles btnLoadSameDay.Click
             If _records.Count = 0 Then Return
             Dim firstPair As FolderPair = FolderPairService.ResolvePairedFolders(_records(0).FolderPath, _cfg)
@@ -827,12 +1243,18 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 定型文テンプレート（cmbTemplate）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbTemplate_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbTemplate.SelectedIndexChanged
             If Not _isInitialized OrElse _isUpdatingUi Then Return
             _userSelectedTemplateManually = True
             lblStatusMsg.Text = "テンプレートを変更しました。「メッセージを作成」ボタンを押すと反映されます。"
         End Sub
 
+        ''' <summary>
+        ''' Folders（lvFolders）の一覧項目チェック変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvFolders_ItemChecked(sender As Object, e As ItemCheckedEventArgs) Handles lvFolders.ItemChecked
             If Not _isInitialized OrElse _isUpdatingUi Then Return
             Dim rec As ComposerFolderRecord = TryCast(e.Item.Tag, ComposerFolderRecord)
@@ -847,14 +1269,23 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Folders（lvFolders）のダブルクリック時イベントを処理する。
+        ''' </summary>
         Private Sub lvFolders_DoubleClick(sender As Object, e As EventArgs) Handles lvFolders.DoubleClick
             OpenPhotoTilePreview(preferSelectedRow:=True)
         End Sub
 
+        ''' <summary>
+        ''' プレビュー・Photos（btnPreviewPhotos）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnPreviewPhotos_Click(sender As Object, e As EventArgs) Handles btnPreviewPhotos.Click
             OpenPhotoTilePreview(preferSelectedRow:=False)
         End Sub
 
+        ''' <summary>
+        ''' 写真・Tile・プレビューについて対象フォルダ・画面・外部ツールを開く（PhotoThumbnailGalleryDialog を開く）。
+        ''' </summary>
         Private Sub OpenPhotoTilePreview(preferSelectedRow As Boolean)
             Dim targets As New List(Of PhotoThumbnailGalleryDialog.GalleryFolderTarget)()
             Dim initialIdx As Integer = 0
@@ -892,17 +1323,21 @@ Namespace Forms
                 Return
             End If
 
+            Dim initSource As String = If(_cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow, "Import", "Dev")
             If targets.Count = 1 Then
-                Using dlg As New PhotoThumbnailGalleryDialog(targets(0).Pair, targets(0).FallbackFolder, "Dev", 0, targets(0).TitleSuffix)
+                Using dlg As New PhotoThumbnailGalleryDialog(targets(0).Pair, targets(0).FallbackFolder, initSource, 0, targets(0).TitleSuffix)
                     dlg.ShowDialog(Me)
                 End Using
             Else
-                Using dlg As New PhotoThumbnailGalleryDialog(targets, initialIdx, "Dev")
+                Using dlg As New PhotoThumbnailGalleryDialog(targets, initialIdx, initSource)
                     dlg.ShowDialog(Me)
                 End Using
             End If
         End Sub
 
+        ''' <summary>
+        ''' 送付先（cmbRecipient）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbRecipient_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbRecipient.SelectedIndexChanged
             If Not _isInitialized OrElse _isUpdatingUi Then Return
             _isUpdatingUi = True
@@ -931,6 +1366,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Create・Msg（btnCreateMsg）のクリック時イベントを処理する（MegaProgressDialog を開く・エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnCreateMsg_Click(sender As Object, e As EventArgs) Handles btnCreateMsg.Click
             Dim checkedRecords As List(Of ComposerFolderRecord) = CollectCheckedRecords()
             If checkedRecords.Count = 0 Then
@@ -945,42 +1383,51 @@ Namespace Forms
                 Return
             End If
 
-            ' 1. MEGA リンクは常時出力するため、未取得フォルダがあれば確認のうえ即時取得（実ファイル存在フォルダ対象）
-            Dim missingMega As List(Of ComposerFolderRecord) = checkedRecords.Where(Function(r) r.PhotoInfo Is Nothing OrElse String.IsNullOrWhiteSpace(r.PhotoInfo.MegaLink)).ToList()
-            If missingMega.Count > 0 Then
-                Dim ans As DialogResult = MessageBox.Show(Me,
-                    String.Format("MEGAリンク未取得のフォルダが {0} 件あります。今すぐMEGA共有リンクを取得しますか？", missingMega.Count),
-                    "MEGAリンク取得確認", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
-                If ans = DialogResult.Yes Then
-                    Dim savedAnyMega As Boolean = False
-                    Using MegaBackgroundQueueService.BeginBusyScope()
-                        For Each mRec In missingMega
-                            Dim pair As FolderPair = FolderPairService.ResolvePairedFolders(mRec.FolderPath, _cfg)
-                            Dim megaTarget As String = If(Not String.IsNullOrWhiteSpace(pair.DevFolder) AndAlso Directory.Exists(pair.DevFolder), pair.DevFolder, mRec.FolderPath)
-                            If Not MegaService.HasRealDataFiles(megaTarget) Then
-                                MessageBox.Show(Me, String.Format("フォルダ「{0}」にはまだ実ファイル（写真等）が入っていないためMEGA取得をスキップしました。", mRec.FolderName), "確認", MessageBoxButtons.OK, MessageBoxIcon.Information)
-                                Continue For
-                            End If
-                            Using dlg As New MegaProgressDialog(megaTarget, _cfg)
-                                If dlg.ShowDialog(Me) = DialogResult.OK AndAlso dlg.ExportResult IsNot Nothing AndAlso dlg.ExportResult.Success Then
-                                    mRec.PhotoInfo.MegaLink = dlg.ExportResult.ShareUrl
-                                    Try
-                                        ' 複数フォルダ連続取得時に毎回 Excel 全体を書換えないよう軽量保存（写真情報.txt + SQLite即時反映）
-                                        FolderPairService.SaveMegaLinkQuietly(mRec.PhotoInfo, pair, _cfg)
-                                        savedAnyMega = True
-                                    Catch ex As Exception
-                                        AppLogger.WriteError("MessageComposerForm", ex, "btnCreateMsg.SaveMega")
-                                        MessageBox.Show(Me, "MEGAリンクの保存中にエラーが発生しました: " & ex.Message, "保存警告", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                                    End Try
+            ' 1. MEGA リンク（通常版のみ：配布モードではMEGAを使用しない）
+            If _cfg Is Nothing OrElse _cfg.IsMegaEnabled Then
+                Dim missingMega As List(Of ComposerFolderRecord) = checkedRecords.Where(Function(r) r.PhotoInfo Is Nothing OrElse String.IsNullOrWhiteSpace(r.PhotoInfo.MegaLink)).ToList()
+                If missingMega.Count > 0 Then
+                    Dim ans As DialogResult = MessageBox.Show(Me,
+                        String.Format("MEGAリンク未取得のフォルダが {0} 件あります。今すぐMEGA共有リンクを取得しますか？", missingMega.Count),
+                        "MEGAリンク取得確認", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+                    If ans = DialogResult.Yes Then
+                        Dim savedAnyMega As Boolean = False
+                        Using MegaBackgroundQueueService.BeginBusyScope()
+                            For Each mRec In missingMega
+                                Dim pair As FolderPair = FolderPairService.ResolvePairedFolders(mRec.FolderPath, _cfg)
+                                Dim megaTarget As String = If(_cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow,
+                                                              If(Not String.IsNullOrWhiteSpace(pair.ImportFolder) AndAlso Directory.Exists(pair.ImportFolder), pair.ImportFolder, mRec.FolderPath),
+                                                              If(Not String.IsNullOrWhiteSpace(pair.DevFolder) AndAlso Directory.Exists(pair.DevFolder), pair.DevFolder, mRec.FolderPath))
+                                If Not MegaService.HasRealDataFiles(megaTarget) Then
+                                    MessageBox.Show(Me, String.Format("フォルダ「{0}」にはまだ実ファイル（写真等）が入っていないためMEGA取得をスキップしました。", mRec.FolderName), "確認", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                                    Continue For
                                 End If
-                            End Using
-                        Next
-                    End Using
-                    If savedAnyMega Then
-                        HybridSyncService.ScheduleBackgroundExcelSync(_cfg, delayMs:=3000)
+                                Using dlg As New MegaProgressDialog(megaTarget, _cfg)
+                                    If dlg.ShowDialog(Me) = DialogResult.OK AndAlso dlg.ExportResult IsNot Nothing AndAlso dlg.ExportResult.Success Then
+                                        mRec.PhotoInfo.MegaLink = dlg.ExportResult.ShareUrl
+                                        Try
+                                            ' 複数フォルダ連続取得時に毎回 Excel 全体を書換えないよう軽量保存（写真情報.txt + SQLite即時反映）
+                                            FolderPairService.SaveMegaLinkQuietly(mRec.PhotoInfo, pair, _cfg)
+                                            savedAnyMega = True
+                                        Catch ex As Exception
+                                            AppLogger.WriteError("MessageComposerForm", ex, "btnCreateMsg.SaveMega")
+                                            MessageBox.Show(Me, "MEGAリンクの保存中にエラーが発生しました: " & ex.Message, "保存警告", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                                        End Try
+                                    End If
+                                End Using
+                            Next
+                        End Using
+                        If savedAnyMega Then
+                            HybridSyncService.ScheduleBackgroundExcelSync(_cfg, delayMs:=3000)
+                        End If
+                        RefreshFolderListView()
                     End If
-                    RefreshFolderListView()
                 End If
+            End If
+
+            ' 1.5 Googleドライブリンク（Googleドライブ連携ON時かつチェックON時）
+            If IsGoogleDriveChecked() Then
+                FetchMissingGoogleDriveLinks(checkedRecords, askBeforeFetch:=True)
             End If
 
             ' 2. ギガファイル便追加が指示されている場合：
@@ -1016,7 +1463,9 @@ Namespace Forms
                         Dim uploadPaths As New List(Of String)()
                         For Each nr In needCreateRecords
                             Dim pair As FolderPair = FolderPairService.ResolvePairedFolders(nr.FolderPath, _cfg)
-                            Dim targetDir As String = If(Not String.IsNullOrWhiteSpace(pair.DevFolder) AndAlso Directory.Exists(pair.DevFolder), pair.DevFolder, nr.FolderPath)
+                            Dim targetDir As String = If(_cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow,
+                                                         If(Not String.IsNullOrWhiteSpace(pair.ImportFolder) AndAlso Directory.Exists(pair.ImportFolder), pair.ImportFolder, nr.FolderPath),
+                                                         If(Not String.IsNullOrWhiteSpace(pair.DevFolder) AndAlso Directory.Exists(pair.DevFolder), pair.DevFolder, nr.FolderPath))
                             If Directory.Exists(targetDir) Then uploadPaths.Add(targetDir)
                         Next
 
@@ -1074,14 +1523,22 @@ Namespace Forms
             End If
 
             RenderMessageForRecords(checkedRecords)
-            Dim modeParts As New List(Of String)() From {"MEGA"}
+            Dim modeParts As New List(Of String)()
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg Is Nothing OrElse _cfg.IsMegaEnabled Then modeParts.Add("MEGA")
+            If IsGoogleDriveChecked() Then modeParts.Add("Googleドライブ")
             If chkIncludeGigaFile.Checked Then modeParts.Add("ギガファイル便")
             If chkIncludePicolin.Checked Then modeParts.Add("Picolin")
-            Dim modeLabel As String = String.Join(" + ", modeParts)
+            Dim modeLabel As String = If(modeParts.Count > 0, String.Join(" + ", modeParts), "定型文のみ")
             lblStatusMsg.Text = String.Format("メッセージを生成しました（{0} / 対象 {1} フォルダ）。写真確認・内容確認のうえコピーしてください。", modeLabel, checkedRecords.Count)
         End Sub
 
+        ''' <summary>
+        ''' Copy・取込元・MEGA（btnCopyImportMega）のクリック時イベントを処理する（クリップボード操作を行う・エラー時はログ記録）。
+        ''' </summary>
         Private Async Sub btnCopyImportMega_Click(sender As Object, e As EventArgs) Handles btnCopyImportMega.Click
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsMegaEnabled Then Return
             ' 特例：取込後（Import）フォルダの MEGA リンクを取得してクリップボードへコピー（写真情報.txt や DB には保存しない）
             Dim targetRec As ComposerFolderRecord = Nothing
             If lvFolders.SelectedItems.Count > 0 Then
@@ -1153,7 +1610,12 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・選択中項目・MEGA（btnOpenSelectedMega）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenSelectedMega_Click(sender As Object, e As EventArgs) Handles btnOpenSelectedMega.Click
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsMegaEnabled Then Return
             Dim targetUrl As String = ""
             Dim targetLabel As String = ""
 
@@ -1205,6 +1667,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 対象・X（旧Twitter）・アカウント・DMについて対象パスや設定値を解決する（写真情報.txt を操作）。
+        ''' </summary>
         Private Function ResolveTargetXAccountForDm() As String
             Dim selRec As RecipientCandidate = GetSelectedRecipient()
             If selRec IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(selRec.XAccount) Then
@@ -1232,15 +1697,22 @@ Namespace Forms
             Return fallbackHandle
         End Function
 
+        ''' <summary>
+        ''' Mark・送付済み・送付履歴・ログについて設定や変更内容を反映・適用する（エラー時はログ記録）。
+        ''' </summary>
         Private Function ApplyMarkSentAndDeliveryLog(actionLabel As String) As String
             Dim extra As String = ""
             Dim loggedCount As Integer = 0
+            Dim showMega As Boolean = (_cfg Is Nothing OrElse _cfg.IsMegaEnabled)
+            Dim includeGoogleDrive As Boolean = IsGoogleDriveChecked()
             Dim includeGiga As Boolean = chkIncludeGigaFile.Checked
             Dim includePicolin As Boolean = chkIncludePicolin.Checked
-            Dim chParts As New List(Of String)() From {"MEGA"}
+            Dim chParts As New List(Of String)()
+            If showMega Then chParts.Add("MEGA")
+            If includeGoogleDrive Then chParts.Add("Googleドライブ")
             If includeGiga Then chParts.Add("ギガファイル便")
             If includePicolin Then chParts.Add("Picolin")
-            Dim deliveryChannel As String = String.Join("+", chParts)
+            Dim deliveryChannel As String = If(chParts.Count > 0, String.Join("+", chParts), "その他")
             Dim selRec As RecipientCandidate = GetSelectedRecipient()
             Dim recipientName As String = If(selRec IsNot Nothing, If(selRec.Name, "").Trim(), "")
             Dim recipientX As String = If(selRec IsNot Nothing, If(selRec.XAccount, "").Trim(), "")
@@ -1290,10 +1762,12 @@ Namespace Forms
                     Dim rec As ComposerFolderRecord = TryCast(lvi.Tag, ComposerFolderRecord)
                     If rec IsNot Nothing AndAlso rec.PhotoInfo IsNot Nothing Then
                         Dim urlParts As New List(Of String)()
-                        Dim megaU As String = If(rec.PhotoInfo.MegaLink, "").Trim()
+                        Dim megaU As String = If(showMega, If(rec.PhotoInfo.MegaLink, "").Trim(), "")
+                        Dim gdU As String = If(includeGoogleDrive, If(rec.PhotoInfo.GoogleDriveLink, "").Trim(), "")
                         Dim gigaU As String = If(includeGiga, If(rec.PhotoInfo.GigaFileLink, "").Trim(), "")
                         Dim picoU As String = If(includePicolin, If(rec.PhotoInfo.PicolinLink, "").Trim(), "")
                         If Not String.IsNullOrWhiteSpace(megaU) Then urlParts.Add(megaU)
+                        If Not String.IsNullOrWhiteSpace(gdU) Then urlParts.Add(gdU)
                         If Not String.IsNullOrWhiteSpace(gigaU) Then urlParts.Add(gigaU)
                         If Not String.IsNullOrWhiteSpace(picoU) Then urlParts.Add(picoU)
                         Dim linkUrl As String = String.Join(" / ", urlParts)
@@ -1321,6 +1795,9 @@ Namespace Forms
             Return extra
         End Function
 
+        ''' <summary>
+        ''' Open・X（旧Twitter）・DM・貼り付け（btnOpenXDmAndPaste）のクリック時イベントを処理する（クリップボード操作を行う・エラー時はログ記録）。
+        ''' </summary>
         Private Async Sub btnOpenXDmAndPaste_Click(sender As Object, e As EventArgs) Handles btnOpenXDmAndPaste.Click
             If _isRunningXDm Then
                 Try
@@ -1356,6 +1833,7 @@ Namespace Forms
             btnOpenXDmAndPaste.BackColor = Color.FromArgb(185, 28, 28)
             btnCopyMessage.Enabled = False
             btnCreateMsg.Enabled = False
+            If _btnXBrowserLogin IsNot Nothing Then _btnXBrowserLogin.Enabled = False
             lblStatusMsg.Text = String.Format("X DM ブラウザ操作を開始しています（@{0}）...", targetHandle)
 
             Dim dmResult As XBrowserDmResult = Nothing
@@ -1394,6 +1872,7 @@ Namespace Forms
                     btnOpenXDmAndPaste.BackColor = Color.FromArgb(15, 23, 42)
                     btnCopyMessage.Enabled = True
                     btnCreateMsg.Enabled = True
+                    If _btnXBrowserLogin IsNot Nothing Then _btnXBrowserLogin.Enabled = True
                 End If
             End Try
 
@@ -1405,12 +1884,198 @@ Namespace Forms
                 ' ブラウザが前面にある状態を維持するため、成功時はフォーカスを奪うモーダルダイアログを出さない
             ElseIf dmResult.Canceled Then
                 lblStatusMsg.Text = dmResult.Message
+            ElseIf dmResult.LoginRequired Then
+                lblStatusMsg.Text = dmResult.Message.Replace(ControlChars.CrLf, " ")
+                Dim prompt As String =
+                    dmResult.Message & ControlChars.CrLf & ControlChars.CrLf &
+                    "今すぐ普段お使いの既定ブラウザで @" & targetHandle & " のプロフィールを開いて手動貼り付け（Ctrl+V）しますか？" & ControlChars.CrLf &
+                    "（「いいえ」を選ぶと、このまま専用ブラウザ側でログイン後に再実行できます）"
+                If MessageBox.Show(Me, prompt, "X 連携ブラウザ未ログイン", MessageBoxButtons.YesNo, MessageBoxIcon.Information) = DialogResult.Yes Then
+                    Try
+                        Dim profileUrl As String = "https://x.com/" & Uri.EscapeDataString(targetHandle)
+                        Process.Start(New ProcessStartInfo(profileUrl) With {.UseShellExecute = True})
+                    Catch ex As Exception
+                        AppLogger.WriteError("MessageComposerForm", ex, "OpenDefaultBrowserXProfile")
+                    End Try
+                End If
             Else
                 lblStatusMsg.Text = dmResult.Message
-                MessageBox.Show(Me, dmResult.Message, "X DM 自動貼り付け", MessageBoxButtons.OK, MessageBoxIcon.Information)
+                ShowXBrowserDiagnosticDialog(dmResult)
             End If
         End Sub
 
+        ''' <summary>
+        ''' X DM 自動貼り付け失敗時に、原因解析レポートの確認・1クリックコピー・再解析を行うダイアログを表示する。
+        ''' （「閉じる」を押すだけなら送付メッセージのクリップボード内容は上書きしない）
+        ''' </summary>
+        Private Sub ShowXBrowserDiagnosticDialog(dmResult As XBrowserDmResult)
+            Using dlg As New Form()
+                dlg.Text = "X DM 自動貼り付け — 診断レポート"
+                dlg.StartPosition = FormStartPosition.CenterParent
+                dlg.Size = New Size(760, 520)
+                dlg.MinimumSize = New Size(620, 420)
+                dlg.Font = New Font("Yu Gothic UI", 9.0!, FontStyle.Regular, GraphicsUnit.Point)
+
+                Dim lblTop As New Label() With {
+                    .Dock = DockStyle.Top,
+                    .AutoSize = False,
+                    .Height = 62,
+                    .Padding = New Padding(12, 10, 12, 6),
+                    .Text = dmResult.Message & ControlChars.CrLf &
+                            "※ 下の解析レポートを「診断レポートをコピー」して共有いただくと、X の最新画面構造に合わせて即座に対応できます。"
+                }
+
+                Dim initialDiag As String = If(String.IsNullOrWhiteSpace(dmResult.DiagnosticText),
+                                               "=== PhotoTools X DM 診断レポート ===" & ControlChars.CrLf &
+                                               "Message: " & If(dmResult.Message, "") & ControlChars.CrLf &
+                                               "※ 「現在のX画面を再解析」を押すと、開いている X 画面の最新 DOM 情報を取得します。",
+                                               dmResult.DiagnosticText)
+
+                Dim txtDiag As New TextBox() With {
+                    .Dock = DockStyle.Fill,
+                    .Multiline = True,
+                    .ReadOnly = True,
+                    .ScrollBars = ScrollBars.Both,
+                    .WordWrap = False,
+                    .Font = New Font("Consolas", 9.0!, FontStyle.Regular, GraphicsUnit.Point),
+                    .BackColor = Color.FromArgb(248, 250, 252),
+                    .Text = EncodingHelper.NormalizeCrlf(initialDiag)
+                }
+
+                Dim pnlBottom As New Panel() With {
+                    .Dock = DockStyle.Bottom,
+                    .Height = 50,
+                    .Padding = New Padding(10, 8, 10, 8)
+                }
+
+                Dim flowRight As New FlowLayoutPanel() With {
+                    .Dock = DockStyle.Right,
+                    .AutoSize = True,
+                    .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    .FlowDirection = FlowDirection.LeftToRight,
+                    .WrapContents = False
+                }
+
+                Dim lblCopied As New Label() With {
+                    .Dock = DockStyle.Left,
+                    .AutoSize = True,
+                    .TextAlign = ContentAlignment.MiddleLeft,
+                    .ForeColor = Color.FromArgb(15, 118, 110),
+                    .Padding = New Padding(4, 8, 0, 0),
+                    .Text = "※ そのまま「閉じる」と送付文のコピーを維持します"
+                }
+
+                Dim btnRescan As New Button() With {
+                    .Text = "現在のX画面を再解析",
+                    .Size = New Size(156, 32),
+                    .Margin = New Padding(0, 0, 8, 0)
+                }
+                Dim btnCopyDiag As New Button() With {
+                    .Text = "診断レポートをコピー",
+                    .Size = New Size(156, 32),
+                    .BackColor = Color.FromArgb(15, 23, 42),
+                    .ForeColor = Color.White,
+                    .FlatStyle = FlatStyle.Flat,
+                    .Margin = New Padding(0, 0, 8, 0)
+                }
+                Dim btnOk As New Button() With {
+                    .Text = "閉じる",
+                    .Size = New Size(88, 32),
+                    .DialogResult = DialogResult.OK,
+                    .Margin = New Padding(0)
+                }
+
+                AddHandler btnCopyDiag.Click,
+                    Sub(s As Object, ev As EventArgs)
+                        Try
+                            Clipboard.SetText(txtDiag.Text)
+                            lblCopied.Text = "診断レポートをクリップボードにコピーしました。"
+                        Catch ex As Exception
+                            lblCopied.Text = "コピー失敗: " & ex.Message
+                        End Try
+                    End Sub
+
+                AddHandler btnRescan.Click,
+                    Async Sub(s As Object, ev As EventArgs)
+                        btnRescan.Enabled = False
+                        lblCopied.Text = "現在のX画面を解析しています..."
+                        Try
+                            Dim report As String = Await XBrowserDmService.CaptureCurrentBrowserDiagnosticAsync(_cfg)
+                            If Not dlg.IsDisposed Then
+                                txtDiag.Text = EncodingHelper.NormalizeCrlf(report)
+                                lblCopied.Text = "現在のX画面を再解析しました。「診断レポートをコピー」で共有できます。"
+                            End If
+                        Catch ex As Exception
+                            If Not dlg.IsDisposed Then
+                                lblCopied.Text = "再解析エラー: " & ex.Message
+                            End If
+                        Finally
+                            If Not dlg.IsDisposed Then
+                                btnRescan.Enabled = True
+                            End If
+                        End Try
+                    End Sub
+
+                flowRight.Controls.Add(btnRescan)
+                flowRight.Controls.Add(btnCopyDiag)
+                flowRight.Controls.Add(btnOk)
+                pnlBottom.Controls.Add(lblCopied)
+                pnlBottom.Controls.Add(flowRight)
+
+                dlg.Controls.Add(txtDiag)
+                dlg.Controls.Add(lblTop)
+                dlg.Controls.Add(pnlBottom)
+                dlg.AcceptButton = btnOk
+                dlg.CancelButton = btnOk
+                dlg.ShowDialog(Me)
+            End Using
+        End Sub
+
+        ''' <summary>
+        ''' X 連携専用ブラウザを起動し、初回ログイン・ログイン状態確認を行う。
+        ''' </summary>
+        Private Async Sub OnOpenXBrowserLoginClick(sender As Object, e As EventArgs)
+            If _isRunningXDm Then Return
+            If _btnXBrowserLogin IsNot Nothing Then _btnXBrowserLogin.Enabled = False
+            btnOpenXDmAndPaste.Enabled = False
+            lblStatusMsg.Text = "X 連携専用ブラウザを起動しています..."
+            Try
+                Dim statusCb As Action(Of String) =
+                    Sub(msg As String)
+                        If IsDisposed OrElse Disposing OrElse Not IsHandleCreated Then Return
+                        Try
+                            BeginInvoke(New Action(Sub()
+                                                       If Not IsDisposed AndAlso lblStatusMsg IsNot Nothing Then
+                                                           lblStatusMsg.Text = msg
+                                                       End If
+                                                   End Sub))
+                        Catch
+                        End Try
+                    End Sub
+
+                Dim res As XBrowserDmResult = Await XBrowserDmService.OpenBrowserForLoginAsync(_cfg, statusCb)
+                If Not IsDisposed AndAlso Not Disposing AndAlso res IsNot Nothing Then
+                    lblStatusMsg.Text = res.Message
+                    If Not res.Success AndAlso Not res.Canceled Then
+                        MessageBox.Show(Me, res.Message, "X 連携ブラウザ", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                    End If
+                End If
+            Catch ex As Exception
+                AppLogger.WriteError("MessageComposerForm", ex, "OnOpenXBrowserLoginClick")
+                If Not IsDisposed AndAlso Not Disposing Then
+                    MessageBox.Show(Me, "X 連携ブラウザの起動に失敗しました: " & ex.Message, "エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+                End If
+            Finally
+                If Not IsDisposed AndAlso Not Disposing Then
+                    If _btnXBrowserLogin IsNot Nothing Then _btnXBrowserLogin.Enabled = True
+                    btnOpenXDmAndPaste.Enabled = True
+                End If
+            End Try
+        End Sub
+
+        ''' <summary>
+        ''' Copy・送付メッセージ（btnCopyMessage）のクリック時イベントを処理する（クリップボード操作を行う・エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnCopyMessage_Click(sender As Object, e As EventArgs) Handles btnCopyMessage.Click
             Dim body As String = txtMessage.Text.Trim()
             If String.IsNullOrWhiteSpace(body) Then
@@ -1430,19 +2095,28 @@ Namespace Forms
             MessageBox.Show(Me, notice, "コピー完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
         End Sub
 
+        ''' <summary>
+        ''' Open・Tpl・設定（btnOpenTplSettings）のクリック時イベントを処理する（SettingsForm を開く）。
+        ''' </summary>
         Private Sub btnOpenTplSettings_Click(sender As Object, e As EventArgs) Handles btnOpenTplSettings.Click
             Using dlg As New SettingsForm(_cfg, 3)
                 dlg.ShowDialog(Me)
             End Using
             _isUpdatingUi = True
             Try
+                ApplyFeatureAndModeUi()
                 _userSelectedTemplateManually = False
                 LoadTemplatesAndPresets(GetActiveCategory())
+                UpdateLinkTypeUi()
+                RefreshFolderListView()
             Finally
                 _isUpdatingUi = False
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             Close()
         End Sub

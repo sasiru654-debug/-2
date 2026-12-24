@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 CharacterLookupDialog.vb
+'   フォルダ内サンプル画像に顔マスクを施して Gemini AI へ送信し、作品名・キャラクター名候補を検索してプロパティ欄へ反映するAI補助ダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -13,6 +17,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' フォルダ内サンプル画像に顔マスクを施して Gemini AI へ送信し、作品名・キャラクター名候補を検索してプロパティ欄へ反映するAI補助ダイアログ。
+    ''' </summary>
     Public Class CharacterLookupDialog
 
         Private ReadOnly _folderPath As String
@@ -29,18 +36,27 @@ Namespace Forms
         <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
         Public Property SelectedResultText As String = ""
 
+        ''' <summary>
+        ''' CharacterLookupDialog のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _folderPath = ""
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' CharacterLookupDialog のインスタンスを初期化する（引数: folderPath、cfg）。
+        ''' </summary>
         Public Sub New(folderPath As String, cfg As AppConfig)
             _folderPath = If(folderPath, "")
             _cfg = If(cfg, ConfigService.Load())
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' CharacterLookupDialog 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub CharacterLookupDialog_Load(sender As Object, e As EventArgs) Handles MyBase.Load
             _settings = GeminiCharacterService.LoadSettings(_cfg.AiCharacterSettingsPath)
             chkPaidTier.Checked = _settings.PaidTierConfirmed
@@ -70,8 +86,12 @@ Namespace Forms
             Else
                 btnAnalyze.Enabled = False
             End If
+            PhotoTools.Core.Infrastructure.UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' lst・画像群（lstImages）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub lstImages_SelectedIndexChanged(sender As Object, e As EventArgs) Handles lstImages.SelectedIndexChanged
             If lstImages.SelectedIndex < 0 OrElse lstImages.SelectedIndex >= _imagePaths.Count Then Return
             _masks.Clear()
@@ -92,6 +112,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Redraw・プレビューに関する処理を実行する。
+        ''' </summary>
         Private Sub RedrawPreview()
             If _sourceBitmap Is Nothing OrElse picPreview Is Nothing OrElse picPreview.IsDisposed Then Return
             Try
@@ -121,6 +144,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' クライアント・画像・座標に関する処理を実行する。
+        ''' </summary>
         Private Function ClientToImagePoint(clientPt As Point) As Point
             If _sourceBitmap Is Nothing OrElse picPreview.ClientSize.Width <= 0 OrElse picPreview.ClientSize.Height <= 0 Then Return Point.Empty
             Dim ratioX As Double = CDbl(picPreview.ClientSize.Width) / CDbl(_sourceBitmap.Width)
@@ -138,10 +164,16 @@ Namespace Forms
             Return New Point(imgX, imgY)
         End Function
 
+        ''' <summary>
+        ''' Make・矩形領域に関する処理を実行する。
+        ''' </summary>
         Private Shared Function MakeRect(p1 As Point, p2 As Point) As Rectangle
             Return New Rectangle(Math.Min(p1.X, p2.X), Math.Min(p1.Y, p2.Y), Math.Abs(p2.X - p1.X), Math.Abs(p2.Y - p1.Y))
         End Function
 
+        ''' <summary>
+        ''' プレビュー（picPreview）のマウス押下時イベントを処理する。
+        ''' </summary>
         Private Sub picPreview_MouseDown(sender As Object, e As MouseEventArgs) Handles picPreview.MouseDown
             If e.Button <> MouseButtons.Left OrElse _sourceBitmap Is Nothing Then Return
             _isDragging = True
@@ -149,12 +181,18 @@ Namespace Forms
             _dragCurrentImg = _dragStartImg
         End Sub
 
+        ''' <summary>
+        ''' プレビュー（picPreview）のマウス移動時イベントを処理する。
+        ''' </summary>
         Private Sub picPreview_MouseMove(sender As Object, e As MouseEventArgs) Handles picPreview.MouseMove
             If Not _isDragging OrElse _sourceBitmap Is Nothing Then Return
             _dragCurrentImg = ClientToImagePoint(e.Location)
             RedrawPreview()
         End Sub
 
+        ''' <summary>
+        ''' プレビュー（picPreview）のマウス解放時イベントを処理する。
+        ''' </summary>
         Private Sub picPreview_MouseUp(sender As Object, e As MouseEventArgs) Handles picPreview.MouseUp
             If Not _isDragging Then Return
             _isDragging = False
@@ -165,6 +203,9 @@ Namespace Forms
             RedrawPreview()
         End Sub
 
+        ''' <summary>
+        ''' 元に戻す（Undo）履歴・顔マスク（btnUndoMask）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnUndoMask_Click(sender As Object, e As EventArgs) Handles btnUndoMask.Click
             If _masks.Count > 0 Then
                 _masks.RemoveAt(_masks.Count - 1)
@@ -172,11 +213,17 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Clear・Masks（btnClearMasks）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClearMasks_Click(sender As Object, e As EventArgs) Handles btnClearMasks.Click
             _masks.Clear()
             RedrawPreview()
         End Sub
 
+        ''' <summary>
+        ''' Analyze（btnAnalyze）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnAnalyze_Click(sender As Object, e As EventArgs) Handles btnAnalyze.Click
             If _sourceBitmap Is Nothing Then
                 MessageBox.Show(Me, "判定する写真を選択してください。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -218,6 +265,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Apply（btnApply）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnApply_Click(sender As Object, e As EventArgs) Handles btnApply.Click
             If lvCandidates.SelectedItems.Count = 0 Then
                 MessageBox.Show(Me, "反映する候補をリストから選択してください。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -231,11 +281,17 @@ Namespace Forms
             Close()
         End Sub
 
+        ''' <summary>
+        ''' Cancel（btnCancel）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCancel_Click(sender As Object, e As EventArgs) Handles btnCancel.Click
             DialogResult = DialogResult.Cancel
             Close()
         End Sub
 
+        ''' <summary>
+        ''' CharacterLookupDialog 画面を閉じた後にイベント購読解除とリソース解放を行う。
+        ''' </summary>
         Private Sub CharacterLookupDialog_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
             If picPreview IsNot Nothing AndAlso Not picPreview.IsDisposed AndAlso picPreview.Image IsNot Nothing Then
                 Dim img As Image = picPreview.Image

@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 InstallerWizardForm.vb
+'   通常版・配布版・付属ツール共通の単体インストーラーウィザード画面。導入先選択・オプション設定・展開進捗・ショートカット作成を行う。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -14,6 +18,9 @@ Imports PhotoTools.Core.Infrastructure
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 通常版・配布版・付属ツール共通の単体インストーラーウィザード画面。導入先選択・オプション設定・展開進捗・ショートカット作成を行う。
+    ''' </summary>
     Partial Public Class InstallerWizardForm
 
         Private ReadOnly _meta As InstallerPackageMetadata
@@ -26,6 +33,9 @@ Namespace Forms
         Private _installCompleted As Boolean = False
         Private _deployedMainExe As String = ""
 
+        ''' <summary>
+        ''' InstallerWizardForm のインスタンスを初期化する（引数: meta、hasPayload、overrideInstallDir、noLaunch）。
+        ''' </summary>
         Public Sub New(meta As InstallerPackageMetadata,
                        hasPayload As Boolean,
                        Optional overrideInstallDir As String = "",
@@ -46,11 +56,16 @@ Namespace Forms
             End If
 
             InitializeStateAndUi()
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' 状態・UIについて初期化して構築する。
+        ''' </summary>
         Private Sub InitializeStateAndUi()
             Dim isGiga As Boolean = String.Equals(_meta.TargetKind, "GigaFile", StringComparison.OrdinalIgnoreCase)
             Dim isLegacy As Boolean = String.Equals(_meta.TargetKind, "LegacyScanner", StringComparison.OrdinalIgnoreCase)
+            Dim isPublic As Boolean = String.Equals(_meta.TargetKind, "PublicApp", StringComparison.OrdinalIgnoreCase)
             _existing = SingleFileInstallerService.DetectExistingInstall(_meta)
             _actionMode = SingleFileInstallerService.DetermineActionMode(_existing, _meta.Version)
 
@@ -92,18 +107,18 @@ Namespace Forms
             ' 既導入 vs 新規導入でモード・配色・文言を自動切替
             Select Case _actionMode
                 Case InstallerActionMode.FreshInstall
-                    Dim hdrColor As Color = If(isLegacy, Color.FromArgb(67, 56, 202), If(isGiga, Color.FromArgb(3, 105, 161), Color.FromArgb(15, 118, 110)))
+                    Dim hdrColor As Color = If(isLegacy, Color.FromArgb(67, 56, 202), If(isGiga, Color.FromArgb(3, 105, 161), If(isPublic, Color.FromArgb(30, 64, 175), Color.FromArgb(15, 118, 110))))
                     pnlHeader.BackColor = hdrColor
-                    lblModeBadge.Text = "新規インストール"
+                    lblModeBadge.Text = If(isPublic, "配布版 新規導入", "新規インストール")
                     lblModeBadge.ForeColor = hdrColor
-                    lblHeaderSub.Text = "管理者権限不要・ユーザー領域へ安全に導入します"
+                    lblHeaderSub.Text = If(isPublic, "配布版（配布モード） — 管理者権限不要・ユーザー領域へ安全に導入します", "管理者権限不要・ユーザー領域へ安全に導入します")
                     lblVersionCompare.Text = String.Format("導入バージョン: v{0}", _meta.Version)
                     btnAction.Text = "インストール開始"
                     btnAction.BackColor = hdrColor
                     lblProgressStatus.Text = "準備完了 — 「インストール開始」をクリックしてください。"
                     txtInstallDir.Text = If(Not String.IsNullOrWhiteSpace(_overrideInstallDir),
                                             _overrideInstallDir,
-                                            SingleFileInstallerService.GetDefaultInstallDir(_meta.DefaultInstallFolderName))
+                                            SingleFileInstallerService.GetDefaultInstallDir(_meta.DefaultInstallFolderName, _meta.TargetKind))
                     chkUnlockDir.Visible = False
                     chkOverwriteOsReg.Visible = False
                     chkOverwriteOsReg.Checked = True
@@ -151,7 +166,6 @@ Namespace Forms
             lblModeBadge.Left = pnlHeader.ClientSize.Width - lblModeBadge.Width - 18
 
             UpdateOsOptionEnabledState()
-            RefreshLegacyPsCleanupOption()
 
             If Not _hasPayload Then
                 AppendLog("[WARN] このビルドにはアプリ本体パッケージ(payload.zip)が埋め込まれていません。")
@@ -165,12 +179,12 @@ Namespace Forms
                 Else
                     AppendLog("既導入なし: 新規インストールモードで待機中")
                 End If
-                If chkCleanupLegacyPs.Visible Then
-                    AppendLog("旧PowerShell版の不要ファイルを検出しました（実行時に整理対象 / settings.ini・data等は完全保護）。")
-                End If
             End If
         End Sub
 
+        ''' <summary>
+        ''' 既存・Location・UIについて設定値を構成・適用する。
+        ''' </summary>
         Private Sub ConfigureExistingLocationUi()
             txtInstallDir.Text = If(Not String.IsNullOrWhiteSpace(_overrideInstallDir), _overrideInstallDir, _existing.InstallDir)
             txtInstallDir.ReadOnly = True
@@ -181,7 +195,9 @@ Namespace Forms
             chkOverwriteOsReg.Visible = True
             chkOverwriteOsReg.Checked = False
 
-            If String.IsNullOrWhiteSpace(_overrideInstallDir) AndAlso
+            Dim isPublic As Boolean = String.Equals(_meta.TargetKind, "PublicApp", StringComparison.OrdinalIgnoreCase)
+            If Not isPublic AndAlso
+               String.IsNullOrWhiteSpace(_overrideInstallDir) AndAlso
                Directory.Exists("D:\") AndAlso
                Not String.Equals(_existing.InstallDir, SingleFileInstallerService.DefaultUnifiedInstallDir, StringComparison.OrdinalIgnoreCase) Then
                 AppendLog(String.Format("[ヒント] 既定外のフォルダ ({0}) が検出されました。「インストール先フォルダを変更する」をチェックすると {1} へ配置先を変更できます。",
@@ -190,6 +206,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Os・オプション・Enabled・状態について状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateOsOptionEnabledState()
             Dim enableOsBoxes As Boolean = (_actionMode = InstallerActionMode.FreshInstall) OrElse chkOverwriteOsReg.Checked
             chkContextMenu.Enabled = enableOsBoxes
@@ -200,33 +219,24 @@ Namespace Forms
             chkWindowsStartup.Enabled = enableOsBoxes
         End Sub
 
+        ''' <summary>
+        ''' Unlock・ディレクトリ（chkUnlockDir）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Sub chkUnlockDir_CheckedChanged(sender As Object, e As EventArgs) Handles chkUnlockDir.CheckedChanged
             txtInstallDir.ReadOnly = Not chkUnlockDir.Checked
             btnBrowseDir.Enabled = chkUnlockDir.Checked
         End Sub
 
+        ''' <summary>
+        ''' Overwrite・Os・Reg（chkOverwriteOsReg）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Sub chkOverwriteOsReg_CheckedChanged(sender As Object, e As EventArgs) Handles chkOverwriteOsReg.CheckedChanged
             UpdateOsOptionEnabledState()
         End Sub
 
-        Private Sub RefreshLegacyPsCleanupOption()
-            Dim dirPath As String = txtInstallDir.Text.Trim()
-            Dim legacyItems As List(Of String) = SingleFileInstallerService.FindLegacyPowerShellArtifacts(dirPath)
-            If legacyItems.Count > 0 Then
-                chkCleanupLegacyPs.Visible = True
-                chkCleanupLegacyPs.Checked = True
-                chkCleanupLegacyPs.Text = String.Format("旧PowerShell版の不要ファイル ({0}件) を削除する（settings.ini・data等は保護）", legacyItems.Count)
-            Else
-                chkCleanupLegacyPs.Visible = False
-                chkCleanupLegacyPs.Checked = False
-            End If
-        End Sub
-
-        Private Sub txtInstallDir_TextChanged(sender As Object, e As EventArgs) Handles txtInstallDir.TextChanged
-            If _isBusy Then Return
-            RefreshLegacyPsCleanupOption()
-        End Sub
-
+        ''' <summary>
+        ''' Browse・ディレクトリ（btnBrowseDir）のクリック時イベントを処理する（FolderBrowserDialog を開く）。
+        ''' </summary>
         Private Sub btnBrowseDir_Click(sender As Object, e As EventArgs) Handles btnBrowseDir.Click
             Using dlg As New FolderBrowserDialog()
                 dlg.Description = _meta.DisplayName & " のインストール先フォルダを選択してください"
@@ -248,6 +258,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' アクション（btnAction）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnAction_Click(sender As Object, e As EventArgs) Handles btnAction.Click
             If _isBusy Then Return
 
@@ -274,21 +287,8 @@ Namespace Forms
                 If confirmDown <> DialogResult.Yes Then Return
             End If
 
-            ' 起動中プロセスの検出と安全な終了確認（対象フォルダ内 + 旧ClickOnce版も検出）
+            ' 起動中プロセスの検出と安全な終了確認
             Dim running As List(Of Process) = SingleFileInstallerService.FindRunningTargetProcesses(_meta.MainExeName, targetDir)
-            Dim runningClickOnce As List(Of Process) = SingleFileInstallerService.FindRunningClickOnceProcesses(_meta.MainExeName)
-            If runningClickOnce.Count > 0 Then
-                Dim seenIds As New HashSet(Of Integer)()
-                For Each p In running
-                    seenIds.Add(p.Id)
-                Next
-                For Each cp In runningClickOnce
-                    If Not seenIds.Contains(cp.Id) Then
-                        running.Add(cp)
-                        seenIds.Add(cp.Id)
-                    End If
-                Next
-            End If
             If running.Count > 0 Then
                 Dim procConfirm As DialogResult = MessageBox.Show(
                     Me,
@@ -319,8 +319,7 @@ Namespace Forms
                 .RegisterProtocol = chkProtocol.Checked,
                 .RegisterGigaFileContextMenu = chkGigaContextMenu.Checked,
                 .RegisterGigaFileShortcuts = chkGigaShortcuts.Checked,
-                .RegisterWindowsStartup = chkWindowsStartup.Checked,
-                .CleanupLegacyPsFiles = chkCleanupLegacyPs.Visible AndAlso chkCleanupLegacyPs.Checked
+                .RegisterWindowsStartup = chkWindowsStartup.Checked
             }
 
             SetBusyState(True)
@@ -341,6 +340,7 @@ Namespace Forms
                     End Try
                 End Sub
 
+            ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
             Dim result As InstallExecutionResult = Await Task.Run(
                 Function() As InstallExecutionResult
                     Using payloadStream As Stream = OpenEmbeddedPayloadStream()
@@ -378,30 +378,17 @@ Namespace Forms
             If result.RemovedObsoleteFileCount > 0 Then
                 AppendLog(String.Format("旧バージョンの不要ファイル {0} 件を整理しました。", result.RemovedObsoleteFileCount))
             End If
-            If result.RemovedLegacyPsItems IsNot Nothing AndAlso result.RemovedLegacyPsItems.Count > 0 Then
-                AppendLog(String.Format("旧PowerShell版の不要ファイル {0} 件を削除しました（settings.ini・data等は保護）: {1}",
-                                        result.RemovedLegacyPsItems.Count,
-                                        String.Join(", ", result.RemovedLegacyPsItems)))
-            End If
             For Each item In result.RegisteredItems
                 AppendLog("  ・" & item)
             Next
-            Dim clickOnceNote As String = ""
-            If result.LegacyClickOnceEntries IsNot Nothing AndAlso result.LegacyClickOnceEntries.Count > 0 Then
-                AppendLog("[ご案内] 旧ClickOnce版の登録が残っています: " & String.Join(", ", result.LegacyClickOnceEntries))
-                AppendLog("  ショートカットおよびOS連携は新インストール先へ切替済みです。旧ClickOnce版は Windows「設定 -> アプリ -> インストールされているアプリ」から不要であれば削除できます。")
-                clickOnceNote = ControlChars.CrLf & ControlChars.CrLf &
-                                "※旧ClickOnce版のショートカット・OS連携を新配置先へ切替済みです。" & ControlChars.CrLf &
-                                "Windows「インストールされているアプリ」に残っている旧ClickOnce版は不要のため削除して問題ありません。"
-            End If
 
             btnAction.Text = If(chkLaunchAfter.Checked, "アプリを起動して終了", "完了")
             btnAction.BackColor = Color.FromArgb(4, 120, 87)
             btnClose.Text = "閉じる"
 
             MessageBox.Show(Me,
-                            String.Format("{0} (v{1}) の{2}が完了しました。{3}インストール先: {4}{5}",
-                                          _meta.DisplayName, result.InstalledVersion, doneVerb, ControlChars.CrLf, result.InstallDir, clickOnceNote),
+                            String.Format("{0} (v{1}) の{2}が完了しました。{3}インストール先: {4}",
+                                          _meta.DisplayName, result.InstalledVersion, doneVerb, ControlChars.CrLf, result.InstallDir),
                             doneVerb & "完了",
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Information)
@@ -411,6 +398,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Deployed・アプリ・Closeについて外部アプリケーションまたは子画面を起動する（外部アプリまたはエクスプローラーを起動・エラー時はログ記録）。
+        ''' </summary>
         Private Sub LaunchDeployedAppAndClose()
             If chkLaunchAfter.Checked AndAlso Not String.IsNullOrWhiteSpace(_deployedMainExe) AndAlso File.Exists(_deployedMainExe) Then
                 Try
@@ -425,11 +415,17 @@ Namespace Forms
             Me.Close()
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             If _isBusy Then Return
             Me.Close()
         End Sub
 
+        ''' <summary>
+        ''' 処理中状態・状態について対象の値を設定する。
+        ''' </summary>
         Private Sub SetBusyState(busy As Boolean)
             _isBusy = busy
             btnAction.Enabled = Not busy
@@ -439,6 +435,9 @@ Namespace Forms
             Me.UseWaitCursor = busy
         End Sub
 
+        ''' <summary>
+        ''' ログについて末尾へ追記する。
+        ''' </summary>
         Private Sub AppendLog(message As String)
             If String.IsNullOrEmpty(message) Then Return
             Dim line As String = String.Format("[{0:HH:mm:ss}] {1}{2}", DateTime.Now, message, ControlChars.CrLf)
@@ -447,6 +446,9 @@ Namespace Forms
             txtLog.ScrollToCaret()
         End Sub
 
+        ''' <summary>
+        ''' Embedded・ペイロード・ストリームについて対象フォルダ・画面・外部ツールを開く。
+        ''' </summary>
         Public Shared Function OpenEmbeddedPayloadStream() As Stream
             Dim asm As Assembly = Assembly.GetExecutingAssembly()
             For Each resName As String In asm.GetManifestResourceNames()
@@ -457,6 +459,9 @@ Namespace Forms
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' Embedded・Metadataについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Public Shared Function LoadEmbeddedMetadata() As InstallerPackageMetadata
             Dim asm As Assembly = Assembly.GetExecutingAssembly()
             For Each resName As String In asm.GetManifestResourceNames()

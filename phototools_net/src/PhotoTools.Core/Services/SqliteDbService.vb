@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 SqliteDbService.vb
+'   SQLite データベース接続管理、スキーマ初期化・マイグレーション、トランザクション・台帳検索クエリを提供する DB 基盤サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -19,13 +23,19 @@ Namespace Services
     ''' すべての SQL は厳格にパラメータ化クエリ（SqliteParameter）で実行します。
     ''' </summary>
     Public NotInheritable Class SqliteDbService
+        ''' <summary>
+        ''' 静的ユーティリティクラス SqliteDbService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
-        Public Const CurrentSchemaVersion As Integer = 3
+        Public Const CurrentSchemaVersion As Integer = 5
         Private Shared ReadOnly _initLock As New Object()
         Private Shared ReadOnly _initializedPaths As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
 
+        ''' <summary>
+        ''' SQLite DB・パスについて対象パスや設定値を解決する。
+        ''' </summary>
         Public Shared Function ResolveDbPath(cfg As AppConfig) As String
             If cfg Is Nothing OrElse String.IsNullOrWhiteSpace(cfg.DataDir) Then
                 Return Path.Combine("D:\PhotoTools\data", "phototools.db")
@@ -33,6 +43,9 @@ Namespace Services
             Return cfg.DatabasePath
         End Function
 
+        ''' <summary>
+        ''' 接続・文字列について必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildConnectionString(dbPath As String, Optional readOnlyMode As Boolean = False) As String
             Dim builder As New SqliteConnectionStringBuilder() With {
                 .DataSource = dbPath,
@@ -51,9 +64,13 @@ Namespace Services
             EnsureDatabaseReady(dbPath)
         End Sub
 
+        ''' <summary>
+        ''' データベース・Readyについて必要に応じて生成・確保する。
+        ''' </summary>
         Public Shared Sub EnsureDatabaseReady(dbPath As String)
             If String.IsNullOrWhiteSpace(dbPath) Then Return
             Dim normPath As String = Path.GetFullPath(dbPath)
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _initLock
                 If _initializedPaths.Contains(normPath) AndAlso File.Exists(normPath) Then
                     Return
@@ -71,7 +88,11 @@ Namespace Services
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' Invalidate・Init・キャッシュに関する処理を実行する。
+        ''' </summary>
         Public Shared Sub InvalidateInitCache(Optional dbPath As String = "")
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _initLock
                 If String.IsNullOrWhiteSpace(dbPath) Then
                     _initializedPaths.Clear()
@@ -81,11 +102,17 @@ Namespace Services
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' 接続について対象フォルダ・画面・外部ツールを開く。
+        ''' </summary>
         Public Shared Function OpenConnection(cfg As AppConfig, Optional readOnlyMode As Boolean = False) As SqliteConnection
             Dim dbPath As String = ResolveDbPath(cfg)
             Return OpenConnection(dbPath, readOnlyMode)
         End Function
 
+        ''' <summary>
+        ''' 接続について対象フォルダ・画面・外部ツールを開く。
+        ''' </summary>
         Public Shared Function OpenConnection(dbPath As String, Optional readOnlyMode As Boolean = False) As SqliteConnection
             If Not readOnlyMode Then
                 EnsureDatabaseReady(dbPath)
@@ -93,6 +120,9 @@ Namespace Services
             Return OpenRawConnection(dbPath, readOnlyMode)
         End Function
 
+        ''' <summary>
+        ''' RAW・接続について対象フォルダ・画面・外部ツールを開く（SQLite DB へアクセス）。
+        ''' </summary>
         Private Shared Function OpenRawConnection(dbPath As String, readOnlyMode As Boolean) As SqliteConnection
             Dim conn As New SqliteConnection(BuildConnectionString(dbPath, readOnlyMode))
             conn.Open()
@@ -107,6 +137,9 @@ Namespace Services
             Return conn
         End Function
 
+        ''' <summary>
+        ''' スキーマ・Ddlについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Shared Sub ApplySchemaDdl(conn As SqliteConnection)
             Dim ddl As String =
                 "CREATE TABLE IF NOT EXISTS schema_meta (" & ControlChars.Lf &
@@ -138,6 +171,7 @@ Namespace Services
                 "  scene_category   TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
                 "  scene_event_name TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
                 "  mega_url         TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  google_drive_url TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
                 "  giga_url         TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
                 "  giga_password    TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
                 "  giga_expiry      TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
@@ -227,7 +261,60 @@ Namespace Services
                 "  sort_order   INTEGER NOT NULL DEFAULT 0," & ControlChars.Lf &
                 "  updated_at   TEXT NOT NULL DEFAULT ''" & ControlChars.Lf &
                 ");" & ControlChars.Lf &
-                "CREATE INDEX IF NOT EXISTS idx_msg_tpl_cat ON message_templates(category);"
+                "CREATE INDEX IF NOT EXISTS idx_msg_tpl_cat ON message_templates(category);" & ControlChars.Lf &
+                "" & ControlChars.Lf &
+                "CREATE TABLE IF NOT EXISTS photo_exif_records (" & ControlChars.Lf &
+                "  id                  INTEGER PRIMARY KEY AUTOINCREMENT," & ControlChars.Lf &
+                "  file_path           TEXT NOT NULL UNIQUE," & ControlChars.Lf &
+                "  folder_path         TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  folder_id           INTEGER NULL," & ControlChars.Lf &
+                "  source_kind         TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  file_name           TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  file_stem           TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  file_ext            TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  file_size           INTEGER NOT NULL DEFAULT 0," & ControlChars.Lf &
+                "  file_mtime_utc      TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  file_name_date      TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  shoot_date          TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  taken_at            TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  camera_make         TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  camera_model        TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  lens_model          TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  focal_length_mm     REAL NULL," & ControlChars.Lf &
+                "  focal_length_35mm   REAL NULL," & ControlChars.Lf &
+                "  f_number            REAL NULL," & ControlChars.Lf &
+                "  f_number_text       TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  shutter_speed_sec   REAL NULL," & ControlChars.Lf &
+                "  shutter_speed_text  TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  iso                 INTEGER NULL," & ControlChars.Lf &
+                "  exposure_comp       TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  metering_mode       TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  shooting_mode       TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  drive_mode          TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  white_balance       TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  wb_color_temp       INTEGER NULL," & ControlChars.Lf &
+                "  wb_shift_ab         INTEGER NULL," & ControlChars.Lf &
+                "  wb_shift_gm         INTEGER NULL," & ControlChars.Lf &
+                "  wb_shift_text       TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  picture_style       TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  flash_fired         INTEGER NULL," & ControlChars.Lf &
+                "  flash_mode          TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  flash_exposure_comp TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  raw_tags_json       TEXT NOT NULL DEFAULT '{}'," & ControlChars.Lf &
+                "  scanned_at          TEXT NOT NULL DEFAULT ''," & ControlChars.Lf &
+                "  FOREIGN KEY (folder_id) REFERENCES folders(id) ON DELETE SET NULL" & ControlChars.Lf &
+                ");" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_shoot_date ON photo_exif_records(shoot_date);" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_filename_date ON photo_exif_records(file_name_date);" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_folder_path ON photo_exif_records(folder_path);" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_folder_id ON photo_exif_records(folder_id);" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_source_kind ON photo_exif_records(source_kind);" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_camera_model ON photo_exif_records(camera_model);" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_lens_model ON photo_exif_records(lens_model);" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_shooting_mode ON photo_exif_records(shooting_mode);" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_iso ON photo_exif_records(iso);" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_picture_style ON photo_exif_records(picture_style);" & ControlChars.Lf &
+                "CREATE INDEX IF NOT EXISTS idx_exif_flash_fired ON photo_exif_records(flash_fired);"
 
             Using cmd As SqliteCommand = conn.CreateCommand()
                 cmd.CommandText = ddl
@@ -238,9 +325,13 @@ Namespace Services
             EnsureColumnExists(conn, "folders", "picolin_url", "TEXT NOT NULL DEFAULT ''")
             EnsureColumnExists(conn, "folders", "picolin_password", "TEXT NOT NULL DEFAULT ''")
             EnsureColumnExists(conn, "folders", "picolin_expiry", "TEXT NOT NULL DEFAULT ''")
+            EnsureColumnExists(conn, "folders", "google_drive_url", "TEXT NOT NULL DEFAULT ''")
             SetMetaValue(conn, "schema_version", CurrentSchemaVersion.ToString())
         End Sub
 
+        ''' <summary>
+        ''' 列・Existsについて必要に応じて生成・確保する（SQLite DB へアクセス）。
+        ''' </summary>
         Private Shared Sub EnsureColumnExists(conn As SqliteConnection, tableName As String, columnName As String, columnDef As String)
             Dim found As Boolean = False
             Using cmdInfo As SqliteCommand = conn.CreateCommand()
@@ -266,25 +357,64 @@ Namespace Services
         ' ====================================================================
         ' 汎用リーダー・メタ値ヘルパー
         ' ====================================================================
+        ''' <summary>
+        ''' Strについてデータを読み取る。
+        ''' </summary>
         Public Shared Function ReadStr(r As SqliteDataReader, ordinal As Integer) As String
             If r Is Nothing OrElse r.IsDBNull(ordinal) Then Return ""
             Return r.GetString(ordinal)
         End Function
 
+        ''' <summary>
+        ''' 整数についてデータを読み取る。
+        ''' </summary>
         Public Shared Function ReadInt(r As SqliteDataReader, ordinal As Integer) As Integer
             If r Is Nothing OrElse r.IsDBNull(ordinal) Then Return 0
             Return r.GetInt32(ordinal)
         End Function
 
+        ''' <summary>
+        ''' 長整数についてデータを読み取る。
+        ''' </summary>
         Public Shared Function ReadLong(r As SqliteDataReader, ordinal As Integer) As Long
             If r Is Nothing OrElse r.IsDBNull(ordinal) Then Return 0L
             Return r.GetInt64(ordinal)
         End Function
 
+        ''' <summary>
+        ''' NULL 許容整数を読み取る。
+        ''' </summary>
+        Public Shared Function ReadNullableInt(r As SqliteDataReader, ordinal As Integer) As Integer?
+            If r Is Nothing OrElse r.IsDBNull(ordinal) Then Return Nothing
+            Return r.GetInt32(ordinal)
+        End Function
+
+        ''' <summary>
+        ''' NULL 許容長整数を読み取る。
+        ''' </summary>
+        Public Shared Function ReadNullableLong(r As SqliteDataReader, ordinal As Integer) As Long?
+            If r Is Nothing OrElse r.IsDBNull(ordinal) Then Return Nothing
+            Return r.GetInt64(ordinal)
+        End Function
+
+        ''' <summary>
+        ''' NULL 許容倍精度実数を読み取る。
+        ''' </summary>
+        Public Shared Function ReadNullableDouble(r As SqliteDataReader, ordinal As Integer) As Double?
+            If r Is Nothing OrElse r.IsDBNull(ordinal) Then Return Nothing
+            Return r.GetDouble(ordinal)
+        End Function
+
+        ''' <summary>
+        ''' Now・Isoに関する処理を実行する。
+        ''' </summary>
         Public Shared Function NowIso() As String
             Return DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss")
         End Function
 
+        ''' <summary>
+        ''' Shoot・撮影日・キーについて表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Public Shared Function NormalizeShootDateKey(rawDate As String) As String
             Dim s As String = If(rawDate, "").Trim()
             If String.IsNullOrWhiteSpace(s) Then Return ""
@@ -303,6 +433,9 @@ Namespace Services
             Return s.Replace("/"c, "_"c).Replace("-"c, "_"c)
         End Function
 
+        ''' <summary>
+        ''' 管理段階・Enum・Japaneseに関する処理を実行する。
+        ''' </summary>
         Public Shared Function StageEnumToJapanese(stage As PhotoStage) As String
             Select Case stage
                 Case PhotoStage.Working : Return "作業用"
@@ -312,6 +445,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' 管理段階・名称・Japaneseに関する処理を実行する。
+        ''' </summary>
         Public Shared Function StageNameToJapanese(stageName As String) As String
             Select Case If(stageName, "").Trim().ToLowerInvariant()
                 Case "working", "work", "作業用" : Return "作業用"
@@ -321,6 +457,9 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' Meta・値について対象の値または情報を取得する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Function GetMetaValue(conn As SqliteConnection, key As String) As String
             Using cmd As SqliteCommand = conn.CreateCommand()
                 cmd.CommandText = "SELECT meta_value FROM schema_meta WHERE meta_key = @k;"
@@ -331,6 +470,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Meta・値について対象の値を設定する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Sub SetMetaValue(conn As SqliteConnection, key As String, value As String, Optional tx As SqliteTransaction = Nothing)
             Using cmd As SqliteCommand = conn.CreateCommand()
                 cmd.Transaction = tx
@@ -341,6 +483,9 @@ Namespace Services
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Meta・値について対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetMetaValue(cfg As AppConfig, key As String) As String
             Try
                 Using conn As SqliteConnection = OpenConnection(cfg)
@@ -351,6 +496,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Meta・値について対象の値を設定する。
+        ''' </summary>
         Public Shared Sub SetMetaValue(cfg As AppConfig, key As String, value As String)
             Using conn As SqliteConnection = OpenConnection(cfg)
                 SetMetaValue(conn, key, value)
@@ -360,6 +508,9 @@ Namespace Services
         ' ====================================================================
         ' データベース状態サマリー取得
         ' ====================================================================
+        ''' <summary>
+        ''' ステータス・サマリーについて対象の値または情報を取得する（SQLite DB へアクセス・エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function GetStatusSummary(cfg As AppConfig) As DbStatusSummary
             Dim dbPath As String = ResolveDbPath(cfg)
             Dim s As New DbStatusSummary() With {
@@ -396,6 +547,9 @@ Namespace Services
             Return s
         End Function
 
+        ''' <summary>
+        ''' 単一値・整数に関する処理を実行する（SQLite DB へアクセス）。
+        ''' </summary>
         Private Shared Function ScalarInt(conn As SqliteConnection, sql As String) As Integer
             Using cmd As SqliteCommand = conn.CreateCommand()
                 cmd.CommandText = sql
@@ -408,6 +562,9 @@ Namespace Services
         ' ====================================================================
         ' コア Upsert ロジック（shoots / folders / models / folder_persons）
         ' ====================================================================
+        ''' <summary>
+        ''' Upsert・Shootに関する処理を実行する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Sub UpsertShoot(conn As SqliteConnection,
                                       tx As SqliteTransaction,
                                       shootDate As String,
@@ -519,6 +676,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' モデル（被写体）・Id・列が条件に一致する項目を検索して取得する（SQLite DB へアクセス）。
+        ''' </summary>
         Private Shared Function FindModelIdByColumn(conn As SqliteConnection, tx As SqliteTransaction, sql As String, val As String) As Long
             Using cmd As SqliteCommand = conn.CreateCommand()
                 cmd.Transaction = tx
@@ -575,6 +735,7 @@ Namespace Services
             End If
 
             Using conn As SqliteConnection = OpenConnection(cfg)
+                ' DB更新の整合性を保つためトランザクションを開始する
                 Using tx As SqliteTransaction = conn.BeginTransaction()
                     UpsertShoot(conn, tx, shootDateKey, doc.Category, doc.EventName, stageJp, devDateDir, rawDateDir, impDateDir)
 
@@ -597,7 +758,8 @@ Namespace Services
                         importPhotoCount:=computedImp,
                         picolinUrl:=If(doc.PicolinLink, "").Trim(),
                         picolinPassword:=If(doc.PicolinPassword, "").Trim(),
-                        picolinExpiry:=If(doc.PicolinExpiry, "").Trim())
+                        picolinExpiry:=If(doc.PicolinExpiry, "").Trim(),
+                        googleDriveUrl:=If(doc.GoogleDriveLink, "").Trim())
 
                     ReplaceFolderPersons(conn, tx, folderId, shootDateKey, doc)
 
@@ -607,6 +769,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Upsert・フォルダ・コアに関する処理を実行する（SQLite DB へアクセス）。
+        ''' </summary>
         Public Shared Function UpsertFolderCore(conn As SqliteConnection,
                                                 tx As SqliteTransaction,
                                                 shootDateKey As String,
@@ -628,7 +793,8 @@ Namespace Services
                                                 Optional importPhotoCount As Integer = -1,
                                                 Optional picolinUrl As String = "",
                                                 Optional picolinPassword As String = "",
-                                                Optional picolinExpiry As String = "") As Long
+                                                Optional picolinExpiry As String = "",
+                                                Optional googleDriveUrl As String = "") As Long
             Dim normKey As String = NormalizeFolderKey(folderKey)
             Dim nowStr As String = NowIso()
 
@@ -636,10 +802,10 @@ Namespace Services
                 cmd.Transaction = tx
                 cmd.CommandText =
                     "INSERT INTO folders (shoot_date, folder_key, dev_path, raw_path, import_path, archive_path, " &
-                    "  scene_category, scene_event_name, mega_url, giga_url, giga_password, giga_expiry, " &
+                    "  scene_category, scene_event_name, mega_url, google_drive_url, giga_url, giga_password, giga_expiry, " &
                     "  picolin_url, picolin_password, picolin_expiry, " &
                     "  import_photo_count, raw_photo_count, dev_photo_count, memo, is_missing, updated_at) " &
-                    "VALUES (@sd, @fk, @dp, @rp, @ip, @ap, @cat, @ev, @mega, @giga, @gpw, @gexp, " &
+                    "VALUES (@sd, @fk, @dp, @rp, @ip, @ap, @cat, @ev, @mega, @gdrive, @giga, @gpw, @gexp, " &
                     "  @pico, @ppw, @pexp, " &
                     "  CASE WHEN @ic >= 0 THEN @ic ELSE 0 END, CASE WHEN @rc >= 0 THEN @rc ELSE 0 END, CASE WHEN @dc >= 0 THEN @dc ELSE 0 END, @memo, @miss, @ua) " &
                     "ON CONFLICT(folder_key) DO UPDATE SET " &
@@ -651,6 +817,7 @@ Namespace Services
                     "  scene_category = excluded.scene_category, " &
                     "  scene_event_name = excluded.scene_event_name, " &
                     "  mega_url = excluded.mega_url, " &
+                    "  google_drive_url = excluded.google_drive_url, " &
                     "  giga_url = excluded.giga_url, " &
                     "  giga_password = excluded.giga_password, " &
                     "  giga_expiry = excluded.giga_expiry, " &
@@ -672,6 +839,7 @@ Namespace Services
                 cmd.Parameters.AddWithValue("@cat", If(sceneCategory, "").Trim())
                 cmd.Parameters.AddWithValue("@ev", If(sceneEventName, "").Trim())
                 cmd.Parameters.AddWithValue("@mega", If(megaUrl, "").Trim())
+                cmd.Parameters.AddWithValue("@gdrive", If(googleDriveUrl, "").Trim())
                 cmd.Parameters.AddWithValue("@giga", If(gigaUrl, "").Trim())
                 cmd.Parameters.AddWithValue("@gpw", If(gigaPassword, "").Trim())
                 cmd.Parameters.AddWithValue("@gexp", If(gigaExpiry, "").Trim())
@@ -696,6 +864,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Replace・フォルダ・被写体一覧に関する処理を実行する（SQLite DB へアクセス・写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Sub ReplaceFolderPersons(conn As SqliteConnection,
                                                tx As SqliteTransaction,
                                                folderId As Long,
@@ -770,6 +941,7 @@ Namespace Services
 
             Try
                 Using conn As SqliteConnection = OpenConnection(cfg)
+                    ' DB更新の整合性を保つためトランザクションを開始する
                     Using tx As SqliteTransaction = conn.BeginTransaction()
                         ' 移行先キーが既に重複している場合は古い重複行を削除してからリネーム
                         Using cmdClean As SqliteCommand = conn.CreateCommand()
@@ -855,6 +1027,7 @@ Namespace Services
 
             Try
                 Using conn As SqliteConnection = OpenConnection(cfg)
+                    ' DB更新の整合性を保つためトランザクションを開始する
                     Using tx As SqliteTransaction = conn.BeginTransaction()
                         Dim devDir As String = If(Not String.IsNullOrWhiteSpace(newDevBase), Path.Combine(newDevBase, dateKey), "")
                         Dim impDir As String = If(Not String.IsNullOrWhiteSpace(newImpBase), Path.Combine(newImpBase, dateKey), "")
@@ -912,6 +1085,9 @@ Namespace Services
         ' ====================================================================
         ' 台帳ビューア向け 高速横断検索（名寄せ旧名・旧ID対応）
         ' ====================================================================
+        ''' <summary>
+        ''' 検索条件・管理台帳・Rowsに関する処理を実行する（SQLite DB へアクセス・写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function QueryLedgerRows(cfg As AppConfig, Optional filter As DbLedgerSearchFilter = Nothing) As List(Of LedgerRow)
             Dim result As New List(Of LedgerRow)()
             If cfg Is Nothing Then Return result
@@ -941,7 +1117,8 @@ Namespace Services
                 sql.AppendLine("  COALESCE(m.id, 0) AS model_id,")
                 sql.AppendLine("  COALESCE(m.display_name, '') AS canonical_name,")
                 sql.AppendLine("  COALESCE(m.x_handle, '') AS canonical_x,")
-                sql.AppendLine("  COALESCE((SELECT GROUP_CONCAT(ma.alias_name || ' ' || ma.alias_x_handle, ' ') FROM model_aliases ma WHERE ma.model_id = m.id), '') AS alias_blob")
+                sql.AppendLine("  COALESCE((SELECT GROUP_CONCAT(ma.alias_name || ' ' || ma.alias_x_handle, ' ') FROM model_aliases ma WHERE ma.model_id = m.id), '') AS alias_blob,")
+                sql.AppendLine("  COALESCE(f.picolin_url, '') AS picolin_url")
                 sql.AppendLine("FROM folders f")
                 sql.AppendLine("LEFT JOIN shoots s ON s.shoot_date = f.shoot_date")
                 sql.AppendLine("LEFT JOIN folder_persons fp ON fp.folder_id = f.id")
@@ -967,15 +1144,17 @@ Namespace Services
                         End If
                         Select Case If(filter.LinkFilter, "").Trim()
                             Case "リンクあり"
-                                sql.AppendLine("  AND (f.mega_url <> '' OR f.giga_url <> '' OR f.picolin_url <> '')")
+                                sql.AppendLine("  AND (f.mega_url <> '' OR f.google_drive_url <> '' OR f.giga_url <> '' OR f.picolin_url <> '')")
                             Case "MEGAあり"
                                 sql.AppendLine("  AND f.mega_url <> ''")
+                            Case "Googleドライブあり"
+                                sql.AppendLine("  AND f.google_drive_url <> ''")
                             Case "GigaFileあり"
                                 sql.AppendLine("  AND f.giga_url <> ''")
                             Case "Picolinあり"
                                 sql.AppendLine("  AND f.picolin_url <> ''")
                             Case "リンクなし"
-                                sql.AppendLine("  AND f.mega_url = '' AND f.giga_url = '' AND f.picolin_url = ''")
+                                sql.AppendLine("  AND f.mega_url = '' AND f.google_drive_url = '' AND f.giga_url = '' AND f.picolin_url = ''")
                         End Select
                         If Not String.IsNullOrWhiteSpace(filter.DateFrom) Then
                             sql.AppendLine("  AND f.shoot_date >= @dfrom")
@@ -1029,6 +1208,7 @@ Namespace Services
                                 .Comment = ReadStr(r, 8),
                                 .MegaLink = ReadStr(r, 9),
                                 .GigaFileLink = ReadStr(r, 10),
+                                .PicolinLink = ReadStr(r, 21),
                                 .RelativePath = fk,
                                 .FolderName = Path.GetFileName(fk.TrimEnd("\"c, "/"c)),
                                 .ImportBaseFolder = StripRelativeSuffixForLedger(impFull, fk),
@@ -1060,7 +1240,7 @@ Namespace Services
                         End If
 
                         If kwTokens.Length > 0 Then
-                            Dim searchable As String = String.Join(" ", lr.ToArray22()) & " " & item.Item2
+                            Dim searchable As String = String.Join(" ", lr.ToArray22()) & " " & If(lr.PicolinLink, "") & " " & item.Item2
                             Dim allHit As Boolean = True
                             For Each tk In kwTokens
                                 If searchable.IndexOf(tk, StringComparison.OrdinalIgnoreCase) < 0 Then
@@ -1124,7 +1304,20 @@ Namespace Services
 
                             Dim dt As DateTime? = ConfigService.ResolveDateFromFolderName(dk)
                             Dim yrText As String = If(dt.HasValue, dt.Value.Year.ToString() & "年", If(dk.Length >= 4, dk.Substring(0, 4) & "年", ""))
-                            Dim prText As String = If(dt.HasValue, ConfigService.GetArchivePeriodLabel(dt.Value.Month, cfg), "")
+                            Dim prText As String = ""
+                            If stage = PhotoStage.Archive Then
+                                Dim samplePath As String = If(Not String.IsNullOrWhiteSpace(devDir), devDir, If(Not String.IsNullOrWhiteSpace(impDir), impDir, rawDir))
+                                If Not String.IsNullOrWhiteSpace(samplePath) Then
+                                    Dim parentDir As String = Path.GetDirectoryName(samplePath)
+                                    Dim parentName As String = If(Not String.IsNullOrWhiteSpace(parentDir), Path.GetFileName(parentDir), "")
+                                    If System.Text.RegularExpressions.Regex.IsMatch(parentName, "^\d+期$") Then
+                                        prText = parentName
+                                    End If
+                                End If
+                                If String.IsNullOrWhiteSpace(prText) AndAlso dt.HasValue Then
+                                    prText = ConfigService.GetArchivePeriodLabel(dt.Value.Month, cfg)
+                                End If
+                            End If
 
                             Dim evList As New List(Of String)()
                             If Not String.IsNullOrWhiteSpace(shootEv) Then evList.Add(shootEv.Trim())
@@ -1267,11 +1460,17 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' フォルダ・キーについて表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Public Shared Function NormalizeFolderKey(relPath As String) As String
             If String.IsNullOrWhiteSpace(relPath) Then Return ""
             Return relPath.Trim().Replace("/"c, "\"c).Trim("\"c)
         End Function
 
+        ''' <summary>
+        ''' 相対・Suffix・管理台帳について不要な接頭辞・記号を取り除く。
+        ''' </summary>
         Private Shared Function StripRelativeSuffixForLedger(fullPath As String, relPath As String) As String
             Dim fp As String = If(fullPath, "").Trim().TrimEnd("\"c, "/"c)
             If String.IsNullOrWhiteSpace(fp) Then Return ""
@@ -1283,6 +1482,105 @@ Namespace Services
                 End If
             End If
             Return fp
+        End Function
+
+        ''' <summary>
+        ''' フォルダパス候補または撮影日から SQLite 台帳上のイベント名・撮影区分をフォールバック検索する。
+        ''' </summary>
+        Public Shared Function FindSceneForFolderOrDate(cfg As AppConfig,
+                                                        candidatePaths As IEnumerable(Of String),
+                                                        shootDate As String) As Tuple(Of String, String)
+            Dim emptyRes As Tuple(Of String, String) = Tuple.Create("", "")
+            Try
+                Dim dbPath As String = ResolveDbPath(cfg)
+                If String.IsNullOrWhiteSpace(dbPath) OrElse Not File.Exists(dbPath) Then
+                    Return emptyRes
+                End If
+
+                Dim normPaths As New List(Of String)()
+                Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+                If candidatePaths IsNot Nothing Then
+                    For Each rawPath In candidatePaths
+                        If String.IsNullOrWhiteSpace(rawPath) Then Continue For
+                        Dim cleaned As String = rawPath.Trim().Trim(""""c).TrimEnd("\"c, "/"c)
+                        If Not String.IsNullOrWhiteSpace(cleaned) AndAlso seen.Add(cleaned) Then
+                            normPaths.Add(cleaned)
+                        End If
+                    Next
+                End If
+
+                Dim dateKey As String = NormalizeShootDateKey(shootDate)
+                If normPaths.Count = 0 AndAlso String.IsNullOrWhiteSpace(dateKey) Then
+                    Return emptyRes
+                End If
+
+                Using conn As SqliteConnection = OpenConnection(dbPath, readOnlyMode:=True)
+                    For Each p In normPaths
+                        Using cmd As SqliteCommand = conn.CreateCommand()
+                            cmd.CommandText =
+                                "SELECT scene_event_name, scene_category " &
+                                "FROM folders " &
+                                "WHERE (LOWER(RTRIM(dev_path, '\')) = LOWER(@p) " &
+                                "    OR LOWER(RTRIM(import_path, '\')) = LOWER(@p) " &
+                                "    OR LOWER(RTRIM(raw_path, '\')) = LOWER(@p) " &
+                                "    OR LOWER(RTRIM(archive_path, '\')) = LOWER(@p)) " &
+                                "  AND TRIM(scene_event_name) <> '' " &
+                                "ORDER BY updated_at DESC LIMIT 1;"
+                            cmd.Parameters.AddWithValue("@p", p)
+                            Using r As SqliteDataReader = cmd.ExecuteReader()
+                                If r.Read() Then
+                                    Dim ev As String = ReadStr(r, 0).Trim()
+                                    Dim cat As String = ReadStr(r, 1).Trim()
+                                    If Not String.IsNullOrWhiteSpace(ev) Then
+                                        Return Tuple.Create(ev, cat)
+                                    End If
+                                End If
+                            End Using
+                        End Using
+                    Next
+
+                    If Not String.IsNullOrWhiteSpace(dateKey) Then
+                        Using cmd As SqliteCommand = conn.CreateCommand()
+                            cmd.CommandText =
+                                "SELECT event_name, category " &
+                                "FROM shoots " &
+                                "WHERE shoot_date = @d AND TRIM(event_name) <> '' " &
+                                "LIMIT 1;"
+                            cmd.Parameters.AddWithValue("@d", dateKey)
+                            Using r As SqliteDataReader = cmd.ExecuteReader()
+                                If r.Read() Then
+                                    Dim ev As String = ReadStr(r, 0).Trim()
+                                    Dim cat As String = ReadStr(r, 1).Trim()
+                                    If Not String.IsNullOrWhiteSpace(ev) Then
+                                        Return Tuple.Create(ev, cat)
+                                    End If
+                                End If
+                            End Using
+                        End Using
+
+                        Using cmd As SqliteCommand = conn.CreateCommand()
+                            cmd.CommandText =
+                                "SELECT scene_event_name, scene_category " &
+                                "FROM folders " &
+                                "WHERE shoot_date = @d AND TRIM(scene_event_name) <> '' " &
+                                "ORDER BY updated_at DESC LIMIT 1;"
+                            cmd.Parameters.AddWithValue("@d", dateKey)
+                            Using r As SqliteDataReader = cmd.ExecuteReader()
+                                If r.Read() Then
+                                    Dim ev As String = ReadStr(r, 0).Trim()
+                                    Dim cat As String = ReadStr(r, 1).Trim()
+                                    If Not String.IsNullOrWhiteSpace(ev) Then
+                                        Return Tuple.Create(ev, cat)
+                                    End If
+                                End If
+                            End Using
+                        End Using
+                    End If
+                End Using
+            Catch ex As Exception
+                AppLogger.WriteError("SqliteDbService", ex, "FindSceneForFolderOrDate")
+            End Try
+            Return emptyRes
         End Function
 
     End Class

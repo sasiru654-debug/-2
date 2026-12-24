@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 MasterForm.vb
+'   PhotoTools のメイン総合管理画面。作業用・完了後・長期アーカイブの3段階切替、日付一覧監視、一括段階移動、ズレ同期、各画面起動の中枢を担う。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -18,6 +22,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' PhotoTools のメイン総合管理画面。作業用・完了後・長期アーカイブの3段階切替、日付一覧監視、一括段階移動、ズレ同期、各画面起動の中枢を担う。
+    ''' </summary>
     Public Class MasterForm
 
         Private _cfg As AppConfig = New AppConfig()
@@ -46,7 +53,11 @@ Namespace Forms
         Private ReadOnly _megaEnqueueDebounceMap As New Dictionary(Of String, DateTime)(StringComparer.OrdinalIgnoreCase)
         Private ReadOnly _workingDateKeysLock As New Object()
         Private _workingDateKeys As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        Private _btnOpenPhotoStatsHeader As Button = Nothing
 
+        ''' <summary>
+        ''' MasterForm のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             If LicenseManager.UsageMode <> LicenseUsageMode.Designtime Then
                 _cfg = ConfigService.Load()
@@ -54,11 +65,17 @@ Namespace Forms
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' MasterForm のインスタンスを初期化する（引数: cfg）。
+        ''' </summary>
         Public Sub New(cfg As AppConfig)
             _cfg = If(cfg, ConfigService.Load())
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' MasterForm のインスタンスを初期化する（引数: cfg、initialFocusDate、initialStageHint）。
+        ''' </summary>
         Public Sub New(cfg As AppConfig, initialFocusDate As String, Optional initialStageHint As String = "")
             _cfg = If(cfg, ConfigService.Load())
             _pendingFocusDate = If(initialFocusDate, "").Trim()
@@ -66,11 +83,205 @@ Namespace Forms
             InitializeComponent()
         End Sub
 
-        Private Async Sub MasterForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+        ''' <summary>
+        ''' 機能ON/OFF・モード・UIについて設定や変更内容を反映・適用する。
+        ''' </summary>
+        Private Sub ApplyFeatureAndModeUi()
+            If _cfg Is Nothing Then Return
+
             Dim asmVer As Version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version
-            If asmVer IsNot Nothing Then
-                Me.Text = String.Format("PhotoTools Master — 総合管理 v{0}", GitHubUpdateService.FormatVersionShort(asmVer))
+            Dim verText As String = If(asmVer IsNot Nothing, GitHubUpdateService.FormatVersionShort(asmVer), "1.9.8")
+            Me.Text = _cfg.FormatWindowTitle(String.Format("PhotoTools Master — 総合管理 v{0}", verText))
+
+            Dim hideUnavailable As Boolean = _cfg.IsDistributionMode
+            Dim showWorkingStage As Boolean = _cfg.IsWorkingStageEnabled
+            Dim showArchiveStage As Boolean = (Not hideUnavailable) OrElse _cfg.EnableArchiveWorkflow
+
+            If tpStages IsNot Nothing Then
+                If Not hideUnavailable Then
+                    tpStages.Text = "段階別データ管理（作業用 / 作業完了後 / アーカイブ）"
+                ElseIf showArchiveStage Then
+                    tpStages.Text = "データ管理（管理中 / 長期アーカイブ）"
+                Else
+                    tpStages.Text = "データ管理（管理中）"
+                End If
             End If
+
+            If rdoStageWorking IsNot Nothing Then
+                rdoStageWorking.Text = _cfg.GetStageDisplayLabel(PhotoStage.Working)
+                rdoStageWorking.Visible = showWorkingStage
+            End If
+            If rdoStageCompleted IsNot Nothing Then
+                rdoStageCompleted.Text = _cfg.GetStageDisplayLabel(PhotoStage.Completed)
+                rdoStageCompleted.Visible = showWorkingStage OrElse showArchiveStage
+            End If
+            If rdoStageArchive IsNot Nothing Then
+                rdoStageArchive.Text = _cfg.GetStageDisplayLabel(PhotoStage.Archive)
+                rdoStageArchive.Enabled = _cfg.EnableArchiveWorkflow
+                rdoStageArchive.Visible = showArchiveStage
+            End If
+            If lblArchiveYear IsNot Nothing Then
+                lblArchiveYear.Visible = showArchiveStage
+            End If
+            If cmbArchiveYear IsNot Nothing Then
+                cmbArchiveYear.Visible = showArchiveStage
+                If Not _cfg.EnableArchiveWorkflow Then
+                    cmbArchiveYear.Enabled = False
+                End If
+            End If
+
+            ' ステージ切替バーの横位置をモード・機能ON/OFFに応じて左詰め整列
+            If showWorkingStage Then
+                If rdoStageWorking IsNot Nothing Then rdoStageWorking.Left = 4
+                If rdoStageCompleted IsNot Nothing Then rdoStageCompleted.Left = 182
+                If rdoStageArchive IsNot Nothing Then rdoStageArchive.Left = 364
+                If lblArchiveYear IsNot Nothing Then lblArchiveYear.Left = 570
+                If cmbArchiveYear IsNot Nothing Then cmbArchiveYear.Left = 620
+                If lblProgressFilter IsNot Nothing AndAlso cmbProgressFilter IsNot Nothing Then
+                    lblProgressFilter.Left = If(showArchiveStage, 732, 372)
+                    cmbProgressFilter.Left = If(showArchiveStage, 794, 434)
+                End If
+            ElseIf showArchiveStage Then
+                ' 配布モード + アーカイブON: 「管理中」と「長期アーカイブ」の2段階のみ表示
+                If rdoStageCompleted IsNot Nothing Then rdoStageCompleted.Left = 4
+                If rdoStageArchive IsNot Nothing Then rdoStageArchive.Left = 186
+                If lblArchiveYear IsNot Nothing Then lblArchiveYear.Left = 392
+                If cmbArchiveYear IsNot Nothing Then cmbArchiveYear.Left = 442
+                If lblProgressFilter IsNot Nothing AndAlso cmbProgressFilter IsNot Nothing Then
+                    lblProgressFilter.Left = 554
+                    cmbProgressFilter.Left = 616
+                End If
+            Else
+                ' 配布モード + アーカイブOFF: 単一ステージのため切替ボタン群を非表示にし絞込を左詰め
+                If lblProgressFilter IsNot Nothing AndAlso cmbProgressFilter IsNot Nothing Then
+                    lblProgressFilter.Left = 6
+                    cmbProgressFilter.Left = 68
+                End If
+            End If
+
+            ' 進捗絞込の選択肢を現在の機能構成に合わせて動的構築
+            RebuildProgressFilterItems()
+
+            ' 現在ステージの整合性を補正（配布モードでは作業用ステージを使用しない）
+            If Not showWorkingStage AndAlso _currentStage = PhotoStage.Working Then
+                SetStageRadioSilently(PhotoStage.Completed)
+            End If
+            If Not _cfg.EnableArchiveWorkflow AndAlso _currentStage = PhotoStage.Archive Then
+                SetStageRadioSilently(If(_cfg.HasWorkingStageRoots(), PhotoStage.Working, PhotoStage.Completed))
+            End If
+            If _currentStage = PhotoStage.Working AndAlso Not _cfg.HasWorkingStageRoots() Then
+                SetStageRadioSilently(PhotoStage.Completed)
+            End If
+
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If Not _cfg.IsMegaEnabled Then
+                _lastMegaQueueSummary = ""
+            End If
+
+            ' 選択中日付のルート確認欄：配布モード時はOFF機能（RAW・現像）の行を非表示にして詰める
+            Dim showRawRow As Boolean = (Not hideUnavailable) OrElse _cfg.EnableRawWorkflow
+            Dim showDevRow As Boolean = (Not hideUnavailable) OrElse _cfg.EnableDevelopWorkflow
+            If lblDetRaw IsNot Nothing Then lblDetRaw.Visible = showRawRow
+            If txtDetRaw IsNot Nothing Then txtDetRaw.Visible = showRawRow
+            If btnOpenRaw IsNot Nothing Then btnOpenRaw.Visible = showRawRow
+            If lblDetDev IsNot Nothing Then lblDetDev.Visible = showDevRow
+            If txtDetDev IsNot Nothing Then txtDetDev.Visible = showDevRow
+            If btnOpenDev IsNot Nothing Then btnOpenDev.Visible = showDevRow
+            If grpDetail IsNot Nothing Then
+                Dim nextDetailY As Integer = 51
+                If showRawRow Then
+                    If lblDetRaw IsNot Nothing Then lblDetRaw.Top = nextDetailY + 3
+                    If txtDetRaw IsNot Nothing Then txtDetRaw.Top = nextDetailY
+                    If btnOpenRaw IsNot Nothing Then btnOpenRaw.Top = nextDetailY - 1
+                    nextDetailY += 30
+                End If
+                If showDevRow Then
+                    If lblDetDev IsNot Nothing Then lblDetDev.Top = nextDetailY + 3
+                    If txtDetDev IsNot Nothing Then txtDetDev.Top = nextDetailY
+                    If btnOpenDev IsNot Nothing Then btnOpenDev.Top = nextDetailY - 1
+                    nextDetailY += 30
+                End If
+                grpDetail.Height = nextDetailY + 3
+            End If
+
+            ' 不整合診断タブ：配布モード時は利用不可の同期／アーカイブ整理ボタンを非表示にして詰める
+            Dim showSyncAll As Boolean = (Not hideUnavailable) OrElse _cfg.CanSyncAcrossRoots
+            Dim showFixArch As Boolean = (Not hideUnavailable) OrElse _cfg.EnableArchiveWorkflow
+            If btnSyncAllMismatches IsNot Nothing Then
+                btnSyncAllMismatches.Visible = showSyncAll
+                btnSyncAllMismatches.Enabled = (Not _isBusy) AndAlso _cfg.CanSyncAcrossRoots
+            End If
+            If btnFixArchivePeriods IsNot Nothing Then
+                btnFixArchivePeriods.Visible = showFixArch
+                btnFixArchivePeriods.Enabled = (Not _isBusy) AndAlso _cfg.EnableArchiveWorkflow
+            End If
+            Dim nextCheckX As Integer = 304
+            If btnSyncAllMismatches IsNot Nothing AndAlso showSyncAll Then
+                btnSyncAllMismatches.Left = nextCheckX
+                nextCheckX += btnSyncAllMismatches.Width + 10
+            End If
+            If btnFixArchivePeriods IsNot Nothing AndAlso showFixArch Then
+                btnFixArchivePeriods.Left = nextCheckX
+            End If
+
+            EnsurePhotoStatsHeaderButton()
+            UpdateStageRootsBanner()
+            UpdateSelectionUi()
+        End Sub
+
+        ''' <summary>
+        ''' 撮影データ分析（EXIF集計）画面を開くヘッダーボタンを生成・表示制御する（設定ON時のみ表示）。
+        ''' </summary>
+        Private Sub EnsurePhotoStatsHeaderButton()
+            If pnlHeader Is Nothing OrElse btnOpenModelManagerHeader Is Nothing Then Return
+            Dim showStats As Boolean = (_cfg IsNot Nothing AndAlso _cfg.IsPhotoStatsEnabled)
+
+            If _btnOpenPhotoStatsHeader Is Nothing Then
+                _btnOpenPhotoStatsHeader = New Button() With {
+                    .Name = "btnOpenPhotoStatsHeader",
+                    .Text = "撮影データ分析",
+                    .Size = New Size(106, 30),
+                    .Location = New Point(btnOpenModelManagerHeader.Left - 112, btnOpenModelManagerHeader.Top),
+                    .Anchor = AnchorStyles.Top Or AnchorStyles.Right,
+                    .BackColor = Color.FromArgb(14, 116, 144),
+                    .ForeColor = Color.White,
+                    .FlatStyle = FlatStyle.Flat,
+                    .Font = New Font("Yu Gothic UI", 8.75F, FontStyle.Bold),
+                    .UseVisualStyleBackColor = False,
+                    .Visible = showStats
+                }
+                AddHandler _btnOpenPhotoStatsHeader.Click, AddressOf OnOpenPhotoStatsHeaderClick
+                pnlHeader.Controls.Add(_btnOpenPhotoStatsHeader)
+                _btnOpenPhotoStatsHeader.BringToFront()
+            Else
+                _btnOpenPhotoStatsHeader.Location = New Point(btnOpenModelManagerHeader.Left - 112, btnOpenModelManagerHeader.Top)
+                _btnOpenPhotoStatsHeader.Visible = showStats
+            End If
+
+            If lblTitle IsNot Nothing Then
+                lblTitle.AutoSize = False
+                lblTitle.AutoEllipsis = True
+                lblTitle.Height = 24
+                Dim rightLimit As Integer = If(showStats, _btnOpenPhotoStatsHeader.Left - 10, btnOpenModelManagerHeader.Left - 10)
+                lblTitle.Width = Math.Max(160, rightLimit - lblTitle.Left)
+            End If
+        End Sub
+
+        Private Sub OnOpenPhotoStatsHeaderClick(sender As Object, e As EventArgs)
+            If _cfg Is Nothing OrElse Not _cfg.IsPhotoStatsEnabled Then Return
+            Try
+                Dim frm As New PhotoStatsForm(_cfg)
+                frm.Show(Me)
+            Catch ex As Exception
+                AppLogger.WriteError("MasterForm", ex, "OnOpenPhotoStatsHeaderClick")
+                PhotoTools.Core.Forms.ErrorReportDialog.ShowError(Me, "撮影データ分析エラー", "撮影データ分析画面を開けませんでした。", ex, "MasterForm.OnOpenPhotoStatsHeaderClick")
+            End Try
+        End Sub
+
+        ''' <summary>
+        ''' MasterForm 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
+        Private Async Sub MasterForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
             HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicMaster)
             _suppressYearEvent = True
             Try
@@ -86,10 +297,19 @@ Namespace Forms
             If Not String.IsNullOrWhiteSpace(_pendingStageHint) Then
                 Dim hinted As PhotoStage? = ParseStageHint(_pendingStageHint)
                 If hinted.HasValue Then
-                    SetStageRadioSilently(hinted.Value)
+                    Dim resolvedStage As PhotoStage = hinted.Value
+                    If resolvedStage = PhotoStage.Working AndAlso Not _cfg.IsWorkingStageEnabled Then
+                        resolvedStage = PhotoStage.Completed
+                    End If
+                    ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+                    If resolvedStage <> PhotoStage.Archive OrElse _cfg.EnableArchiveWorkflow Then
+                        SetStageRadioSilently(resolvedStage)
+                    End If
                 End If
             End If
             _isInitialized = True
+            ApplyFeatureAndModeUi()
+            UiToolTipService.Attach(Me)
             EnsureWorkingWatchDebounceTimer()
             EnsureWorkingCooldownUiTimer()
             AddHandler MegaBackgroundQueueService.StatusChanged, AddressOf OnMegaQueueStatusChanged
@@ -98,7 +318,10 @@ Namespace Forms
             Dim initialLiveScan As Boolean = (_currentStage = PhotoStage.Working)
             Await RefreshCurrentStageAsync(forceLiveScan:=initialLiveScan, refreshCountsFromDisk:=True)
             StartWorkingWatchers()
-            MegaBackgroundQueueService.ConfigureAndStart(_cfg)
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg.IsMegaEnabled Then
+                MegaBackgroundQueueService.ConfigureAndStart(_cfg)
+            End If
             UpdateStageRootsBanner()
             If Not String.IsNullOrWhiteSpace(_pendingFocusDate) Then
                 Dim fd As String = _pendingFocusDate
@@ -109,6 +332,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' MasterForm 画面を閉じた後にイベント購読解除とリソース解放を行う。
+        ''' </summary>
         Private Sub MasterForm_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
             RemoveHandler MegaBackgroundQueueService.StatusChanged, AddressOf OnMegaQueueStatusChanged
             If _megaBusyScope IsNot Nothing Then
@@ -142,9 +368,12 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' MasterForm 画面の初回表示完了時に後続の初期処理を実行する。
+        ''' </summary>
         Private Async Sub MasterForm_Shown(sender As Object, e As EventArgs) Handles MyBase.Shown
             Try
-                ' 1. まず専用ファイル (github_update.json) の GitHub リポジトリで最新リリースを確認
+                ' 専用ファイル (github_update.json) の GitHub リポジトリで最新リリースを確認
                 Dim ghRes As GitHubUpdateCheckResult = Await GitHubUpdateService.CheckLatestReleaseAsync()
                 If ghRes IsNot Nothing AndAlso ghRes.Success AndAlso ghRes.HasUpdate AndAlso Not IsDisposed Then
                     Dim latestStr As String = GitHubUpdateService.FormatVersionShort(ghRes.LatestVersion)
@@ -159,28 +388,13 @@ Namespace Forms
                     End If
                     Return
                 End If
-
-                ' 2. ClickOnce 環境で GitHub 更新がない場合のみ従来のローカル発行チェックを補助実行
-                Dim upd As ClickOnceUpdateCheckResult = Await Task.Run(Function() ClickOnceUpdateService.CheckForLocalPublishUpdate("PhotoTools.App.application", "D:\PhotoTools_Net\publish\ClickOnce"))
-                If upd IsNot Nothing AndAlso upd.HasUpdate AndAlso Not IsDisposed Then
-                    AppendLiveLog(String.Format("新しいバージョンを検出しました: v{0} (現在 v{1})", upd.LatestVersion, upd.CurrentVersion))
-                    Dim ans As DialogResult = MessageBox.Show(Me,
-                        String.Format("新しいバージョンの PhotoTools (v{0}) が公開されています（現在: v{1}）。{2}今すぐ更新をインストールしますか？",
-                            upd.LatestVersion, upd.CurrentVersion, Environment.NewLine),
-                        "アップデート確認", MessageBoxButtons.YesNo, MessageBoxIcon.Information)
-                    If ans = DialogResult.Yes Then
-                        If ClickOnceUpdateService.LaunchInstaller(upd.InstallerPath) Then
-                            Application.Exit()
-                        Else
-                            MessageBox.Show(Me, "更新インストーラーを起動できませんでした:" & Environment.NewLine & upd.InstallerPath,
-                                "更新エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-                        End If
-                    End If
-                End If
             Catch
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Live・ログについて末尾へ追記する。
+        ''' </summary>
         Private Sub AppendLiveLog(msg As String)
             If Not String.IsNullOrWhiteSpace(msg) Then
                 AppLogger.Write("MasterForm", msg, "INFO")
@@ -195,6 +409,9 @@ Namespace Forms
             lblStatusBar.Text = msg
         End Sub
 
+        ''' <summary>
+        ''' ログ・ボタン・バッジについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateLogButtonBadge()
             If IsDisposed OrElse Disposing OrElse btnOpenLogs Is Nothing Then Return
             If InvokeRequired Then
@@ -211,6 +428,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 処理中状態について対象の値を設定する。
+        ''' </summary>
         Private Sub SetBusy(busy As Boolean, statusText As String)
             _isBusy = busy
             If busy Then
@@ -230,13 +450,16 @@ Namespace Forms
             progressBar.Style = If(busy, ProgressBarStyle.Marquee, ProgressBarStyle.Blocks)
             btnRefreshView.Enabled = Not busy
             btnRunCheck.Enabled = Not busy
-            btnSyncAllMismatches.Enabled = Not busy
-            btnFixArchivePeriods.Enabled = Not busy
+            btnSyncAllMismatches.Enabled = (Not busy) AndAlso (_cfg Is Nothing OrElse _cfg.CanSyncAcrossRoots)
+            btnFixArchivePeriods.Enabled = (Not busy) AndAlso (_cfg Is Nothing OrElse _cfg.EnableArchiveWorkflow)
             btnSyncLedger.Enabled = Not busy
             lblStatusBar.Text = If(busy, statusText, ComposeIdleStatusBarText(statusText))
             UpdateSelectionUi()
         End Sub
 
+        ''' <summary>
+        ''' Compose・無操作待機・ステータス・Bar・文字列に関する処理を実行する。
+        ''' </summary>
         Private Function ComposeIdleStatusBarText(baseText As String) As String
             Dim parts As New List(Of String)()
             If Not String.IsNullOrWhiteSpace(baseText) Then parts.Add(baseText)
@@ -248,14 +471,20 @@ Namespace Forms
                     parts.Add(String.Format("自動更新インターバル中(残り{0}秒)", remainSec))
                 End If
             End If
-            If Not String.IsNullOrWhiteSpace(_lastMegaQueueSummary) Then
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If (_cfg Is Nothing OrElse _cfg.IsMegaEnabled) AndAlso Not String.IsNullOrWhiteSpace(_lastMegaQueueSummary) Then
                 parts.Add(_lastMegaQueueSummary)
             End If
             Return String.Join("  |  ", parts)
         End Function
 
+        ''' <summary>
+        ''' MEGA・キュー・ステータス・Changedについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnMegaQueueStatusChanged(snapshot As MegaQueueStatusSnapshot)
             If IsDisposed OrElse Disposing OrElse Not IsHandleCreated Then Return
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If _cfg IsNot Nothing AndAlso Not _cfg.IsMegaEnabled Then Return
             Dim summary As String = If(snapshot IsNot Nothing, snapshot.SummaryText, "")
             Try
                 BeginInvoke(New Action(Sub()
@@ -268,6 +497,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 現在選択中・管理段階について非同期で表示内容や一覧を最新状態へ再描画・更新する（SQLite DB へアクセス・エラー時はログ記録）。
+        ''' </summary>
         Private Async Function RefreshCurrentStageAsync(Optional forceLiveScan As Boolean = False,
                                                         Optional refreshCountsFromDisk As Boolean = False,
                                                         Optional isAutoRefresh As Boolean = False) As Task
@@ -283,6 +515,7 @@ Namespace Forms
                 Dim cfgRef As AppConfig = _cfg
                 Dim usedCache As Boolean = False
                 Dim scanLogCallback As Action(Of String) = If(isAutoRefresh, CType(Nothing, Action(Of String)), AddressOf AppendLiveLog)
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim list As List(Of StageDateRecord) = Await Task.Run(Function()
                                                                           If Not forceLiveScan Then
                                                                               Try
@@ -303,7 +536,8 @@ Namespace Forms
                                                                           Try
                                                                               DbMigrationService.SyncScannedStageToDb(stage, scanned, cfgRef, scanLogCallback)
                                                                               FolderCountCacheService.EnrichStageRecordsWithDbStats(scanned, cfgRef)
-                                                                              If stage = PhotoStage.Working OrElse stage = PhotoStage.Completed Then
+                                                                              ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+                                                                              If cfgRef.IsMegaEnabled AndAlso (stage = PhotoStage.Working OrElse stage = PhotoStage.Completed) Then
                                                                                   MegaBackgroundQueueService.TriggerDbIdleScan(cfgRef)
                                                                               End If
                                                                           Catch syncEx As Exception
@@ -383,6 +617,9 @@ Namespace Forms
             End Try
         End Function
 
+        ''' <summary>
+        ''' 作業用段階・Watch・連続発火抑制（デバウンス）・タイマーについて必要に応じて生成・確保する。
+        ''' </summary>
         Private Sub EnsureWorkingWatchDebounceTimer()
             If _workingWatchDebounceTimer IsNot Nothing Then Return
             _workingWatchDebounceTimer = New System.Windows.Forms.Timer() With {
@@ -391,6 +628,9 @@ Namespace Forms
             AddHandler _workingWatchDebounceTimer.Tick, AddressOf WorkingWatchDebounceTimer_Tick
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・クールダウン・UI・タイマーについて必要に応じて生成・確保する。
+        ''' </summary>
         Private Sub EnsureWorkingCooldownUiTimer()
             If _workingCooldownUiTimer IsNot Nothing Then Return
             _workingCooldownUiTimer = New System.Windows.Forms.Timer() With {
@@ -399,11 +639,17 @@ Namespace Forms
             AddHandler _workingCooldownUiTimer.Tick, AddressOf WorkingCooldownUiTimer_Tick
         End Sub
 
+        ''' <summary>
+        ''' Remaining・クールダウン・Secondsについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetRemainingCooldownSeconds() As Integer
             If _workingAutoRefreshCooldownUntilUtc <= DateTime.UtcNow Then Return 0
             Return Math.Max(1, CInt(Math.Ceiling((_workingAutoRefreshCooldownUntilUtc - DateTime.UtcNow).TotalSeconds)))
         End Function
 
+        ''' <summary>
+        ''' 作業用段階・自動・Refresh・クールダウンについて処理・監視・タイマーを開始する。
+        ''' </summary>
         Private Sub StartWorkingAutoRefreshCooldown()
             Dim cooldownSec As Integer = If(_cfg IsNot Nothing, Math.Max(5, Math.Min(300, _cfg.WorkingAutoRefreshCooldownSeconds)), 30)
             _workingAutoRefreshCooldownUntilUtc = DateTime.UtcNow.AddSeconds(cooldownSec)
@@ -415,6 +661,9 @@ Namespace Forms
             UpdateStageRootsBanner()
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・自動・Refresh・クールダウンについて内容や選択状態をクリアする。
+        ''' </summary>
         Private Sub ClearWorkingAutoRefreshCooldown()
             _workingAutoRefreshCooldownUntilUtc = DateTime.MinValue
             _workingChangePendingDuringCooldown = False
@@ -424,6 +673,9 @@ Namespace Forms
             UpdateStageRootsBanner()
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・クールダウン・UI・タイマー（WorkingCooldownUiTimer）のタイマー定期発火時イベントを処理する。
+        ''' </summary>
         Private Sub WorkingCooldownUiTimer_Tick(sender As Object, e As EventArgs)
             If IsDisposed OrElse Disposing Then
                 If _workingCooldownUiTimer IsNot Nothing Then _workingCooldownUiTimer.Stop()
@@ -451,6 +703,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・撮影日・キー・Snapshotについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateWorkingDateKeySnapshot(records As IEnumerable(Of StageDateRecord))
             Dim nextKeys As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
             If records IsNot Nothing Then
@@ -460,11 +715,15 @@ Namespace Forms
                     End If
                 Next
             End If
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _workingDateKeysLock
                 _workingDateKeys = nextKeys
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・フォルダ監視群について処理・監視・タイマーを開始する。
+        ''' </summary>
         Private Sub StartWorkingWatchers()
             StopWorkingWatchers()
             If _cfg Is Nothing OrElse IsDisposed OrElse Disposing Then Return
@@ -485,9 +744,12 @@ Namespace Forms
                     End If
                 End Sub
 
+            If Not _cfg.IsWorkingStageEnabled Then Return
             addRoot(_cfg.ImportRoot2, False)
-            addRoot(_cfg.RawSaveRoot2, False)
-            addRoot(_cfg.DevelopedRoot, True)
+            ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+            If _cfg.EnableRawWorkflow Then addRoot(_cfg.RawSaveRoot2, False)
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If _cfg.EnableDevelopWorkflow Then addRoot(_cfg.DevelopedRoot, True)
 
             For Each t In targets
                 Dim rootPath As String = t.Item1
@@ -503,6 +765,7 @@ Namespace Forms
                     AddHandler fsw.Changed, AddressOf OnWorkingFsEvent
                     AddHandler fsw.Renamed, AddressOf OnWorkingFsRenamed
                     AddHandler fsw.Error, AddressOf OnWorkingWatcherError
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _workingDateKeysLock
                         _watcherIsDevOnlyMap(fsw) = isDevOnly
                     End SyncLock
@@ -518,6 +781,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・フォルダ監視群について処理・監視・タイマーを停止する。
+        ''' </summary>
         Private Sub StopWorkingWatchers()
             If _workingWatchDebounceTimer IsNot Nothing Then
                 Try
@@ -538,16 +804,23 @@ Namespace Forms
                 End Try
             Next
             _workingWatchers.Clear()
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _workingDateKeysLock
                 _watcherIsDevOnlyMap.Clear()
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' 再起動・作業用段階・フォルダ監視群に関する処理を実行する。
+        ''' </summary>
         Private Sub RestartWorkingWatchers()
             StartWorkingWatchers()
             UpdateStageRootsBanner()
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・Fs・イベント/場所についてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnWorkingFsEvent(sender As Object, e As FileSystemEventArgs)
             If e Is Nothing Then Return
             TryEnqueueDevelopedFolderForMega(sender, e.FullPath, e.ChangeType)
@@ -555,6 +828,9 @@ Namespace Forms
             NotifyWorkingFolderChanged()
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・Fs・Renamedについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnWorkingFsRenamed(sender As Object, e As RenamedEventArgs)
             If e Is Nothing Then Return
             TryEnqueueDevelopedFolderForMega(sender, e.FullPath, WatcherChangeTypes.Renamed)
@@ -564,12 +840,17 @@ Namespace Forms
             NotifyWorkingFolderChanged()
         End Sub
 
+        ''' <summary>
+        ''' Enqueue・現像後・フォルダ・MEGAについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Sub TryEnqueueDevelopedFolderForMega(sender As Object, fullPath As String, changeType As WatcherChangeTypes)
             If changeType <> WatcherChangeTypes.Created AndAlso changeType <> WatcherChangeTypes.Renamed Then Return
-            If String.IsNullOrWhiteSpace(fullPath) OrElse _cfg Is Nothing Then Return
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If String.IsNullOrWhiteSpace(fullPath) OrElse _cfg Is Nothing OrElse Not _cfg.IsMegaEnabled Then Return
             Dim fsw As FileSystemWatcher = TryCast(sender, FileSystemWatcher)
             If fsw Is Nothing Then Return
             Dim isDevOnly As Boolean = False
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _workingDateKeysLock
                 If Not _watcherIsDevOnlyMap.TryGetValue(fsw, isDevOnly) OrElse Not isDevOnly Then Return
             End SyncLock
@@ -593,6 +874,7 @@ Namespace Forms
                 ' 大量画像書き出し時に数百回連続でディスクI/Oが走らないようフォルダ単位で15秒デバウンス
                 Dim normParent As String = ConfigService.NormalizeDirPath(parentDir)
                 Dim nowUtc As DateTime = DateTime.UtcNow
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _megaEnqueueDebounceLock
                     Dim nextAllowed As DateTime = DateTime.MinValue
                     If _megaEnqueueDebounceMap.TryGetValue(normParent, nextAllowed) AndAlso nowUtc < nextAllowed Then
@@ -614,12 +896,18 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・監視・エラーについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnWorkingWatcherError(sender As Object, e As ErrorEventArgs)
             Dim exMsg As String = If(e IsNot Nothing AndAlso e.GetException() IsNot Nothing, e.GetException().Message, "unknown")
             AppLogger.Write("MasterForm", "作業用フォルダ監視で通知エラーが発生したため再同期します: " & exMsg, "WARN")
             NotifyWorkingFolderChanged()
         End Sub
 
+        ''' <summary>
+        ''' Relevant・作業用段階・監視・イベント/場所が条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Function IsRelevantWorkingWatcherEvent(sender As Object, fullPath As String, changeType As WatcherChangeTypes) As Boolean
             If String.IsNullOrWhiteSpace(fullPath) Then Return False
             ' バックグラウンド MEGA リンク保存による自己書込では画面の再スキャンを起こさない
@@ -657,6 +945,7 @@ Namespace Forms
             Dim isDevOnly As Boolean = False
             Dim hasMapEntry As Boolean = False
             If fsw IsNot Nothing Then
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _workingDateKeysLock
                     hasMapEntry = _watcherIsDevOnlyMap.TryGetValue(fsw, isDevOnly)
                 End SyncLock
@@ -671,6 +960,7 @@ Namespace Forms
                 Dim slashIdx As Integer = rel.IndexOfAny(New Char() {"\"c, "/"c})
                 Dim topSegment As String = If(slashIdx >= 0, rel.Substring(0, slashIdx), rel).Trim()
                 If String.IsNullOrWhiteSpace(topSegment) Then Return False
+                ' マルチスレッド競合を防ぐため排他ロックを取得する
                 SyncLock _workingDateKeysLock
                     If _workingDateKeys.Count = 0 Then Return False
                     Return _workingDateKeys.Contains(topSegment)
@@ -680,6 +970,9 @@ Namespace Forms
             Return True
         End Function
 
+        ''' <summary>
+        ''' 作業用段階・フォルダ・Changedについて通知イベントを発行・配信する。
+        ''' </summary>
         Private Sub NotifyWorkingFolderChanged()
             If IsDisposed OrElse Disposing OrElse Not IsHandleCreated Then Return
             Try
@@ -688,6 +981,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・連続発火抑制（デバウンス）・UIについて遅延実行または定期実行を予約する。
+        ''' </summary>
         Private Sub ScheduleWorkingDebounceOnUi()
             If IsDisposed OrElse Disposing OrElse Not _isInitialized Then Return
             If _currentStage <> PhotoStage.Working Then
@@ -717,6 +1013,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 作業用段階・Watch・連続発火抑制（デバウンス）・タイマー（WorkingWatchDebounceTimer）のタイマー定期発火時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Async Sub WorkingWatchDebounceTimer_Tick(sender As Object, e As EventArgs)
             If _workingWatchDebounceTimer IsNot Nothing Then
                 _workingWatchDebounceTimer.Stop()
@@ -746,6 +1045,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 管理段階・各ルートフォルダ・バナーについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateStageRootsBanner()
             If _cfg Is Nothing OrElse lblStageRootsInfo Is Nothing Then Return
             Select Case _currentStage
@@ -763,14 +1065,83 @@ Namespace Forms
                             watchBadge = "  [自動監視中]"
                         End If
                     End If
-                    lblStageRootsInfo.Text = String.Format("スキャン対象 → 取込元: {0}  |  RAW: {1}  |  現像後: {2}{3}", _cfg.ImportRoot2, _cfg.RawSaveRoot2, _cfg.DevelopedRoot, watchBadge)
+                    Dim imp2Txt As String = If(String.IsNullOrWhiteSpace(_cfg.ImportRoot2), "（未設定）", _cfg.ImportRoot2)
+                    Dim raw2Txt As String = If(Not _cfg.EnableRawWorkflow, "（RAW OFF）", If(String.IsNullOrWhiteSpace(_cfg.RawSaveRoot2), "（未設定）", _cfg.RawSaveRoot2))
+                    Dim devTxt As String = If(Not _cfg.EnableDevelopWorkflow, "（現像 OFF）", If(String.IsNullOrWhiteSpace(_cfg.DevelopedRoot), "（未設定）", _cfg.DevelopedRoot))
+                    lblStageRootsInfo.Text = String.Format("スキャン対象 → 取込元: {0}  |  RAW: {1}  |  現像後: {2}{3}", imp2Txt, raw2Txt, devTxt, watchBadge)
                 Case PhotoStage.Completed
-                    lblStageRootsInfo.Text = String.Format("スキャン対象 → 取込元: {0}  |  RAW: {1}  |  現像後: {2} (※作業中日付は自動除外)", _cfg.ImportRoot1, _cfg.RawSaveRoot, _cfg.DevelopedRoot)
+                    Dim imp1Txt As String = If(String.IsNullOrWhiteSpace(_cfg.ImportRoot1), "（未設定）", _cfg.ImportRoot1)
+                    If _cfg.IsDistributionMode Then
+                        Dim parts As New List(Of String)()
+                        parts.Add("取込元: " & imp1Txt)
+                        If _cfg.EnableRawWorkflow Then
+                            parts.Add("RAW: " & If(String.IsNullOrWhiteSpace(_cfg.RawSaveRoot), "（未設定）", _cfg.RawSaveRoot))
+                        End If
+                        If _cfg.EnableDevelopWorkflow Then
+                            parts.Add("現像後: " & If(String.IsNullOrWhiteSpace(_cfg.DevelopedRoot), "（未設定）", _cfg.DevelopedRoot))
+                        End If
+                        lblStageRootsInfo.Text = "スキャン対象 → " & String.Join("  |  ", parts)
+                    Else
+                        Dim raw1Txt As String = If(Not _cfg.EnableRawWorkflow, "（RAW OFF）", If(String.IsNullOrWhiteSpace(_cfg.RawSaveRoot), "（未設定）", _cfg.RawSaveRoot))
+                        Dim devTxt As String = If(Not _cfg.EnableDevelopWorkflow, "（現像 OFF）", If(String.IsNullOrWhiteSpace(_cfg.DevelopedRoot), "（未設定）", _cfg.DevelopedRoot))
+                        lblStageRootsInfo.Text = String.Format("スキャン対象 → 取込元: {0}  |  RAW: {1}  |  現像後: {2} (※作業中日付は自動除外)", imp1Txt, raw1Txt, devTxt)
+                    End If
                 Case PhotoStage.Archive
-                    lblStageRootsInfo.Text = String.Format("スキャン対象 → 取込元: {0}  |  RAW: {1}  |  現像後: {2}", _cfg.ImportArchiveRoot, _cfg.RawArchiveRoot, _cfg.DevelopedArchiveRoot)
+                    ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+                    If Not _cfg.EnableArchiveWorkflow Then
+                        lblStageRootsInfo.Text = "アーカイブ機能は設定でOFFになっています。"
+                        Return
+                    End If
+                    Dim impArchTxt As String = If(String.IsNullOrWhiteSpace(_cfg.ImportArchiveRoot), "（未設定）", _cfg.ImportArchiveRoot)
+                    If _cfg.IsDistributionMode Then
+                        Dim parts As New List(Of String)()
+                        parts.Add("取込元: " & impArchTxt)
+                        If _cfg.EnableRawWorkflow Then
+                            parts.Add("RAW: " & If(String.IsNullOrWhiteSpace(_cfg.RawArchiveRoot), "（未設定）", _cfg.RawArchiveRoot))
+                        End If
+                        If _cfg.EnableDevelopWorkflow Then
+                            parts.Add("現像後: " & If(String.IsNullOrWhiteSpace(_cfg.DevelopedArchiveRoot), "（未設定）", _cfg.DevelopedArchiveRoot))
+                        End If
+                        lblStageRootsInfo.Text = "スキャン対象 → " & String.Join("  |  ", parts)
+                    Else
+                        Dim rawArchTxt As String = If(Not _cfg.EnableRawWorkflow, "（RAW OFF）", If(String.IsNullOrWhiteSpace(_cfg.RawArchiveRoot), "（未設定）", _cfg.RawArchiveRoot))
+                        Dim devArchTxt As String = If(Not _cfg.EnableDevelopWorkflow, "（現像 OFF）", If(String.IsNullOrWhiteSpace(_cfg.DevelopedArchiveRoot), "（未設定）", _cfg.DevelopedArchiveRoot))
+                        lblStageRootsInfo.Text = String.Format("スキャン対象 → 取込元: {0}  |  RAW: {1}  |  現像後: {2}", impArchTxt, rawArchTxt, devArchTxt)
+                    End If
             End Select
         End Sub
 
+        ''' <summary>
+        ''' 配布モード時の機能ON/OFFに合わせて進捗絞込コンボボックスの選択肢を再構築する。
+        ''' </summary>
+        Private Sub RebuildProgressFilterItems()
+            If cmbProgressFilter Is Nothing OrElse _cfg Is Nothing Then Return
+            Dim prevText As String = If(cmbProgressFilter.SelectedItem IsNot Nothing, cmbProgressFilter.SelectedItem.ToString(), "すべて")
+            Dim hideUnavailable As Boolean = _cfg.IsDistributionMode
+            Dim items As New List(Of String)() From {"すべて", "未送付あり"}
+            If (Not hideUnavailable) OrElse (_cfg.EnableRawWorkflow AndAlso _cfg.EnableDevelopWorkflow) Then
+                items.Add("現像待ち (RAWあり/現像0)")
+            End If
+            If (Not hideUnavailable) OrElse _cfg.CanSyncAcrossRoots Then
+                items.Add("フォルダ名ズレあり")
+            End If
+
+            _suppressYearEvent = True
+            Try
+                cmbProgressFilter.Items.Clear()
+                For Each it In items
+                    cmbProgressFilter.Items.Add(it)
+                Next
+                Dim matchIdx As Integer = items.IndexOf(prevText)
+                cmbProgressFilter.SelectedIndex = If(matchIdx >= 0, matchIdx, 0)
+            Finally
+                _suppressYearEvent = False
+            End Try
+        End Sub
+
+        ''' <summary>
+        ''' 管理段階・一覧について画面要素やプレビューを描画する。
+        ''' </summary>
         Private Sub RenderStageList()
             Dim prevSelectedKeys As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
             For Each selItem As ListViewItem In lvDates.SelectedItems
@@ -812,7 +1183,22 @@ Namespace Forms
                 lvi.SubItems.Add((rec.YearText & " " & rec.PeriodText).Trim())
                 lvi.SubItems.Add(If(isMoving, "[移動中] " & rec.StatusSummary, rec.StatusSummary))
                 lvi.SubItems.Add(rec.SubFolderCount.ToString())
-                lvi.SubItems.Add(If(rec.ImportPhotoCount > 0 OrElse rec.RawPhotoCount > 0 OrElse rec.DevPhotoCount > 0, String.Format("取:{0} / R:{1} / 現:{2}", rec.ImportPhotoCount, rec.RawPhotoCount, rec.DevPhotoCount), "—"))
+                Dim photoCountText As String = "—"
+                If _cfg IsNot Nothing AndAlso _cfg.IsDistributionMode Then
+                    Dim cntParts As New List(Of String)()
+                    Dim anyCount As Boolean = (rec.ImportPhotoCount > 0) OrElse
+                                              (_cfg.EnableRawWorkflow AndAlso rec.RawPhotoCount > 0) OrElse
+                                              (_cfg.EnableDevelopWorkflow AndAlso rec.DevPhotoCount > 0)
+                    If anyCount Then
+                        cntParts.Add("取:" & rec.ImportPhotoCount.ToString())
+                        If _cfg.EnableRawWorkflow Then cntParts.Add("R:" & rec.RawPhotoCount.ToString())
+                        If _cfg.EnableDevelopWorkflow Then cntParts.Add("現:" & rec.DevPhotoCount.ToString())
+                        photoCountText = String.Join(" / ", cntParts)
+                    End If
+                ElseIf rec.ImportPhotoCount > 0 OrElse rec.RawPhotoCount > 0 OrElse rec.DevPhotoCount > 0 Then
+                    photoCountText = String.Format("取:{0} / R:{1} / 現:{2}", rec.ImportPhotoCount, rec.RawPhotoCount, rec.DevPhotoCount)
+                End If
+                lvi.SubItems.Add(photoCountText)
                 lvi.SubItems.Add(If(rec.UnsentFolderCount > 0, rec.UnsentFolderCount.ToString() & "件", "済/—"))
                 lvi.SubItems.Add(If(isMoving, "アーカイブ移動中...", If(rec.MismatchCount > 0, String.Format("ズレ {0}件 ({1})", rec.MismatchCount, rec.MismatchDetail), If(rec.LoadedFromDbCache, "(キャッシュ)", "OK"))))
                 If isMoving Then
@@ -835,11 +1221,19 @@ Namespace Forms
             Next
             lvDates.EndUpdate()
             Dim modeTag As String = If(isCacheMode, " [SQLite高速表示]", " [実スキャン]")
-            lblDateListInfo.Text = String.Format("日付フォルダ一覧 [{0}]{1} : {2}件 / 未送付あり: {3}日 / フォルダ名ズレ: {4}日 （ダブルクリックで日次ワークフロー起動）",
-                                                 GetStageLabel(_currentStage), modeTag, shownCount, unsentDates, mismatchDates)
+            If _cfg IsNot Nothing AndAlso _cfg.IsDistributionMode AndAlso Not _cfg.CanSyncAcrossRoots Then
+                lblDateListInfo.Text = String.Format("日付フォルダ一覧 [{0}]{1} : {2}件 / 未送付あり: {3}日 （ダブルクリックで日次ワークフロー起動）",
+                                                     GetStageLabel(_currentStage), modeTag, shownCount, unsentDates)
+            Else
+                lblDateListInfo.Text = String.Format("日付フォルダ一覧 [{0}]{1} : {2}件 / 未送付あり: {3}日 / フォルダ名ズレ: {4}日 （ダブルクリックで日次ワークフロー起動）",
+                                                     GetStageLabel(_currentStage), modeTag, shownCount, unsentDates, mismatchDates)
+            End If
             UpdateSelectionUi()
         End Sub
 
+        ''' <summary>
+        ''' 管理段階・ヒントについて文字列やデータを解析して構造化する。
+        ''' </summary>
         Private Shared Function ParseStageHint(stageHint As String) As PhotoStage?
             If String.IsNullOrWhiteSpace(stageHint) Then Return Nothing
             Select Case stageHint.Trim().ToLowerInvariant()
@@ -854,6 +1248,9 @@ Namespace Forms
             End Select
         End Function
 
+        ''' <summary>
+        ''' 管理段階・ラジオ選択について対象の値を設定する。
+        ''' </summary>
         Private Sub SetStageRadioSilently(stage As PhotoStage)
             _suppressStageRadioEvent = True
             Try
@@ -866,6 +1263,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Select・撮影日・現在選択中・一覧・表示について例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Function TrySelectDateInCurrentListView(normKey As String, rawDate As String) As Boolean
             If lvDates Is Nothing OrElse lvDates.IsDisposed Then Return False
             Dim matchedItem As ListViewItem = Nothing
@@ -890,6 +1290,9 @@ Namespace Forms
             Return True
         End Function
 
+        ''' <summary>
+        ''' リクエスト・Focus・撮影日に関する処理を実行する。
+        ''' </summary>
         Public Sub RequestFocusDate(dateKeyOrName As String, Optional stageHint As String = "")
             If IsDisposed OrElse Disposing Then Return
             If InvokeRequired Then
@@ -899,6 +1302,9 @@ Namespace Forms
             Dim _fire As Task = FocusDateAsync(dateKeyOrName, stageHint)
         End Sub
 
+        ''' <summary>
+        ''' リクエスト・管理段階・Refreshに関する処理を実行する。
+        ''' </summary>
         Public Sub RequestStageRefresh(Optional forceLiveScan As Boolean = False)
             If IsDisposed OrElse Disposing Then Return
             If InvokeRequired Then
@@ -908,6 +1314,9 @@ Namespace Forms
             Dim _fire As Task = RefreshCurrentStageAsync(forceLiveScan)
         End Sub
 
+        ''' <summary>
+        ''' バックグラウンド・Move・ステータスについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateBackgroundMoveStatus(info As ArchiveMoveProgressInfo)
             If info Is Nothing OrElse IsDisposed OrElse Disposing OrElse lblStatusBar Is Nothing Then Return
             If _isBusy Then Return
@@ -923,6 +1332,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 撮影日について非同期で対象項目またはウィンドウへフォーカスを移動する。
+        ''' </summary>
         Public Async Function FocusDateAsync(dateKeyOrName As String, Optional stageHint As String = "") As Task
             If String.IsNullOrWhiteSpace(dateKeyOrName) OrElse IsDisposed OrElse Disposing Then Return
             If Not _isInitialized Then
@@ -1008,45 +1420,75 @@ Namespace Forms
             AppendLiveLog(String.Format("指定撮影日 {0} は全ステージの一覧で見つかりませんでした。", rawDate))
         End Function
 
+        ''' <summary>
+        ''' 選択状態・UIについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateSelectionUi()
             If Not _isInitialized OrElse lvDates Is Nothing Then Return
             Dim selCount As Integer = lvDates.SelectedItems.Count
             Dim cntSuffix As String = If(selCount > 1, String.Format(" ({0}件)", selCount), "")
+            Dim enRaw As Boolean = (_cfg Is Nothing OrElse _cfg.EnableRawWorkflow)
+            Dim enDev As Boolean = (_cfg Is Nothing OrElse _cfg.EnableDevelopWorkflow)
+            Dim enArch As Boolean = (_cfg Is Nothing OrElse _cfg.EnableArchiveWorkflow)
+            Dim canSync As Boolean = (_cfg Is Nothing OrElse _cfg.CanSyncAcrossRoots)
+            Dim hasWorkingRoots As Boolean = (_cfg Is Nothing OrElse _cfg.HasWorkingStageRoots())
+
+            Dim hideUnavailable As Boolean = (_cfg IsNot Nothing AndAlso _cfg.IsDistributionMode)
+            Dim canBackFeature As Boolean = False
+            Dim canForwardFeature As Boolean = False
 
             Select Case _currentStage
                 Case PhotoStage.Working
                     btnMoveBack.Text = "← 前の段階なし"
                     btnMoveBack.Enabled = False
-                    btnMoveForward.Text = "アーカイブ移動 (作業完了後 G: へ)" & cntSuffix & " →"
+                    canBackFeature = False
+                    btnMoveForward.Text = String.Format("移動 ({0} へ){1} →", GetStageLabel(PhotoStage.Completed), cntSuffix)
                     btnMoveForward.Enabled = (Not _isBusy AndAlso selCount > 0)
+                    canForwardFeature = True
                 Case PhotoStage.Completed
-                    btnMoveBack.Text = "← 作業用 (H:) へ戻す" & cntSuffix
-                    btnMoveBack.Enabled = (Not _isBusy AndAlso selCount > 0)
-                    btnMoveForward.Text = "アーカイブ移動 (長期アーカイブへ)" & cntSuffix & " →"
-                    btnMoveForward.Enabled = (Not _isBusy AndAlso selCount > 0)
+                    btnMoveBack.Text = String.Format("← {0} へ戻す{1}", GetStageLabel(PhotoStage.Working), cntSuffix)
+                    btnMoveBack.Enabled = (Not _isBusy AndAlso selCount > 0 AndAlso hasWorkingRoots)
+                    canBackFeature = hasWorkingRoots
+                    btnMoveForward.Text = String.Format("アーカイブ移動 ({0} へ){1} →", GetStageLabel(PhotoStage.Archive), cntSuffix)
+                    btnMoveForward.Enabled = (Not _isBusy AndAlso selCount > 0 AndAlso enArch)
+                    canForwardFeature = enArch
                 Case PhotoStage.Archive
-                    btnMoveBack.Text = "← 作業完了後 (G:) へ戻す" & cntSuffix
-                    btnMoveBack.Enabled = (Not _isBusy AndAlso selCount > 0)
+                    btnMoveBack.Text = String.Format("← {0} へ戻す{1}", GetStageLabel(PhotoStage.Completed), cntSuffix)
+                    btnMoveBack.Enabled = (Not _isBusy AndAlso selCount > 0 AndAlso enArch)
+                    canBackFeature = enArch
                     btnMoveForward.Text = "アーカイブ移動 (長期アーカイブ済)"
                     btnMoveForward.Enabled = False
+                    canForwardFeature = False
             End Select
+
+            ' 配布モード時は使えない移動・同期ボタンを非表示にして左詰め配置する
+            btnMoveBack.Visible = (Not hideUnavailable) OrElse canBackFeature
+            btnMoveForward.Visible = (Not hideUnavailable) OrElse canForwardFeature
+            btnSyncDateNames.Visible = (Not hideUnavailable) OrElse canSync
+            Dim nextActionX As Integer = 4
+            For Each actionBtn As Button In New Button() {btnMoveBack, btnMoveForward, btnSyncDateNames}
+                If actionBtn IsNot Nothing AndAlso actionBtn.Visible Then
+                    actionBtn.Left = nextActionX
+                    nextActionX += actionBtn.Width + 8
+                End If
+            Next
 
             If selCount = 1 Then
                 Dim rec As StageDateRecord = TryCast(lvDates.SelectedItems(0).Tag, StageDateRecord)
                 If rec IsNot Nothing Then
                     txtDetImp.Text = If(String.IsNullOrWhiteSpace(rec.ImportPath), "（なし）", rec.ImportPath)
-                    txtDetRaw.Text = If(String.IsNullOrWhiteSpace(rec.RawPath), "（なし）", rec.RawPath)
-                    txtDetDev.Text = If(String.IsNullOrWhiteSpace(rec.DevPath), "（なし）", rec.DevPath)
+                    txtDetRaw.Text = If(Not enRaw, "（RAW機能 OFF）", If(String.IsNullOrWhiteSpace(rec.RawPath), "（なし）", rec.RawPath))
+                    txtDetDev.Text = If(Not enDev, "（現像機能 OFF — 取込フォルダを使用）", If(String.IsNullOrWhiteSpace(rec.DevPath), "（なし）", rec.DevPath))
                     btnOpenImp.Enabled = Directory.Exists(rec.ImportPath)
-                    btnOpenRaw.Enabled = Directory.Exists(rec.RawPath)
-                    btnOpenDev.Enabled = Directory.Exists(rec.DevPath)
+                    btnOpenRaw.Enabled = enRaw AndAlso Directory.Exists(rec.RawPath)
+                    btnOpenDev.Enabled = enDev AndAlso Directory.Exists(rec.DevPath)
                     Dim existingRootCount As Integer = 0
                     If Directory.Exists(rec.ImportPath) Then existingRootCount += 1
-                    If Directory.Exists(rec.RawPath) Then existingRootCount += 1
-                    If Directory.Exists(rec.DevPath) Then existingRootCount += 1
+                    If enRaw AndAlso Directory.Exists(rec.RawPath) Then existingRootCount += 1
+                    If enDev AndAlso Directory.Exists(rec.DevPath) Then existingRootCount += 1
                     btnLaunchDaily.Enabled = Not _isBusy
-                    btnSyncDateNames.Enabled = (Not _isBusy AndAlso (rec.MismatchCount > 0 OrElse existingRootCount >= 2))
-                    btnSyncDateNames.Text = If(rec.MismatchCount > 0, String.Format("フォルダ名・移動ズレ同期 ({0}件)", rec.MismatchCount), "フォルダ名・移動ズレ同期")
+                    btnSyncDateNames.Enabled = (Not _isBusy AndAlso canSync AndAlso (rec.MismatchCount > 0 OrElse existingRootCount >= 2))
+                    btnSyncDateNames.Text = If(rec.MismatchCount > 0 AndAlso canSync, String.Format("フォルダ名・移動ズレ同期 ({0}件)", rec.MismatchCount), "フォルダ名・移動ズレ同期")
                 End If
             ElseIf selCount > 1 Then
                 txtDetImp.Text = String.Format("{0} 件の日付フォルダを選択中 — 「アーカイブ移動」で一括移動できます", selCount)
@@ -1060,8 +1502,8 @@ Namespace Forms
                 btnSyncDateNames.Text = "フォルダ名・移動ズレ同期"
             Else
                 txtDetImp.Text = ""
-                txtDetRaw.Text = ""
-                txtDetDev.Text = ""
+                txtDetRaw.Text = If(Not enRaw, "（RAW機能 OFF）", "")
+                txtDetDev.Text = If(Not enDev, "（現像機能 OFF）", "")
                 btnOpenImp.Enabled = False
                 btnOpenRaw.Enabled = False
                 btnOpenDev.Enabled = False
@@ -1071,18 +1513,36 @@ Namespace Forms
             End If
         End Sub
 
-        Private Shared Function GetStageLabel(stage As PhotoStage) As String
+        ''' <summary>
+        ''' 管理段階・ラベルについて対象の値または情報を取得する。
+        ''' </summary>
+        Private Function GetStageLabel(stage As PhotoStage) As String
+            If _cfg IsNot Nothing Then
+                Return _cfg.GetStageDisplayLabel(stage)
+            End If
             Select Case stage
-                Case PhotoStage.Working : Return "作業用 (H:)"
-                Case PhotoStage.Completed : Return "作業完了後 (G:)"
-                Case Else : Return "長期アーカイブ (J:/L:)"
+                Case PhotoStage.Working : Return "作業用"
+                Case PhotoStage.Completed : Return "管理中（完了後）"
+                Case Else : Return "長期アーカイブ"
             End Select
         End Function
 
+        ''' <summary>
+        ''' 管理段階・作業用段階（rdoStageWorking）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Async Sub StageRadio_CheckedChanged(sender As Object, e As EventArgs) Handles rdoStageWorking.CheckedChanged, rdoStageCompleted.CheckedChanged, rdoStageArchive.CheckedChanged
             If Not _isInitialized OrElse _suppressStageRadioEvent Then Return
             Dim rdo As RadioButton = TryCast(sender, RadioButton)
             If rdo Is Nothing OrElse Not rdo.Checked Then Return
+            If rdo Is rdoStageWorking AndAlso _cfg IsNot Nothing AndAlso Not _cfg.IsWorkingStageEnabled Then
+                SetStageRadioSilently(PhotoStage.Completed)
+                Return
+            End If
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If rdo Is rdoStageArchive AndAlso _cfg IsNot Nothing AndAlso Not _cfg.EnableArchiveWorkflow Then
+                SetStageRadioSilently(PhotoStage.Completed)
+                Return
+            End If
             If rdo Is rdoStageWorking Then
                 _currentStage = PhotoStage.Working
             ElseIf rdo Is rdoStageCompleted Then
@@ -1094,16 +1554,25 @@ Namespace Forms
             Await RefreshCurrentStageAsync(forceLiveScan:=forceWorkingLive)
         End Sub
 
+        ''' <summary>
+        ''' 長期アーカイブ・年（cmbArchiveYear）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbArchiveYear_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbArchiveYear.SelectedIndexChanged
             If Not _isInitialized OrElse _suppressYearEvent Then Return
             If _currentStage = PhotoStage.Archive Then RenderStageList()
         End Sub
 
+        ''' <summary>
+        ''' 進捗・フィルタ（cmbProgressFilter）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbProgressFilter_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbProgressFilter.SelectedIndexChanged
             If Not _isInitialized OrElse _suppressYearEvent Then Return
             RenderStageList()
         End Sub
 
+        ''' <summary>
+        ''' Refresh・表示（btnRefreshView）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnRefreshView_Click(sender As Object, e As EventArgs) Handles btnRefreshView.Click
             If _currentStage = PhotoStage.Working Then
                 ClearWorkingAutoRefreshCooldown()
@@ -1112,11 +1581,17 @@ Namespace Forms
             Await RefreshCurrentStageAsync(forceLiveScan:=True)
         End Sub
 
+        ''' <summary>
+        ''' Dates（lvDates）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvDates_SelectedIndexChanged(sender As Object, e As EventArgs) Handles lvDates.SelectedIndexChanged
             If Not _isInitialized Then Return
             UpdateSelectionUi()
         End Sub
 
+        ''' <summary>
+        ''' Dates（lvDates）のマウスダブルクリック時イベントを処理する。
+        ''' </summary>
         Private Sub lvDates_MouseDoubleClick(sender As Object, e As MouseEventArgs) Handles lvDates.MouseDoubleClick
             If e.Button <> MouseButtons.Left Then Return
             If Not _isInitialized OrElse _isBusy Then Return
@@ -1135,6 +1610,9 @@ Namespace Forms
                         End Sub)
         End Sub
 
+        ''' <summary>
+        ''' Dates（lvDates）の一覧項目確定（Enter/ダブルクリック）時イベントを処理する。
+        ''' </summary>
         Private Sub lvDates_ItemActivate(sender As Object, e As EventArgs) Handles lvDates.ItemActivate
             If Not _isInitialized OrElse _isBusy Then Return
             If (DateTime.UtcNow - _lastDoubleClickLaunchUtc).TotalMilliseconds < 450 Then Return
@@ -1149,6 +1627,9 @@ Namespace Forms
                         End Sub)
         End Sub
 
+        ''' <summary>
+        ''' Issues（lvIssues）のマウスダブルクリック時イベントを処理する。
+        ''' </summary>
         Private Sub lvIssues_MouseDoubleClick(sender As Object, e As MouseEventArgs) Handles lvIssues.MouseDoubleClick
             If e.Button <> MouseButtons.Left Then Return
             If Not _isInitialized OrElse _isBusy Then Return
@@ -1168,18 +1649,30 @@ Namespace Forms
                         End Sub)
         End Sub
 
+        ''' <summary>
+        ''' Open・Imp（btnOpenImp）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenImp_Click(sender As Object, e As EventArgs) Handles btnOpenImp.Click
             OpenFolderInExplorer(txtDetImp.Text)
         End Sub
 
+        ''' <summary>
+        ''' Open・RAW（btnOpenRaw）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenRaw_Click(sender As Object, e As EventArgs) Handles btnOpenRaw.Click
             OpenFolderInExplorer(txtDetRaw.Text)
         End Sub
 
+        ''' <summary>
+        ''' Open・現像後（btnOpenDev）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenDev_Click(sender As Object, e As EventArgs) Handles btnOpenDev.Click
             OpenFolderInExplorer(txtDetDev.Text)
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・エクスプローラーについて対象フォルダ・画面・外部ツールを開く（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Shared Sub OpenFolderInExplorer(folderPath As String)
             If Not String.IsNullOrWhiteSpace(folderPath) AndAlso Directory.Exists(folderPath) Then
                 Try
@@ -1190,18 +1683,34 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Move・次段階へ進む（btnMoveForward）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnMoveForward_Click(sender As Object, e As EventArgs) Handles btnMoveForward.Click
             Dim targetStage As PhotoStage = If(_currentStage = PhotoStage.Working, PhotoStage.Completed, PhotoStage.Archive)
             Await MoveSelectedRecordsAsync(targetStage)
         End Sub
 
+        ''' <summary>
+        ''' Move・前段階へ戻す（btnMoveBack）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnMoveBack_Click(sender As Object, e As EventArgs) Handles btnMoveBack.Click
             Dim targetStage As PhotoStage = If(_currentStage = PhotoStage.Archive, PhotoStage.Completed, PhotoStage.Working)
             Await MoveSelectedRecordsAsync(targetStage)
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・Recordsについて非同期でファイルまたはフォルダを移動する。
+        ''' </summary>
         Private Function MoveSelectedRecordsAsync(targetStage As PhotoStage) As Task
             If _isBusy OrElse lvDates.SelectedItems.Count = 0 Then Return Task.CompletedTask
+            If targetStage = PhotoStage.Working AndAlso _cfg IsNot Nothing AndAlso Not _cfg.IsWorkingStageEnabled Then
+                Return Task.CompletedTask
+            End If
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If targetStage = PhotoStage.Archive AndAlso _cfg IsNot Nothing AndAlso Not _cfg.EnableArchiveWorkflow Then
+                Return Task.CompletedTask
+            End If
             Dim selected As New List(Of StageDateRecord)()
             For Each item As ListViewItem In lvDates.SelectedItems
                 Dim rec As StageDateRecord = TryCast(item.Tag, StageDateRecord)
@@ -1262,6 +1771,9 @@ Namespace Forms
             Return Task.CompletedTask
         End Function
 
+        ''' <summary>
+        ''' プレビュー・確認・ダイアログについて画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Function ShowPreviewConfirmDialog(title As String,
                                                   headerText As String,
                                                   items As List(Of StageChangePreviewItem),
@@ -1343,6 +1855,9 @@ Namespace Forms
             End Using
         End Function
 
+        ''' <summary>
+        ''' Sync・撮影日・名称群（btnSyncDateNames）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnSyncDateNames_Click(sender As Object, e As EventArgs) Handles btnSyncDateNames.Click
             If _isBusy OrElse lvDates.SelectedItems.Count <> 1 Then Return
             Dim rec As StageDateRecord = TryCast(lvDates.SelectedItems(0).Tag, StageDateRecord)
@@ -1351,6 +1866,7 @@ Namespace Forms
             SetBusy(True, "フォルダ名ズレ・ファイル移動のプレビューを作成中...")
             Dim previewItems As List(Of StageChangePreviewItem) = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 previewItems = Await Task.Run(Function() MasterStageService.PreviewSubfolderNameSync(rec, _cfg))
             Catch ex As Exception
                 MessageBox.Show(Me, ex.Message, "プレビューエラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
@@ -1374,6 +1890,7 @@ Namespace Forms
 
             SetBusy(True, "フォルダ名・ファイル移動ズレを自動同期中...")
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim cnt As Integer = Await Task.Run(Function() MasterStageService.SyncSubfolderNamesForDate(rec, AddressOf AppendLiveLog, _cfg))
                 MessageBox.Show(Me, String.Format("{0} 件のフォルダ名・ファイル移動を同期しました。", cnt), "同期完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
             Catch ex As Exception
@@ -1384,6 +1901,9 @@ Namespace Forms
             Await RefreshCurrentStageAsync(forceLiveScan:=(_currentStage = PhotoStage.Working))
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・日次・ワークフローについて外部アプリケーションまたは子画面を起動する。
+        ''' </summary>
         Private Sub LaunchSelectedDailyWorkflow()
             If _isBusy Then Return
             Dim item As ListViewItem = If(lvDates.SelectedItems.Count = 1, lvDates.SelectedItems(0), lvDates.FocusedItem)
@@ -1392,10 +1912,20 @@ Namespace Forms
             LaunchDailyWorkflowForRecord(rec)
         End Sub
 
+        ''' <summary>
+        ''' 日次・ワークフロー・レコードについて外部アプリケーションまたは子画面を起動する。
+        ''' </summary>
         Private Sub LaunchDailyWorkflowForRecord(rec As StageDateRecord)
             If _isBusy OrElse rec Is Nothing Then Return
-            Dim target As String = If(Not String.IsNullOrWhiteSpace(rec.DevPath) AndAlso Directory.Exists(rec.DevPath), rec.DevPath,
-                                   If(Not String.IsNullOrWhiteSpace(rec.ImportPath) AndAlso Directory.Exists(rec.ImportPath), rec.ImportPath, rec.RawPath))
+            Dim target As String
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If _cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow Then
+                target = If(Not String.IsNullOrWhiteSpace(rec.ImportPath) AndAlso Directory.Exists(rec.ImportPath), rec.ImportPath,
+                         If(_cfg.EnableRawWorkflow AndAlso Not String.IsNullOrWhiteSpace(rec.RawPath) AndAlso Directory.Exists(rec.RawPath), rec.RawPath, rec.DevPath))
+            Else
+                target = If(Not String.IsNullOrWhiteSpace(rec.DevPath) AndAlso Directory.Exists(rec.DevPath), rec.DevPath,
+                         If(Not String.IsNullOrWhiteSpace(rec.ImportPath) AndAlso Directory.Exists(rec.ImportPath), rec.ImportPath, rec.RawPath))
+            End If
             If String.IsNullOrWhiteSpace(target) OrElse Not Directory.Exists(target) Then
                 MessageBox.Show(Me, "選択された日付フォルダが見つかりません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
                 Return
@@ -1404,33 +1934,47 @@ Namespace Forms
             AppendLiveLog("日次ワークフローを開きました: " & target)
         End Sub
 
+        ''' <summary>
+        ''' Launch・日次（btnLaunchDaily）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnLaunchDaily_Click(sender As Object, e As EventArgs) Handles btnLaunchDaily.Click
             LaunchSelectedDailyWorkflow()
         End Sub
 
+        ''' <summary>
+        ''' Open・設定（btnOpenSettings）のクリック時イベントを処理する（SettingsForm を開く・settings.ini を読込）。
+        ''' </summary>
         Private Async Sub btnOpenSettings_Click(sender As Object, e As EventArgs) Handles btnOpenSettings.Click
             Using dlg As New SettingsForm(_cfg)
                 If dlg.ShowDialog(Me) = DialogResult.OK Then
                     _cfg = ConfigService.Load(_cfg.IniPath)
                     AppWindowManager.ApplyResidentSettings(_cfg)
                     MegaBackgroundQueueService.UpdateConfig(_cfg)
-                    RestartWorkingWatchers()
-                    AppendLiveLog(String.Format("settings.ini を再読込しました（常駐={0} / 自動起動={1} / 自動更新インターバル={2}秒）。",
-                                                If(_cfg.EnableResidentMode, "ON", "OFF"),
-                                                If(_cfg.StartWithWindows, "ON", "OFF"),
-                                                _cfg.WorkingAutoRefreshCooldownSeconds))
-                    If _currentStage = PhotoStage.Working Then
-                        ClearWorkingAutoRefreshCooldown()
-                        Await RefreshCurrentStageAsync(forceLiveScan:=True, refreshCountsFromDisk:=True)
+                    ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+                    If _cfg.IsMegaEnabled Then
+                        MegaBackgroundQueueService.ConfigureAndStart(_cfg)
                     End If
+                    ApplyFeatureAndModeUi()
+                    RestartWorkingWatchers()
+                    AppendLiveLog(String.Format("settings.ini を再読込しました（RAW={0} / 現像={1} / アーカイブ={2} / 配布モード={3}）。",
+                                                If(_cfg.EnableRawWorkflow, "ON", "OFF"),
+                                                If(_cfg.EnableDevelopWorkflow, "ON", "OFF"),
+                                                If(_cfg.EnableArchiveWorkflow, "ON", "OFF"),
+                                                If(_cfg.EffectiveThirdPartyMode, "ON", "OFF")))
+                    ClearWorkingAutoRefreshCooldown()
+                    Await RefreshCurrentStageAsync(forceLiveScan:=True, refreshCountsFromDisk:=True)
                 End If
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Run・チェック状態（btnRunCheck）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnRunCheck_Click(sender As Object, e As EventArgs) Handles btnRunCheck.Click
             If _isBusy Then Return
             SetBusy(True, "全3段階の診断を実行中...")
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim issues As List(Of DiagnosticIssue) = Await Task.Run(Function() MasterStageService.RunDiagnostics(_cfg, AddressOf AppendLiveLog))
                 lvIssues.BeginUpdate()
                 lvIssues.Items.Clear()
@@ -1451,12 +1995,17 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Sync・全体・ズレ項目（btnSyncAllMismatches）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnSyncAllMismatches_Click(sender As Object, e As EventArgs) Handles btnSyncAllMismatches.Click
             If _isBusy Then Return
+            If _cfg IsNot Nothing AndAlso Not _cfg.CanSyncAcrossRoots Then Return
 
             SetBusy(True, "全段階のフォルダ名ズレ・ファイル移動ズレをスキャン中...")
             Dim previewItems As List(Of StageChangePreviewItem) = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 previewItems = Await Task.Run(Function() MasterStageService.PreviewAllSubfolderNameSync(_cfg))
             Catch ex As Exception
                 AppendLiveLog("一括同期プレビューエラー: " & ex.Message)
@@ -1481,9 +2030,13 @@ Namespace Forms
 
             SetBusy(True, "全段階のフォルダ名・ファイル移動ズレを一括同期中...")
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim total As Integer = Await Task.Run(Function()
                                                           Dim cnt As Integer = 0
                                                           For Each st In New PhotoStage() {PhotoStage.Working, PhotoStage.Completed, PhotoStage.Archive}
+                                                              If st = PhotoStage.Working AndAlso _cfg IsNot Nothing AndAlso Not _cfg.IsWorkingStageEnabled Then Continue For
+                                                              ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+                                                              If st = PhotoStage.Archive AndAlso _cfg IsNot Nothing AndAlso Not _cfg.EnableArchiveWorkflow Then Continue For
                                                               For Each rec In MasterStageService.ScanStage(st, _cfg)
                                                                   cnt += MasterStageService.SyncSubfolderNamesForDate(rec, AddressOf AppendLiveLog, _cfg)
                                                               Next
@@ -1500,12 +2053,18 @@ Namespace Forms
             Await RefreshCurrentStageAsync(forceLiveScan:=(_currentStage = PhotoStage.Working))
         End Sub
 
+        ''' <summary>
+        ''' Fix・長期アーカイブ・Periods（btnFixArchivePeriods）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnFixArchivePeriods_Click(sender As Object, e As EventArgs) Handles btnFixArchivePeriods.Click
             If _isBusy Then Return
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If _cfg IsNot Nothing AndAlso Not _cfg.EnableArchiveWorkflow Then Return
 
             SetBusy(True, "アーカイブ年\期仕分けのプレビューを作成中...")
             Dim previewItems As List(Of StageChangePreviewItem) = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 previewItems = Await Task.Run(Function() MasterStageService.PreviewArchivePeriodFix(_cfg))
             Catch ex As Exception
                 AppendLiveLog("アーカイブ整理プレビューエラー: " & ex.Message)
@@ -1556,11 +2115,15 @@ Namespace Forms
             RenderStageList()
         End Sub
 
+        ''' <summary>
+        ''' Sync・管理台帳（btnSyncLedger）のクリック時イベントを処理する（Excel台帳と連携）。
+        ''' </summary>
         Private Async Sub btnSyncLedger_Click(sender As Object, e As EventArgs) Handles btnSyncLedger.Click
             If _isBusy Then Return
             SetBusy(True, "全8ルート横断スキャン・SQLite DB同期＆Excel台帳補完を実行中...")
             Try
                 Dim cfgRef As AppConfig = _cfg
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim tupleRes As Tuple(Of DbMigrationResult, BackfillHealResult) = Await Task.Run(Function()
                                                                                                       Dim dbRes As DbMigrationResult = DbMigrationService.RescanAllRootsAndSyncDb(cfgRef, includeExcelAndJson:=True, progressLog:=AddressOf AppendLiveLog)
                                                                                                       Dim exRes As BackfillHealResult = ExcelLedgerService.InvokeFullBackfillAndHeal(cfgRef, AddressOf AppendLiveLog)
@@ -1589,6 +2152,9 @@ Namespace Forms
             Await RefreshCurrentStageAsync(forceLiveScan:=(_currentStage = PhotoStage.Working))
         End Sub
 
+        ''' <summary>
+        ''' Open・ビューア・Excel台帳（btnOpenViewerExcel）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動・Excel台帳と連携）。
+        ''' </summary>
         Private Sub btnOpenViewerExcel_Click(sender As Object, e As EventArgs) Handles btnOpenViewerExcel.Click
             Dim viewerPath As String = ExcelLedgerService.GetViewerCopyPath(_cfg.ExcelPath)
             If Not String.IsNullOrWhiteSpace(viewerPath) AndAlso File.Exists(_cfg.ExcelPath) Then
@@ -1608,18 +2174,27 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Open・モデル（被写体）・管理・ヘッダー（btnOpenModelManagerHeader）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenModelManagerHeader_Click(sender As Object, e As EventArgs) Handles btnOpenModelManagerHeader.Click
             AppLogger.Write("MasterForm", "モデル管理画面を開きました。", "INFO")
             Dim dlg As New ModelManagerForm(_cfg)
             dlg.Show(Me)
         End Sub
 
+        ''' <summary>
+        ''' Open・管理台帳・ビューア（btnOpenLedgerViewer）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenLedgerViewer_Click(sender As Object, e As EventArgs) Handles btnOpenLedgerViewer.Click, btnOpenLedgerViewerHeader.Click
             AppLogger.Write("MasterForm", "台帳ツリービューアを開きました。", "INFO")
             Dim dlg As New LedgerViewerForm(_cfg)
             dlg.Show(Me)
         End Sub
 
+        ''' <summary>
+        ''' Open・Logs（btnOpenLogs）のクリック時イベントを処理する（LogViewerDialog を開く）。
+        ''' </summary>
         Private Sub btnOpenLogs_Click(sender As Object, e As EventArgs) Handles btnOpenLogs.Click
             Using dlg As New LogViewerDialog()
                 dlg.ShowDialog(Me)
@@ -1627,10 +2202,16 @@ Namespace Forms
             UpdateLogButtonBadge()
         End Sub
 
+        ''' <summary>
+        ''' Open・ヘルプ（btnOpenHelp）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenHelp_Click(sender As Object, e As EventArgs) Handles btnOpenHelp.Click
             AppWindowManager.OpenHelpCenter(HelpContentService.TopicMaster, False, Me)
         End Sub
 
+        ''' <summary>
+        ''' Open・About（btnOpenAbout）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenAbout_Click(sender As Object, e As EventArgs) Handles btnOpenAbout.Click
             AppWindowManager.OpenAboutDialog(Me)
         End Sub

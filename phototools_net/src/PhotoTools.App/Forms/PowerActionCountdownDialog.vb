@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 PowerActionCountdownDialog.vb
+'   Luminar 書き出し完了後のシャットダウン／スリープ実行前にカウントダウン警告と PC 画面／Discord からのキャンセル受付を行うダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.Drawing
@@ -7,6 +11,9 @@ Imports System.Windows.Forms
 
 Namespace Forms
 
+    ''' <summary>
+    ''' Scheduled・電源操作・アクション・Kind（ScheduledPowerActionKind）を表す列挙型。
+    ''' </summary>
     Public Enum ScheduledPowerActionKind
         Sleep = 1
         Shutdown = 2
@@ -49,6 +56,9 @@ Namespace Forms
             End Get
         End Property
 
+        ''' <summary>
+        ''' PowerActionCountdownDialog のインスタンスを初期化する（引数: actionKind、countdownSeconds、summaryText、remoteAbortEnabled）。
+        ''' </summary>
         Public Sub New(actionKind As ScheduledPowerActionKind,
                        countdownSeconds As Integer,
                        summaryText As String,
@@ -143,8 +153,12 @@ Namespace Forms
 
             _timer.Interval = 1000
             AddHandler _timer.Tick, AddressOf OnCountdownTick
+            PhotoTools.Core.Infrastructure.UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' フォームが画面へ表示された直後の初期処理（フォーカス設定や非同期読込開始など）を行う。
+        ''' </summary>
         Protected Overrides Sub OnShown(e As EventArgs)
             MyBase.OnShown(e)
             If _cancelledRemotely Then
@@ -156,6 +170,9 @@ Namespace Forms
             _btnCancel.Focus()
         End Sub
 
+        ''' <summary>
+        ''' カウントダウン・Tickについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnCountdownTick(sender As Object, e As EventArgs)
             _remainingSeconds -= 1
             If _remainingSeconds <= 0 Then
@@ -167,6 +184,9 @@ Namespace Forms
             UpdateCountdownUi()
         End Sub
 
+        ''' <summary>
+        ''' カウントダウン・UIについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateCountdownUi()
             _lblCountdown.Text = String.Format("残り {0} 秒", Math.Max(0, _remainingSeconds))
             _progress.Value = Math.Max(_progress.Minimum, Math.Min(_progress.Maximum, _remainingSeconds))
@@ -193,11 +213,17 @@ Namespace Forms
             Me.Close()
         End Sub
 
+        ''' <summary>
+        ''' フォームを閉じる直前の確認処理・進行中タスクの安全な停止を行う。
+        ''' </summary>
         Protected Overrides Sub OnFormClosing(e As FormClosingEventArgs)
             _timer.Stop()
             MyBase.OnFormClosing(e)
         End Sub
 
+        ''' <summary>
+        ''' 使用中のコントロール・タイマー・イベント購読・アンマネージリソースを安全に解放する。
+        ''' </summary>
         Protected Overrides Sub Dispose(disposing As Boolean)
             If disposing Then
                 Try

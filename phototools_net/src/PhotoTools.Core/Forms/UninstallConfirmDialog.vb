@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 UninstallConfirmDialog.vb
+'   コントロールパネル等から呼び出されるアンインストール確認ダイアログ（設定・履歴データの保持／削除選択に対応）。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -10,6 +14,9 @@ Imports PhotoTools.Core.Infrastructure
 
 Namespace Forms
 
+    ''' <summary>
+    ''' コントロールパネル等から呼び出されるアンインストール確認ダイアログ（設定・履歴データの保持／削除選択に対応）。
+    ''' </summary>
     Partial Public Class UninstallConfirmDialog
 
         Private ReadOnly _appId As String
@@ -21,6 +28,9 @@ Namespace Forms
         <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
         Public Property UninstallCompleted As Boolean = False
 
+        ''' <summary>
+        ''' UninstallConfirmDialog のインスタンスを初期化する（引数: appId、displayName、version、installDir）。
+        ''' </summary>
         Public Sub New(appId As String, displayName As String, version As String, installDir As String)
             InitializeComponent()
             _appId = appId
@@ -32,13 +42,20 @@ Namespace Forms
             lblTitle.Text = displayName & " のアンインストール"
             lblVersion.Text = String.Format("{0}  (v{1})", displayName, If(String.IsNullOrWhiteSpace(version), "不明", version))
             lblInstallDir.Text = "導入先: " & If(String.IsNullOrWhiteSpace(installDir), "(不明)", installDir)
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' Cancel（btnCancel）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCancel_Click(sender As Object, e As EventArgs) Handles btnCancel.Click
             Me.DialogResult = DialogResult.Cancel
             Me.Close()
         End Sub
 
+        ''' <summary>
+        ''' アンインストール（btnUninstall）のクリック時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnUninstall_Click(sender As Object, e As EventArgs) Handles btnUninstall.Click
             Dim removeData As Boolean = chkRemoveUserData.Checked
             If removeData Then

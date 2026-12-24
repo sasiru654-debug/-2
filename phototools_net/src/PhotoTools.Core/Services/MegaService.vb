@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 MegaService.vb
+'   MEGAcmd（mega-export 等）を呼び出してローカルパスから MEGA リモートパスへの変換・共有リンク発行・接続診断を行うサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -19,11 +23,17 @@ Namespace Services
     ''' MEGA共有リンク取得（REV-65 準拠: リモートパス最優先・URL末尾括弧除外・UTF-8リアルタイムストリーミング＆即時キャンセル）
     ''' </summary>
     Public NotInheritable Class MegaService
+        ''' <summary>
+        ''' 静的ユーティリティクラス MegaService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
         Private Shared ReadOnly _megaUrlRegex As New Regex("(https?://mega\.nz/[^\s\r\n""'<>)\]\},;]+)", RegexOptions.IgnoreCase Or RegexOptions.Compiled)
 
+        ''' <summary>
+        ''' Share・URLについて対象から必要な情報を抽出する。
+        ''' </summary>
         Public Shared Function ExtractShareUrl(text As String) As String
             If String.IsNullOrWhiteSpace(text) Then Return String.Empty
             Dim m As Match = _megaUrlRegex.Match(text)
@@ -33,6 +43,9 @@ Namespace Services
             Return String.Empty
         End Function
 
+        ''' <summary>
+        ''' リモート・対象・候補一覧について対象パスや設定値を解決する。
+        ''' </summary>
         Public Shared Function ResolveRemoteTargetCandidates(folderPath As String, cfg As AppConfig) As List(Of String)
             Dim list As New List(Of String)()
             Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -194,7 +207,14 @@ Namespace Services
         Private Shared ReadOnly _megaCliGate As New SemaphoreSlim(1, 1)
         Private Shared ReadOnly _megaLogLock As New Object()
 
+        ''' <summary>
+        ''' Create・Share・共有リンクについて非同期で対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Async Function GetOrCreateShareLinkAsync(folderPath As String, cfg As AppConfig, onLog As Action(Of String), ct As CancellationToken, Optional lowPriority As Boolean = False) As Task(Of MegaExportResult)
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If cfg IsNot Nothing AndAlso Not cfg.IsMegaEnabled Then
+                Return New MegaExportResult() With {.Success = False, .Diagnostics = "配布モードではMEGA連携は無効です。"}
+            End If
             Dim candidates As List(Of String) = ResolveRemoteTargetCandidates(folderPath, cfg)
             Return Await GetOrCreateShareLinkByCandidatesAsync(candidates, cfg, onLog, ct, lowPriority).ConfigureAwait(False)
         End Function
@@ -203,10 +223,17 @@ Namespace Services
         ''' 特例：取込後（Import）フォルダの MEGA 共有リンクを取得します（写真情報.txt や DB には保存しません）。
         ''' </summary>
         Public Shared Async Function GetOrCreateImportShareLinkAsync(importFolderPath As String, cfg As AppConfig, onLog As Action(Of String), ct As CancellationToken, Optional lowPriority As Boolean = False) As Task(Of MegaExportResult)
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If cfg IsNot Nothing AndAlso Not cfg.IsMegaEnabled Then
+                Return New MegaExportResult() With {.Success = False, .Diagnostics = "配布モードではMEGA連携は無効です。"}
+            End If
             Dim candidates As List(Of String) = ResolveImportRemoteTargetCandidates(importFolderPath, cfg)
             Return Await GetOrCreateShareLinkByCandidatesAsync(candidates, cfg, onLog, ct, lowPriority).ConfigureAwait(False)
         End Function
 
+        ''' <summary>
+        ''' MEGA・Not・Logged・出力先が条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsMegaNotLoggedInOutput(output As String) As Boolean
             If String.IsNullOrWhiteSpace(output) Then Return False
             Return output.IndexOf("Not logged in", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
@@ -214,6 +241,9 @@ Namespace Services
                    output.IndexOf("Please login", StringComparison.OrdinalIgnoreCase) >= 0
         End Function
 
+        ''' <summary>
+        ''' MEGA・パス・Not・Found・出力先が条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsMegaPathNotFoundOutput(output As String) As Boolean
             If String.IsNullOrWhiteSpace(output) Then Return False
             Return output.IndexOf("Couldn't find", StringComparison.OrdinalIgnoreCase) >= 0 OrElse
@@ -222,6 +252,9 @@ Namespace Services
                    output.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0
         End Function
 
+        ''' <summary>
+        ''' Create・Share・共有リンク・候補一覧について非同期で対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Async Function GetOrCreateShareLinkByCandidatesAsync(candidates As List(Of String), cfg As AppConfig, onLog As Action(Of String), ct As CancellationToken, lowPriority As Boolean) As Task(Of MegaExportResult)
             Dim res As New MegaExportResult()
             Dim megaCmd As String = If(cfg IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(cfg.MegaCmdPath), cfg.MegaCmdPath, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MEGAcmd\mega-export.bat"))
@@ -306,6 +339,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Resolve・Direct・MEGA・クライアント・実行ファイルについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryResolveDirectMegaClientExe(megaCmdPath As String) As String
             Try
                 If String.IsNullOrWhiteSpace(megaCmdPath) Then Return ""
@@ -325,6 +361,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' MEGA・書き出し・プロセスについて非同期で処理を実行する。
+        ''' </summary>
         Private Shared Async Function RunMegaExportProcessAsync(megaCmdPath As String, targetArg As String, addFlag As Boolean, onLog As Action(Of String), ct As CancellationToken, lowPriority As Boolean) As Task(Of String)
             Dim safeTgt As String = targetArg.Replace("""", "")
             Dim ext As String = Path.GetExtension(megaCmdPath)
@@ -376,6 +415,7 @@ Namespace Services
                                                            While True
                                                                Dim line As String = Await proc.StandardOutput.ReadLineAsync().ConfigureAwait(False)
                                                                If line Is Nothing Then Exit While
+                                                               ' マルチスレッド競合を防ぐため排他ロックを取得する
                                                                SyncLock outputBuilder
                                                                    outputBuilder.AppendLine(line)
                                                                End SyncLock
@@ -387,6 +427,7 @@ Namespace Services
                                                            While True
                                                                Dim line As String = Await proc.StandardError.ReadLineAsync().ConfigureAwait(False)
                                                                If line Is Nothing Then Exit While
+                                                               ' マルチスレッド競合を防ぐため排他ロックを取得する
                                                                SyncLock outputBuilder
                                                                    outputBuilder.AppendLine(line)
                                                                End SyncLock
@@ -410,11 +451,15 @@ Namespace Services
             Return outputBuilder.ToString()
         End Function
 
+        ''' <summary>
+        ''' Diagについて処理内容や診断情報をログへ出力する。
+        ''' </summary>
         Private Shared Sub LogDiag(cfg As AppConfig, msg As String, onLog As Action(Of String))
             If onLog IsNot Nothing Then onLog(msg)
             AppLogger.Write("MegaService", msg)
             If cfg IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(cfg.MegaLogPath) Then
                 Try
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _megaLogLock
                         Dim dir As String = Path.GetDirectoryName(cfg.MegaLogPath)
                         If Not String.IsNullOrWhiteSpace(dir) AndAlso Not Directory.Exists(dir) Then Directory.CreateDirectory(dir)

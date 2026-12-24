@@ -39,7 +39,7 @@ export default function RepairReportTab({ totalFiles, onSelectFile, onOpenSpec }
             <span className="text-2xl font-bold text-slate-900 tabular-nums">{totalFiles || 35}</span>
             <span className="text-xs text-slate-500">ファイル</span>
           </div>
-          <div className="mt-1 text-xs text-slate-600">D:\PhotoTools\ 階層そのまま収録</div>
+          <div className="mt-1 text-xs text-slate-600">PhotoTools.Net ソリューション一式</div>
         </div>
 
         <div className="bg-white p-5">
@@ -48,7 +48,7 @@ export default function RepairReportTab({ totalFiles, onSelectFile, onOpenSpec }
             <span className="text-2xl font-bold text-slate-900 tabular-nums">{REPAIR_HISTORY.length}</span>
             <span className="text-xs text-slate-500">リビジョン</span>
           </div>
-          <div className="mt-1 text-xs text-slate-600">初期修復～実機確認までの変更履歴</div>
+          <div className="mt-1 text-xs text-slate-600">開発・機能追加・改善の変更履歴</div>
         </div>
 
         <div className="bg-white p-5">
@@ -57,7 +57,7 @@ export default function RepairReportTab({ totalFiles, onSelectFile, onOpenSpec }
             <span className="text-2xl font-bold text-emerald-700 tabular-nums">100%</span>
             <span className="text-xs text-slate-500">CRLF統一</span>
           </div>
-          <div className="mt-1 text-xs text-slate-600">.bat=CP932 / .ps1,.ini,.json=UTF-8 BOM / .vbs=ASCII</div>
+          <div className="mt-1 text-xs text-slate-600">.vb=UTF-8 / .ps1=UTF-8 BOM / .bat=CP932</div>
         </div>
 
         <div className="bg-white p-5">
@@ -78,10 +78,10 @@ export default function RepairReportTab({ totalFiles, onSelectFile, onOpenSpec }
             <BookOpen className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
             <div>
               <span className="font-bold">
-                全体詳細仕様・図解を公開中（最新 {REPAIR_HISTORY[0]?.rev ?? 'REV-69'} 反映済）：
+                全体仕様を公開中（最新 {REPAIR_HISTORY[0]?.rev ?? 'v1.9.8.0'} 反映済）：
               </span>
               <span className="text-emerald-900">
-                ツール関係性フローチャート・起動分岐・Step1〜5データフロー・フォルダ階層・各モジュール仕様を確認できます。
+                配布モード仕様・Step 1〜7 ワークフロー・22列台帳・SQLite DB 構成を確認できます。
               </span>
             </div>
           </div>
@@ -90,7 +90,7 @@ export default function RepairReportTab({ totalFiles, onSelectFile, onOpenSpec }
             onClick={onOpenSpec}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-900 text-white hover:bg-emerald-800 whitespace-nowrap shrink-0"
           >
-            <span>全体仕様・図解を開く</span>
+            <span>全体仕様を開く</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </section>
@@ -180,7 +180,7 @@ export default function RepairReportTab({ totalFiles, onSelectFile, onOpenSpec }
 
       <section className="bg-white border border-slate-200">
         <div className="px-5 py-3.5 border-b border-slate-200">
-          <h3 className="text-sm font-semibold text-slate-900">刷新されたモジュール結合テスト対象（RunTestManager.bat）</h3>
+          <h3 className="text-sm font-semibold text-slate-900">自動テスト検証領域（PhotoTools.Tests）</h3>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200">
           {TEST_MODULES.map((mod, index) => (

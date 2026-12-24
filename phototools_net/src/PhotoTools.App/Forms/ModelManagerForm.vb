@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 ModelManagerForm.vb
+'   SQLite 上の被写体（モデル）マスタ・別名統合・Xアカウント・撮影履歴・送付履歴を管理・編集する被写体管理画面。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -16,6 +20,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' SQLite 上の被写体（モデル）マスタ・別名統合・Xアカウント・撮影履歴・送付履歴を管理・編集する被写体管理画面。
+    ''' </summary>
     Public Class ModelManagerForm
 
         Private ReadOnly _cfg As AppConfig
@@ -23,17 +30,27 @@ Namespace Forms
         Private _selectedModel As DbModelRecord = Nothing
         Private _isLoading As Boolean = False
 
+        ''' <summary>
+        ''' ModelManagerForm のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' ModelManagerForm のインスタンスを初期化する（引数: cfg）。
+        ''' </summary>
         Public Sub New(cfg As AppConfig)
             _cfg = If(cfg, ConfigService.Load())
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' ModelManagerForm 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Async Sub ModelManagerForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+            Me.Text = If(_cfg IsNot Nothing, _cfg.FormatWindowTitle("PhotoTools モデル管理・名寄せ"), "PhotoTools モデル管理・名寄せ")
             HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicLedgerModels)
             If pnlHeader IsNot Nothing AndAlso btnNewModel IsNot Nothing AndAlso pnlHeader.Controls("btnContextHelp") Is Nothing Then
                 If lblSubtitle IsNot Nothing Then
@@ -46,9 +63,13 @@ Namespace Forms
                 pnlHeader.Controls.Add(btnHelp)
             End If
             ConfigureGrids()
+            UiToolTipService.Attach(Me)
             Await ReloadModelsAsync()
         End Sub
 
+        ''' <summary>
+        ''' Gridsについて設定値を構成・適用する。
+        ''' </summary>
         Private Sub ConfigureGrids()
             ' モデル一覧グリッド
             dgvModels.Columns.Clear()
@@ -102,6 +123,9 @@ Namespace Forms
             dgvDeliveryLogs.Columns.Add(New DataGridViewTextBoxColumn() With {.Name = "colDMemo", .HeaderText = "メモ", .AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill})
         End Sub
 
+        ''' <summary>
+        ''' モデル一覧について非同期で最新の状態を再読み込みして更新する。
+        ''' </summary>
         Private Async Function ReloadModelsAsync(Optional selectModelId As Long = 0L) As Task
             If _isLoading Then Return
             _isLoading = True
@@ -111,6 +135,7 @@ Namespace Forms
             Try
                 Dim kw As String = If(txtSearch.Text, "").Trim()
                 Dim cfgRef As AppConfig = _cfg
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim loaded As List(Of DbModelRecord) = Await Task.Run(Function()
                                                                          DbMigrationService.EnsureInitializedAndMigrated(cfgRef)
                                                                          Return ModelRepository.GetAllModels(cfgRef, kw)
@@ -128,6 +153,9 @@ Namespace Forms
             End Try
         End Function
 
+        ''' <summary>
+        ''' モデル（被写体）・一覧グリッドについて画面要素やプレビューを描画する。
+        ''' </summary>
         Private Sub RenderModelGrid(Optional selectModelId As Long = 0L)
             dgvModels.SuspendLayout()
             Try
@@ -172,6 +200,9 @@ Namespace Forms
             LoadSelectedModelDetails()
         End Sub
 
+        ''' <summary>
+        ''' 詳細・表示について内容や選択状態をクリアする。
+        ''' </summary>
         Private Sub ClearDetailView()
             lblSelectedModelName.Text = "（モデルが選択されていません）"
             lblSelectedModelStats.Text = ""
@@ -189,6 +220,9 @@ Namespace Forms
             UpdateDeliveryLogButtons()
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・モデル（被写体）・Detailsについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadSelectedModelDetails()
             If dgvModels.CurrentRow Is Nothing Then
                 _selectedModel = Nothing
@@ -265,6 +299,9 @@ Namespace Forms
             UpdateDeliveryLogButtons()
         End Sub
 
+        ''' <summary>
+        ''' モデル（被写体）・X（旧Twitter）・URLについて対象パスや設定値を解決する（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function ResolveModelXUrl(m As DbModelRecord) As String
             If m Is Nothing Then Return ""
             If Not String.IsNullOrWhiteSpace(m.XUrl) Then Return m.XUrl.Trim()
@@ -272,6 +309,9 @@ Namespace Forms
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 安全・Web・URLが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsSafeWebUrl(urlText As String) As Boolean
             If String.IsNullOrWhiteSpace(urlText) Then Return False
             Dim uriObj As Uri = Nothing
@@ -280,6 +320,9 @@ Namespace Forms
                    String.Equals(uriObj.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
         End Function
 
+        ''' <summary>
+        ''' Web・URLについて対象フォルダ・画面・外部ツールを開く（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub OpenWebUrl(urlText As String, label As String)
             If Not IsSafeWebUrl(urlText) Then
                 MessageBox.Show(Me, label & " が有効なURL（http/https）ではありません。", "URL確認", MessageBoxButtons.OK, MessageBoxIcon.Information)
@@ -293,16 +336,25 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・履歴・項目について対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetSelectedHistoryItem() As DbModelHistoryItem
             If dgvHistory.CurrentRow Is Nothing Then Return Nothing
             Return TryCast(dgvHistory.CurrentRow.Tag, DbModelHistoryItem)
         End Function
 
+        ''' <summary>
+        ''' 選択中項目・送付履歴・ログについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetSelectedDeliveryLog() As DbDeliveryLogRecord
             If dgvDeliveryLogs.CurrentRow Is Nothing Then Return Nothing
             Return TryCast(dgvDeliveryLogs.CurrentRow.Tag, DbDeliveryLogRecord)
         End Function
 
+        ''' <summary>
+        ''' 履歴・Buttonsについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateHistoryButtons()
             Dim h As DbModelHistoryItem = GetSelectedHistoryItem()
             Dim hasDev As Boolean = (h IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(h.DevPath) AndAlso Directory.Exists(h.DevPath))
@@ -314,6 +366,9 @@ Namespace Forms
             btnHistLaunchComposer.Enabled = (hasDev OrElse hasImp OrElse hasRaw)
         End Sub
 
+        ''' <summary>
+        ''' 送付履歴・ログ・Buttonsについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateDeliveryLogButtons()
             Dim dl As DbDeliveryLogRecord = GetSelectedDeliveryLog()
             Dim hasUrl As Boolean = (dl IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(dl.Url))
@@ -321,6 +376,9 @@ Namespace Forms
             btnLogOpenUrl.Enabled = (hasUrl AndAlso IsSafeWebUrl(dl.Url))
         End Sub
 
+        ''' <summary>
+        ''' Preferred・履歴・フォルダについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Shared Function ResolvePreferredHistoryFolder(h As DbModelHistoryItem) As String
             If h Is Nothing Then Return ""
             If Not String.IsNullOrWhiteSpace(h.DevPath) AndAlso Directory.Exists(h.DevPath) Then Return h.DevPath
@@ -332,20 +390,32 @@ Namespace Forms
         ' ====================================================================
         ' イベントハンドラ
         ' ====================================================================
+        ''' <summary>
+        ''' 検索（txtSearch）の入力テキスト変更時イベントを処理する。
+        ''' </summary>
         Private Async Sub txtSearch_TextChanged(sender As Object, e As EventArgs) Handles txtSearch.TextChanged
             Dim keepId As Long = If(_selectedModel IsNot Nothing, _selectedModel.Id, 0L)
             Await ReloadModelsAsync(keepId)
         End Sub
 
+        ''' <summary>
+        ''' Clear・検索（btnClearSearch）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClearSearch_Click(sender As Object, e As EventArgs) Handles btnClearSearch.Click
             txtSearch.Text = ""
         End Sub
 
+        ''' <summary>
+        ''' Reload（btnReload）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnReload_Click(sender As Object, e As EventArgs) Handles btnReload.Click
             Dim keepId As Long = If(_selectedModel IsNot Nothing, _selectedModel.Id, 0L)
             Await ReloadModelsAsync(keepId)
         End Sub
 
+        ''' <summary>
+        ''' ModelManagerForm 画面でのキーボードショートカット操作を処理する。
+        ''' </summary>
         Private Async Sub ModelManagerForm_KeyDown(sender As Object, e As KeyEventArgs) Handles MyBase.KeyDown
             If e.KeyCode = Keys.F5 Then
                 e.Handled = True
@@ -354,24 +424,39 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' モデル一覧（dgvModels）の選択行変更時イベントを処理する。
+        ''' </summary>
         Private Sub dgvModels_SelectionChanged(sender As Object, e As EventArgs) Handles dgvModels.SelectionChanged
             If _isLoading Then Return
             LoadSelectedModelDetails()
         End Sub
 
+        ''' <summary>
+        ''' 履歴（dgvHistory）の選択行変更時イベントを処理する。
+        ''' </summary>
         Private Sub dgvHistory_SelectionChanged(sender As Object, e As EventArgs) Handles dgvHistory.SelectionChanged
             UpdateHistoryButtons()
         End Sub
 
+        ''' <summary>
+        ''' 送付履歴・Logs（dgvDeliveryLogs）の選択行変更時イベントを処理する。
+        ''' </summary>
         Private Sub dgvDeliveryLogs_SelectionChanged(sender As Object, e As EventArgs) Handles dgvDeliveryLogs.SelectionChanged
             UpdateDeliveryLogButtons()
         End Sub
 
+        ''' <summary>
+        ''' Open・モデル（被写体）・X（旧Twitter）（btnOpenModelX）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenModelX_Click(sender As Object, e As EventArgs) Handles btnOpenModelX.Click
             If _selectedModel Is Nothing Then Return
             OpenWebUrl(ResolveModelXUrl(_selectedModel), "Xプロフィール")
         End Sub
 
+        ''' <summary>
+        ''' Save・プロファイル（btnSaveProfile）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnSaveProfile_Click(sender As Object, e As EventArgs) Handles btnSaveProfile.Click
             If _selectedModel Is Nothing Then Return
             Dim nm As String = txtEditName.Text.Trim()
@@ -390,6 +475,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Add・別名（btnAddAlias）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnAddAlias_Click(sender As Object, e As EventArgs) Handles btnAddAlias.Click
             If _selectedModel Is Nothing Then Return
             Dim an As String = txtAliasName.Text.Trim()
@@ -408,6 +496,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Delete・別名（btnDeleteAlias）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnDeleteAlias_Click(sender As Object, e As EventArgs) Handles btnDeleteAlias.Click
             If _selectedModel Is Nothing OrElse dgvAliases.CurrentRow Is Nothing Then Return
             Dim al As DbModelAliasRecord = TryCast(dgvAliases.CurrentRow.Tag, DbModelAliasRecord)
@@ -421,6 +512,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 新規・モデル（被写体）（btnNewModel）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnNewModel_Click(sender As Object, e As EventArgs) Handles btnNewModel.Click
             Using dlg As New Form()
                 dlg.Text = "新規モデル登録"
@@ -456,6 +550,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Merge・モデル一覧（btnMergeModels）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnMergeModels_Click(sender As Object, e As EventArgs) Handles btnMergeModels.Click
             Dim allModels As List(Of DbModelRecord) = ModelRepository.GetAllModels(_cfg)
             If allModels.Count < 2 Then
@@ -530,18 +627,27 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Hist・Open・現像後（btnHistOpenDev）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnHistOpenDev_Click(sender As Object, e As EventArgs) Handles btnHistOpenDev.Click
             Dim h As DbModelHistoryItem = GetSelectedHistoryItem()
             If h Is Nothing OrElse String.IsNullOrWhiteSpace(h.DevPath) OrElse Not Directory.Exists(h.DevPath) Then Return
             Process.Start(New ProcessStartInfo("explorer.exe", """" & h.DevPath & """") With {.UseShellExecute = True})
         End Sub
 
+        ''' <summary>
+        ''' Hist・Open・取込元（btnHistOpenImport）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnHistOpenImport_Click(sender As Object, e As EventArgs) Handles btnHistOpenImport.Click
             Dim h As DbModelHistoryItem = GetSelectedHistoryItem()
             If h Is Nothing OrElse String.IsNullOrWhiteSpace(h.ImportPath) OrElse Not Directory.Exists(h.ImportPath) Then Return
             Process.Start(New ProcessStartInfo("explorer.exe", """" & h.ImportPath & """") With {.UseShellExecute = True})
         End Sub
 
+        ''' <summary>
+        ''' Hist・Launch・エディタ（btnHistLaunchEditor）のクリック時イベントを処理する（PhotoInfoEditorForm を開く）。
+        ''' </summary>
         Private Async Sub btnHistLaunchEditor_Click(sender As Object, e As EventArgs) Handles btnHistLaunchEditor.Click
             Dim h As DbModelHistoryItem = GetSelectedHistoryItem()
             Dim folder As String = ResolvePreferredHistoryFolder(h)
@@ -553,6 +659,9 @@ Namespace Forms
             Await ReloadModelsAsync(keepId)
         End Sub
 
+        ''' <summary>
+        ''' Hist・Launch・送付メッセージ作成（btnHistLaunchComposer）のクリック時イベントを処理する（MessageComposerForm を開く）。
+        ''' </summary>
         Private Async Sub btnHistLaunchComposer_Click(sender As Object, e As EventArgs) Handles btnHistLaunchComposer.Click
             Dim h As DbModelHistoryItem = GetSelectedHistoryItem()
             Dim folder As String = ResolvePreferredHistoryFolder(h)
@@ -564,6 +673,9 @@ Namespace Forms
             Await ReloadModelsAsync(keepId)
         End Sub
 
+        ''' <summary>
+        ''' ログ・Copy・URL（btnLogCopyUrl）のクリック時イベントを処理する（クリップボード操作を行う）。
+        ''' </summary>
         Private Sub btnLogCopyUrl_Click(sender As Object, e As EventArgs) Handles btnLogCopyUrl.Click
             Dim dl As DbDeliveryLogRecord = GetSelectedDeliveryLog()
             If dl Is Nothing OrElse String.IsNullOrWhiteSpace(dl.Url) Then Return
@@ -575,12 +687,18 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' ログ・Open・URL（btnLogOpenUrl）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnLogOpenUrl_Click(sender As Object, e As EventArgs) Handles btnLogOpenUrl.Click
             Dim dl As DbDeliveryLogRecord = GetSelectedDeliveryLog()
             If dl Is Nothing Then Return
             OpenWebUrl(dl.Url, "送付URL")
         End Sub
 
+        ''' <summary>
+        ''' 送付履歴・Logs（dgvDeliveryLogs）のセルのダブルクリック時イベントを処理する（クリップボード操作を行う）。
+        ''' </summary>
         Private Sub dgvDeliveryLogs_CellDoubleClick(sender As Object, e As DataGridViewCellEventArgs) Handles dgvDeliveryLogs.CellDoubleClick
             If e.RowIndex < 0 Then Return
             Dim dl As DbDeliveryLogRecord = GetSelectedDeliveryLog()

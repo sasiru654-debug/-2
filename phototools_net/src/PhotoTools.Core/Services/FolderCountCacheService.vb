@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 FolderCountCacheService.vb
+'   各日付フォルダのファイル枚数・RAW枚数・送付状況・ズレ件数をキャッシュし、マスター画面一覧表示を高速化するキャッシュサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -14,9 +18,15 @@ Namespace Services
     ''' フォルダごとの 取込元 / RAW / 現像後 写真枚数キャッシュ計算・更新サービス。
     ''' </summary>
     Public NotInheritable Class FolderCountCacheService
+        ''' <summary>
+        ''' 静的ユーティリティクラス FolderCountCacheService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' 取込元・ファイル群・フォルダについて対象件数を集計する。
+        ''' </summary>
         Public Shared Function CountImportFilesInFolder(folderPath As String, cfg As AppConfig) As Integer
             If String.IsNullOrWhiteSpace(folderPath) OrElse cfg Is Nothing OrElse Not Directory.Exists(folderPath) Then Return 0
             Dim cnt As Integer = 0
@@ -33,6 +43,9 @@ Namespace Services
             Return cnt
         End Function
 
+        ''' <summary>
+        ''' RAW・ファイル群・フォルダについて対象件数を集計する。
+        ''' </summary>
         Public Shared Function CountRawFilesInFolder(folderPath As String, cfg As AppConfig) As Integer
             If String.IsNullOrWhiteSpace(folderPath) OrElse cfg Is Nothing OrElse Not Directory.Exists(folderPath) Then Return 0
             Dim cnt As Integer = 0
@@ -48,6 +61,9 @@ Namespace Services
             Return cnt
         End Function
 
+        ''' <summary>
+        ''' 画像・ファイル群・フォルダについて対象件数を集計する。
+        ''' </summary>
         Public Shared Function CountImageFilesInFolder(folderPath As String, cfg As AppConfig) As Integer
             If String.IsNullOrWhiteSpace(folderPath) OrElse cfg Is Nothing OrElse Not Directory.Exists(folderPath) Then Return 0
             Dim cnt As Integer = 0
@@ -85,6 +101,9 @@ Namespace Services
             Return CountFilesInTreeCore(dateFolderPath, cfg, countImages:=True, countRaws:=False)
         End Function
 
+        ''' <summary>
+        ''' ファイル群・フォルダツリー・コアについて対象件数を集計する。
+        ''' </summary>
         Private Shared Function CountFilesInTreeCore(rootFolderPath As String, cfg As AppConfig, countImages As Boolean, countRaws As Boolean) As Integer
             If String.IsNullOrWhiteSpace(rootFolderPath) OrElse cfg Is Nothing OrElse Not Directory.Exists(rootFolderPath) Then Return 0
             Dim total As Integer = 0
@@ -176,6 +195,7 @@ Namespace Services
                         End Using
                     End Using
 
+                    ' DB更新の整合性を保つためトランザクションを開始する
                     Using tx As SqliteTransaction = conn.BeginTransaction()
                         For Each item In rows
                             Dim fid As Long = item.Item1
@@ -350,6 +370,7 @@ Namespace Services
 
                     If targetRows.Count = 0 Then Return
 
+                    ' DB更新の整合性を保つためトランザクションを開始する
                     Using tx As SqliteTransaction = conn.BeginTransaction()
                         For Each item In targetRows
                             Dim fid As Long = item.Item1
@@ -404,6 +425,9 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 既存・撮影日・パスについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Shared Function ResolveExistingDatePath(existingPath As String,
                                                         stage As PhotoStage,
                                                         rootKind As String,

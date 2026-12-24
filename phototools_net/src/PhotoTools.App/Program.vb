@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 Program.vb
+'   PhotoTools 本体のエントリポイント。コマンドライン引数解析（通常起動・フォルダ指定・設定・アンインストール等）、初回ウィザード表示、グローバル例外捕捉を担う。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -15,8 +19,14 @@ Imports PhotoTools.Core.Infrastructure
 Imports PhotoTools.Core.Models
 Imports PhotoTools.Core.Services
 
+''' <summary>
+''' PhotoTools 本体のエントリポイント。コマンドライン引数解析（通常起動・フォルダ指定・設定・アンインストール等）、初回ウィザード表示、グローバル例外捕捉を担う。
+''' </summary>
 Public Module Program
 
+    ''' <summary>
+    ''' アプリケーションのエントリポイント。起動引数解析・初期設定確認・メイン画面起動を行う。
+    ''' </summary>
     <STAThread()>
     Public Sub Main(args As String())
         Application.SetHighDpiMode(HighDpiMode.SystemAware)
@@ -42,40 +52,29 @@ Public Module Program
                                                         cfg.LogDir,
                                                         If(args IsNot Nothing AndAlso args.Length > 0, String.Join(" ", args), "(なし)")), "INFO")
 
-        ' ClickOnce 更新で実行パスが変化した場合、有効なOS連携（右クリック / SendTo / プロトコル）を自動再同期
-        ' ただし既に通常インストール版（D:\PhotoTools 等）が存在する場合は、旧ClickOnce誤起動による連携先の上書きを防止
-        Dim skipOsSyncBecauseStandardInstalled As Boolean = False
-        If ConfigService.IsClickOnceExecution() Then
-            Dim stdInstall As ExistingInstallInfo = SingleFileInstallerService.DetectExistingInstall(
-                New InstallerPackageMetadata() With {
-                    .AppId = SingleFileInstallerService.AppIdPhotoTools,
-                    .TargetKind = "App",
-                    .MainExeName = "PhotoTools.exe"
-                })
-            If stdInstall.IsInstalled AndAlso Not SingleFileInstallerService.IsClickOncePath(stdInstall.InstallDir) Then
-                skipOsSyncBecauseStandardInstalled = True
-                AppLogger.Write("PhotoTools.App", "通常インストール版を検出したため、旧ClickOnce起動からのOS連携上書きをスキップ: " & stdInstall.InstallDir, "INFO")
-            End If
-        End If
-        If Not skipOsSyncBecauseStandardInstalled Then
-            InstallStateService.SyncRegistrationsIfUpdated(Application.ExecutablePath)
-        End If
+        ' 実行パスやアイコン定義が変化した場合、有効なOS連携（右クリック / SendTo / プロトコル）を自動再同期
+        InstallStateService.SyncRegistrationsIfUpdated(Application.ExecutablePath)
 
         Dim isMaintenanceExitArg As Boolean = (args IsNot Nothing AndAlso args.Any(Function(x)
                                                                                         Dim lx As String = If(x, "").Trim().ToLowerInvariant()
                                                                                         Return lx = "--uninstall" OrElse lx = "--exit-resident"
                                                                                     End Function))
+        Dim isSilentStartupArg As Boolean = (args IsNot Nothing AndAlso args.Any(Function(x)
+                                                                                     Dim lx As String = If(x, "").Trim().ToLowerInvariant()
+                                                                                     Return lx = "--tray" OrElse lx = "--startup"
+                                                                                 End Function))
         If Not isMaintenanceExitArg Then
             InitializeSqliteInBackground(cfg)
-        End If
-
-        If args Is Nothing OrElse args.Length = 0 Then
-            If ConfigService.IsClickOnceExecution() AndAlso Not InstallStateService.LoadState().SetupCompleted Then
-                Using setupDlg As New FirstRunSetupDialog(cfg)
-                    setupDlg.ShowDialog()
+            ' 初回機能選択ウィザードは配布モード時のみ表示（通常モードは常にフル機能）
+            If Not isSilentStartupArg AndAlso cfg.IsDistributionMode AndAlso Not cfg.FeatureProfileInitialized Then
+                Using featureDlg As New FeatureSetupWizardDialog(cfg, isReopenFromSettings:=False, saveImmediately:=True)
+                    featureDlg.ShowDialog()
                 End Using
                 cfg = ConfigService.Load()
             End If
+        End If
+
+        If args Is Nothing OrElse args.Length = 0 Then
             AppWindowManager.RunResidentHost(cfg, showMasterOnStart:=True)
             Return
         End If
@@ -196,10 +195,16 @@ Public Module Program
         Select Case mode
             Case "uninstall"
                 Dim verObj As Version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version
-                Dim verStr As String = If(verObj IsNot Nothing, PhotoTools.Core.Services.GitHubUpdateService.FormatVersionShort(verObj), "1.5.1.0")
+                Dim verStr As String = If(verObj IsNot Nothing, PhotoTools.Core.Services.GitHubUpdateService.FormatVersionShort(verObj), "1.9.8.0")
+                Dim uninstallAppId As String = If(cfg.IsEditionLockedThirdParty,
+                                                  SingleFileInstallerService.AppIdPhotoToolsPublic,
+                                                  SingleFileInstallerService.AppIdPhotoTools)
+                Dim uninstallDisplayName As String = If(cfg.IsEditionLockedThirdParty,
+                                                        "PhotoTools (配布版)",
+                                                        "PhotoTools")
                 UninstallConfirmDialog.RunInteractiveOrQuiet(
-                    SingleFileInstallerService.AppIdPhotoTools,
-                    "PhotoTools (VB.NET版)",
+                    uninstallAppId,
+                    uninstallDisplayName,
                     verStr,
                     quietUninstall)
             Case "settings"
@@ -257,6 +262,9 @@ Public Module Program
         End Select
     End Sub
 
+    ''' <summary>
+    ''' Route・フォルダ・Launchに関する処理を実行する。
+    ''' </summary>
     Private Sub RouteFolderLaunch(folderPath As String, forceEditor As Boolean, cfg As AppConfig)
         If String.IsNullOrWhiteSpace(folderPath) Then
             AppWindowManager.RunResidentHost(cfg, showMasterOnStart:=True)
@@ -276,6 +284,9 @@ Public Module Program
         End If
     End Sub
 
+    ''' <summary>
+    ''' Protocol・Uriについてイベントまたは要求を処理する（外部アプリまたはエクスプローラーを起動・エラー時はログ記録）。
+    ''' </summary>
     Private Sub HandleProtocolUri(rawUri As String, cfg As AppConfig)
         If String.IsNullOrWhiteSpace(rawUri) Then
             AppWindowManager.RunResidentHost(cfg, showMasterOnStart:=True)
@@ -314,6 +325,9 @@ Public Module Program
         End Try
     End Sub
 
+    ''' <summary>
+    ''' SQLite・バックグラウンドについて初期化して構築する（エラー時はログ記録）。
+    ''' </summary>
     Private Sub InitializeSqliteInBackground(cfg As AppConfig)
         Task.Run(Sub()
                      Try

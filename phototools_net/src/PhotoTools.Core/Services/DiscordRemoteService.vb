@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 DiscordRemoteService.vb
+'   Discord Bot API（Webhook / REST / Gateway）による処理完了通知およびスマホからの遠隔電源操作（シャットダウン・スリープ・キャンセル）を担うサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -16,6 +20,9 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' Discord インタラクティブメッセージのボタンスタイル列挙型。
+    ''' </summary>
     Public Enum DiscordButtonStyle
         Primary = 1
         Secondary = 2
@@ -23,14 +30,23 @@ Namespace Services
         Danger = 4
     End Enum
 
+    ''' <summary>
+    ''' Discord・ボタン・Spec（DiscordButtonSpec）を表すクラス。
+    ''' </summary>
     Public Class DiscordButtonSpec
         Public Property ActionId As String = ""
         Public Property Label As String = ""
         Public Property Style As DiscordButtonStyle = DiscordButtonStyle.Secondary
 
+        ''' <summary>
+        ''' DiscordButtonSpec のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
         End Sub
 
+        ''' <summary>
+        ''' DiscordButtonSpec のインスタンスを初期化する（引数: actionId、label、style）。
+        ''' </summary>
         Public Sub New(actionId As String, label As String, style As DiscordButtonStyle)
             Me.ActionId = If(actionId, "")
             Me.Label = If(label, "")
@@ -38,6 +54,9 @@ Namespace Services
         End Sub
     End Class
 
+    ''' <summary>
+    ''' Discord・Bot・写真情報（DiscordBotInfo）を表すクラス。
+    ''' </summary>
     Public Class DiscordBotInfo
         Public Property Success As Boolean = False
         Public Property BotId As String = ""
@@ -45,12 +64,18 @@ Namespace Services
         Public Property ErrorMessage As String = ""
     End Class
 
+    ''' <summary>
+    ''' Discord・送付メッセージ・Send・結果（DiscordMessageSendResult）を表すクラス。
+    ''' </summary>
     Public Class DiscordMessageSendResult
         Public Property Success As Boolean = False
         Public Property MessageId As String = ""
         Public Property ErrorMessage As String = ""
     End Class
 
+    ''' <summary>
+    ''' Discord・Interaction・結果（DiscordInteractionResult）を表すクラス。
+    ''' </summary>
     Public Class DiscordInteractionResult
         Public Property ActionId As String = ""
         Public Property UserId As String = ""
@@ -65,6 +90,9 @@ Namespace Services
     ''' Discord Bot API v10 REST 呼び出し・DPAPI トークン暗号化保存・招待URL生成サービス
     ''' </summary>
     Public NotInheritable Class DiscordRemoteService
+        ''' <summary>
+        ''' 静的ユーティリティクラス DiscordRemoteService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -72,6 +100,9 @@ Namespace Services
         Private Shared ReadOnly TokenEntropy As Byte() = Encoding.UTF8.GetBytes("PhotoTools.DiscordBot.DPAPI.v1")
         Private Shared ReadOnly _http As HttpClient = CreateHttpClient()
 
+        ''' <summary>
+        ''' HTTP通信・クライアントについて新規に生成する。
+        ''' </summary>
         Private Shared Function CreateHttpClient() As HttpClient
             Dim client As New HttpClient()
             client.Timeout = TimeSpan.FromSeconds(20)
@@ -81,12 +112,18 @@ Namespace Services
 
 #Region "DPAPI Token Storage"
 
+        ''' <summary>
+        ''' Bot・トークンについて対象を保持・存在するかどうかを判定する。
+        ''' </summary>
         Public Shared Function HasBotToken(cfg As AppConfig) As Boolean
             If cfg Is Nothing Then Return False
             Dim p As String = cfg.DiscordBotTokenPath
             Return Not String.IsNullOrWhiteSpace(p) AndAlso File.Exists(p)
         End Function
 
+        ''' <summary>
+        ''' Bot・トークンについて読み込み、画面または内部状態へ反映する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function LoadBotToken(cfg As AppConfig) As String
             If cfg Is Nothing Then Return ""
             Dim p As String = cfg.DiscordBotTokenPath
@@ -102,6 +139,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Bot・トークンについて現在の内容を保存する。
+        ''' </summary>
         Public Shared Sub SaveBotToken(cfg As AppConfig, rawToken As String)
             If cfg Is Nothing Then Throw New ArgumentNullException(NameOf(cfg))
             Dim clean As String = If(rawToken, "").Trim()
@@ -118,6 +158,9 @@ Namespace Services
             File.WriteAllBytes(p, cipher)
         End Sub
 
+        ''' <summary>
+        ''' Bot・トークンについて対象を削除する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Sub DeleteBotToken(cfg As AppConfig)
             If cfg Is Nothing Then Return
             Dim p As String = cfg.DiscordBotTokenPath
@@ -130,6 +173,9 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Redact・トークンに関する処理を実行する。
+        ''' </summary>
         Public Shared Function RedactToken(text As String, Optional token As String = "") As String
             Dim s As String = If(text, "")
             If Not String.IsNullOrWhiteSpace(token) Then
@@ -142,14 +188,23 @@ Namespace Services
 
 #Region "Custom ID & Invite URL"
 
+        ''' <summary>
+        ''' Generate・セッション・Nonceに関する処理を実行する。
+        ''' </summary>
         Public Shared Function GenerateSessionNonce() As String
             Return Guid.NewGuid().ToString("N").Substring(0, 12)
         End Function
 
+        ''' <summary>
+        ''' カスタム・Idについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildCustomId(sessionNonce As String, actionId As String) As String
             Return "pt:" & If(sessionNonce, "").Trim() & ":" & If(actionId, "").Trim()
         End Function
 
+        ''' <summary>
+        ''' Bot・Invite・URLについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Public Shared Function BuildBotInviteUrl(clientId As String) As String
             Dim id As String = If(clientId, "").Trim()
             If String.IsNullOrWhiteSpace(id) Then Return ""
@@ -161,6 +216,9 @@ Namespace Services
 
 #Region "REST API v10"
 
+        ''' <summary>
+        ''' Bot・トークンについて非同期で入力値や前提条件の妥当性を検証する。
+        ''' </summary>
         Public Shared Async Function ValidateBotTokenAsync(token As String, Optional ct As CancellationToken = Nothing) As Task(Of DiscordBotInfo)
             Dim res As New DiscordBotInfo()
             Dim cleanToken As String = If(token, "").Trim()
@@ -196,6 +254,9 @@ Namespace Services
             Return res
         End Function
 
+        ''' <summary>
+        ''' 送付メッセージ・Buttonsについて非同期でメッセージまたは通知を送信する。
+        ''' </summary>
         Public Shared Async Function SendMessageWithButtonsAsync(token As String,
                                                                  channelId As String,
                                                                  content As String,
@@ -244,6 +305,9 @@ Namespace Services
             Return res
         End Function
 
+        ''' <summary>
+        ''' 送付メッセージについて非同期で状態を最新の内容へ更新する。
+        ''' </summary>
         Public Shared Async Function UpdateMessageAsync(token As String,
                                                         channelId As String,
                                                         messageId As String,
@@ -279,6 +343,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Respond・更新・送付メッセージに関する非同期で処理を実行する。
+        ''' </summary>
         Public Shared Async Function RespondUpdateMessageAsync(interactionId As String,
                                                                interactionToken As String,
                                                                newContent As String,
@@ -313,6 +380,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Respond・Ephemeralに関する非同期で処理を実行する。
+        ''' </summary>
         Public Shared Async Function RespondEphemeralAsync(interactionId As String,
                                                            interactionToken As String,
                                                            message As String,
@@ -345,6 +415,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Components・ペイロードについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Function BuildComponentsPayload(sessionNonce As String, buttons As IReadOnlyList(Of DiscordButtonSpec)) As List(Of Object)
             Dim rows As New List(Of Object)()
             If buttons Is Nothing OrElse buttons.Count = 0 Then Return rows
@@ -378,6 +451,9 @@ Namespace Services
             Return rows
         End Function
 
+        ''' <summary>
+        ''' JSON・文字列について対象の値または情報を取得する。
+        ''' </summary>
         Friend Shared Function GetJsonString(el As JsonElement, propName As String) As String
             Dim child As JsonElement
             If el.ValueKind = JsonValueKind.Object AndAlso el.TryGetProperty(propName, child) AndAlso child.ValueKind = JsonValueKind.String Then
@@ -386,6 +462,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Truncate・エラーに関する処理を実行する。
+        ''' </summary>
         Private Shared Function TruncateError(body As String) As String
             Dim s As String = If(body, "").Replace(ControlChars.Cr, " "c).Replace(ControlChars.Lf, " "c).Trim()
             If s.Length > 180 Then Return s.Substring(0, 180) & "..."
@@ -421,11 +500,17 @@ Namespace Services
         Private _loopTask As Task = Nothing
         Private _disposed As Boolean = False
 
+        ''' <summary>
+        ''' DiscordRemoteSession のインスタンスを初期化する（引数: botToken、allowedUserId）。
+        ''' </summary>
         Public Sub New(botToken As String, allowedUserId As String)
             _botToken = If(botToken, "").Trim()
             _allowedUserId = If(allowedUserId, "").Trim()
         End Sub
 
+        ''' <summary>
+        ''' Wait・Readyについて非同期で処理・監視・タイマーを開始する。
+        ''' </summary>
         Public Async Function StartAndWaitReadyAsync(Optional timeoutMs As Integer = 15000,
                                                      Optional externalCt As CancellationToken = Nothing) As Task(Of Boolean)
             If String.IsNullOrWhiteSpace(_botToken) Then Return False
@@ -448,6 +533,7 @@ Namespace Services
         ''' </summary>
         Public Function ExpectAction(sessionNonce As String, expiresUtc As DateTime) As Task(Of DiscordInteractionResult)
             Dim tcs As New TaskCompletionSource(Of DiscordInteractionResult)(TaskCreationOptions.RunContinuationsAsynchronously)
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 If _pendingActionTcs IsNot Nothing AndAlso Not _pendingActionTcs.Task.IsCompleted Then
                     _pendingActionTcs.TrySetCanceled()
@@ -459,7 +545,11 @@ Namespace Services
             Return tcs.Task
         End Function
 
+        ''' <summary>
+        ''' Expected・アクションについて内容や選択状態をクリアする。
+        ''' </summary>
         Public Sub ClearExpectedAction()
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 _expectedNonce = ""
                 _expiresUtc = DateTime.MinValue
@@ -470,12 +560,16 @@ Namespace Services
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' Gateway接続・Supervisor・Loopに関する非同期で処理を実行する。
+        ''' </summary>
         Private Async Function GatewaySupervisorLoopAsync(ct As CancellationToken) As Task
             While Not ct.IsCancellationRequested
                 Dim ws As New ClientWebSocket()
                 Dim hbCts As New CancellationTokenSource()
                 Dim shouldExit As Boolean = False
                 Try
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _syncLock
                         _ws = ws
                     End SyncLock
@@ -492,6 +586,7 @@ Namespace Services
                         hbCts.Dispose()
                     Catch
                     End Try
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _syncLock
                         If _ws Is ws Then _ws = Nothing
                     End SyncLock
@@ -522,6 +617,9 @@ Namespace Services
             _readyTcs.TrySetResult(False)
         End Function
 
+        ''' <summary>
+        ''' Receive・Loopに関する非同期で処理を実行する。
+        ''' </summary>
         Private Async Function ReceiveLoopAsync(ws As ClientWebSocket,
                                                 hbCts As CancellationTokenSource,
                                                 ct As CancellationToken) As Task
@@ -593,6 +691,9 @@ Namespace Services
             End While
         End Function
 
+        ''' <summary>
+        ''' Receive・完全・文字列・送付メッセージに関する非同期で処理を実行する。
+        ''' </summary>
         Private Shared Async Function ReceiveFullTextMessageAsync(ws As ClientWebSocket,
                                                                   buffer As Byte(),
                                                                   ct As CancellationToken) As Task(Of String)
@@ -614,6 +715,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' ハートビート・Loopに関する非同期で処理を実行する。
+        ''' </summary>
         Private Async Function HeartbeatLoopAsync(ws As ClientWebSocket, ct As CancellationToken) As Task
             Try
                 ' 初回は少しランダムジッター後に送信
@@ -626,6 +730,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' ハートビートについて非同期でメッセージまたは通知を送信する。
+        ''' </summary>
         Private Async Function SendHeartbeatAsync(ws As ClientWebSocket, ct As CancellationToken) As Task
             Dim payload As New Dictionary(Of String, Object)()
             payload("op") = 1
@@ -633,6 +740,9 @@ Namespace Services
             Await SendJsonAsync(ws, payload, ct).ConfigureAwait(False)
         End Function
 
+        ''' <summary>
+        ''' Identifyについて非同期でメッセージまたは通知を送信する。
+        ''' </summary>
         Private Async Function SendIdentifyAsync(ws As ClientWebSocket, ct As CancellationToken) As Task
             Dim props As New Dictionary(Of String, Object)()
             props("os") = "windows"
@@ -651,6 +761,9 @@ Namespace Services
             Await SendJsonAsync(ws, payload, ct).ConfigureAwait(False)
         End Function
 
+        ''' <summary>
+        ''' JSONについて非同期でメッセージまたは通知を送信する。
+        ''' </summary>
         Private Shared Async Function SendJsonAsync(ws As ClientWebSocket, payload As Object, ct As CancellationToken) As Task
             If ws Is Nothing OrElse ws.State <> WebSocketState.Open Then Return
             Dim json As String = JsonSerializer.Serialize(payload)
@@ -658,6 +771,9 @@ Namespace Services
             Await ws.SendAsync(New ArraySegment(Of Byte)(bytes), WebSocketMessageType.Text, True, ct).ConfigureAwait(False)
         End Function
 
+        ''' <summary>
+        ''' Interaction・Createについてイベントまたは要求を処理する。
+        ''' </summary>
         Private Sub HandleInteractionCreate(d As JsonElement)
             Dim typeEl As JsonElement
             If Not d.TryGetProperty("type", typeEl) OrElse typeEl.ValueKind <> JsonValueKind.Number Then Return
@@ -713,6 +829,7 @@ Namespace Services
             Dim tcsToComplete As TaskCompletionSource(Of DiscordInteractionResult) = Nothing
             Dim expiredOrMismatch As Boolean = False
 
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 If String.IsNullOrWhiteSpace(_expectedNonce) OrElse
                    Not String.Equals(nonce, _expectedNonce, StringComparison.Ordinal) OrElse
@@ -748,6 +865,9 @@ Namespace Services
             tcsToComplete.TrySetResult(result)
         End Sub
 
+        ''' <summary>
+        ''' 使用中のコントロール・タイマー・イベント購読・アンマネージリソースを安全に解放する。
+        ''' </summary>
         Public Sub Dispose() Implements IDisposable.Dispose
             If _disposed Then Return
             _disposed = True

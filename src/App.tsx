@@ -2,45 +2,38 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Download } from 'lucide-react';
 import RepairReportTab from './components/RepairReportTab';
 import SystemSpecTab from './components/SystemSpecTab';
-import SettingsCustomizerTab from './components/SettingsCustomizerTab';
 import FileExplorerTab, { type PackageEdition, type PackageFile } from './components/FileExplorerTab';
 import VerificationChecklistTab from './components/VerificationChecklistTab';
 import ManualViewerTab from './components/ManualViewerTab';
 
-type ActiveTab = 'manual' | 'verify' | 'report' | 'spec' | 'settings' | 'files';
+type ActiveTab = 'manual' | 'verify' | 'report' | 'spec' | 'files';
 
 interface FilesApiResponse {
   edition?: PackageEdition;
   appVersion?: string;
   files: PackageFile[];
-  defaultSettingsIni: string;
 }
 
 const NAV_TABS: Array<{ id: ActiveTab; label: string }> = [
   { id: 'manual', label: '説明書・ヘルプ' },
   { id: 'verify', label: '機能確認・メモ' },
-  { id: 'report', label: '修復レポート' },
-  { id: 'spec', label: '全体仕様・図解' },
-  { id: 'settings', label: 'settings.ini設定' },
+  { id: 'report', label: '更新履歴' },
+  { id: 'spec', label: '全体仕様' },
   { id: 'files', label: 'ファイル一覧' },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('manual');
   const [edition, setEdition] = useState<PackageEdition>('vbnet');
-  const [psFiles, setPsFiles] = useState<PackageFile[]>([]);
   const [vbnetFiles, setVbnetFiles] = useState<PackageFile[]>([]);
   const [gigafileFiles, setGigafileFiles] = useState<PackageFile[]>([]);
   const [legacyFiles, setLegacyFiles] = useState<PackageFile[]>([]);
-  const [defaultSettingsIni, setDefaultSettingsIni] = useState('');
-  const [settingsIni, setSettingsIni] = useState('');
-  const [selectedPsPath, setSelectedPsPath] = useState('settings.ini');
   const [selectedVbnetPath, setSelectedVbnetPath] = useState('PhotoTools.sln');
   const [selectedGigafilePath, setSelectedGigafilePath] = useState('README.md');
   const [selectedLegacyPath, setSelectedLegacyPath] = useState('README.txt');
   const [isLoading, setIsLoading] = useState(true);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [vbnetVersion, setVbnetVersion] = useState('1.5.1.0');
+  const [vbnetVersion, setVbnetVersion] = useState('1.9.8.0');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
 
@@ -50,37 +43,27 @@ export default function App() {
       try {
         setIsLoading(true);
         setErrorMessage(null);
-        const [psRes, vbRes, gigaRes, legacyRes] = await Promise.all([
-          fetch('/api/files?edition=ps'),
+        const [vbRes, gigaRes, legacyRes] = await Promise.all([
           fetch('/api/files?edition=vbnet'),
           fetch('/api/files?edition=gigafile'),
           fetch('/api/files?edition=legacy'),
         ]);
-        if (!psRes.ok) {
-          throw new Error(`PowerShell版のファイル一覧を取得できませんでした (${psRes.status})`);
+        if (!vbRes.ok) {
+          throw new Error(`ファイル一覧を取得できませんでした (${vbRes.status})`);
         }
-        const psData = (await psRes.json()) as FilesApiResponse;
-        const vbData: FilesApiResponse = vbRes.ok
-          ? ((await vbRes.json()) as FilesApiResponse)
-          : { files: [], defaultSettingsIni: '' };
+        const vbData = (await vbRes.json()) as FilesApiResponse;
         const gigaData: FilesApiResponse = gigaRes.ok
           ? ((await gigaRes.json()) as FilesApiResponse)
-          : { files: [], defaultSettingsIni: '' };
+          : { files: [] };
         const legacyData: FilesApiResponse = legacyRes.ok
           ? ((await legacyRes.json()) as FilesApiResponse)
-          : { files: [], defaultSettingsIni: '' };
+          : { files: [] };
         if (!active) return;
 
-        setPsFiles(psData.files);
         setVbnetFiles(vbData.files);
         if (vbData.appVersion) setVbnetVersion(vbData.appVersion);
         setGigafileFiles(gigaData.files);
         setLegacyFiles(legacyData.files);
-        setDefaultSettingsIni(psData.defaultSettingsIni);
-        setSettingsIni(psData.defaultSettingsIni);
-        if (psData.files.length > 0 && !psData.files.some((f) => f.path === 'settings.ini')) {
-          setSelectedPsPath(psData.files[0].path);
-        }
         if (vbData.files.length > 0 && !vbData.files.some((f) => f.path === 'PhotoTools.sln')) {
           setSelectedVbnetPath(vbData.files[0].path);
         }
@@ -106,21 +89,13 @@ export default function App() {
   const handleSelectFileFromReport = useCallback(
     (filePath: string) => {
       const normalized = filePath.replace(/^phototools_net\//, '');
-      if (
-        filePath.startsWith('phototools_net/') ||
-        filePath.endsWith('.vb') ||
-        filePath.endsWith('.vbproj') ||
-        filePath.endsWith('.sln')
-      ) {
-        setEdition('vbnet');
+      setEdition('vbnet');
+      if (vbnetFiles.some((f) => f.path === normalized)) {
         setSelectedVbnetPath(normalized);
-      } else {
-        setEdition('ps');
-        setSelectedPsPath(filePath);
       }
       setActiveTab('files');
     },
-    []
+    [vbnetFiles]
   );
 
   const handleDownloadZip = useCallback(
@@ -133,10 +108,7 @@ export default function App() {
         const res = await fetch('/api/download-zip', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            edition: ed,
-            settingsIni: ed === 'ps' ? settingsIni : undefined,
-          }),
+          body: JSON.stringify({ edition: ed }),
         });
         if (!res.ok) {
           throw new Error(`ZIP生成に失敗しました (${res.status})`);
@@ -158,9 +130,7 @@ export default function App() {
             ? `PhotoTools_Net_v${headerVer}.zip`
             : ed === 'gigafile'
               ? 'GigaFileUploader_CrossOS.zip'
-              : ed === 'legacy'
-                ? 'PhotoTools_LegacyMerger.zip'
-                : 'PhotoTools.zip';
+              : 'PhotoTools_LegacyMerger.zip';
         link.href = url;
         link.download = downloadName;
         link.style.display = 'none';
@@ -172,12 +142,10 @@ export default function App() {
         }, 60000);
         setNoticeMessage(
           ed === 'vbnet'
-            ? `${downloadName} のダウンロードを開始しました（標準版 v${headerVer} / D:\\PhotoTools 統合導入対応）。`
+            ? `${downloadName} のダウンロードを開始しました（PhotoTools 本体 v${headerVer} / 通常版・配布版単一インストーラー生成対応）。`
             : ed === 'gigafile'
               ? 'GigaFileUploader_CrossOS.zip のダウンロードを開始しました（Mac / Linux / Windows 単体配布版・実行権限付き）。'
-              : ed === 'legacy'
-                ? 'PhotoTools_LegacyMerger.zip のダウンロードを開始しました（旧リスト2段階変換・統合 PowerShell単独版）。'
-                : 'PhotoTools.zip（旧PowerShell版アーカイブ）のダウンロードを開始しました。'
+              : 'PhotoTools_LegacyMerger.zip のダウンロードを開始しました（旧リスト2段階変換・統合ツール）。'
         );
         window.setTimeout(() => setNoticeMessage(null), 5000);
       } catch (err) {
@@ -186,41 +154,30 @@ export default function App() {
         setIsDownloading(false);
       }
     },
-    [edition, settingsIni, vbnetVersion]
+    [edition, vbnetVersion]
   );
 
-  const isSettingsCustomized = settingsIni.trim() !== defaultSettingsIni.trim();
   const activeFiles =
-    edition === 'vbnet'
-      ? vbnetFiles
-      : edition === 'gigafile'
-        ? gigafileFiles
-        : edition === 'legacy'
-          ? legacyFiles
-          : psFiles;
+    edition === 'vbnet' ? vbnetFiles : edition === 'gigafile' ? gigafileFiles : legacyFiles;
   const activeSelectedPath =
     edition === 'vbnet'
       ? selectedVbnetPath
       : edition === 'gigafile'
         ? selectedGigafilePath
-        : edition === 'legacy'
-          ? selectedLegacyPath
-          : selectedPsPath;
+        : selectedLegacyPath;
   const handleSelectActivePath =
     edition === 'vbnet'
       ? setSelectedVbnetPath
       : edition === 'gigafile'
         ? setSelectedGigafilePath
-        : edition === 'legacy'
-          ? setSelectedLegacyPath
-          : setSelectedPsPath;
+        : setSelectedLegacyPath;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <div className="text-sm font-bold text-slate-900 tracking-tight whitespace-nowrap shrink-0">
-            PhotoTools 修復・配布スタジオ
+            PhotoTools 配布・管理スタジオ
           </div>
 
           <nav className="flex items-center gap-2 overflow-x-auto">
@@ -238,9 +195,6 @@ export default function App() {
                   }`}
                 >
                   {tab.label}
-                  {tab.id === 'settings' && isSettingsCustomized && (
-                    <span className="ml-1.5 font-mono text-[10px] text-amber-700">*</span>
-                  )}
                 </button>
               );
             })}
@@ -255,7 +209,7 @@ export default function App() {
                   edition === 'vbnet' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                VB.NET版
+                PhotoTools 本体
               </button>
               <button
                 type="button"
@@ -275,15 +229,6 @@ export default function App() {
               >
                 旧リスト統合
               </button>
-              <button
-                type="button"
-                onClick={() => setEdition('ps')}
-                className={`px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                  edition === 'ps' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                旧PS版
-              </button>
             </div>
             <button
               type="button"
@@ -296,12 +241,10 @@ export default function App() {
                 {isDownloading
                   ? 'ZIP作成中...'
                   : edition === 'vbnet'
-                    ? `VB.NET版 ZIP (v${vbnetVersion})`
+                    ? `PhotoTools ZIP (v${vbnetVersion})`
                     : edition === 'gigafile'
                       ? 'ギガ便単体 ZIP'
-                      : edition === 'legacy'
-                        ? '旧リスト統合 ZIP'
-                        : '旧PS版 ZIP'}
+                      : '旧リスト統合 ZIP'}
               </span>
             </button>
           </div>
@@ -338,26 +281,16 @@ export default function App() {
             )}
             {activeTab === 'report' && (
               <RepairReportTab
-                totalFiles={psFiles.length + vbnetFiles.length}
+                totalFiles={vbnetFiles.length}
                 onSelectFile={handleSelectFileFromReport}
                 onOpenSpec={() => setActiveTab('spec')}
               />
             )}
             {activeTab === 'spec' && <SystemSpecTab onSelectFile={handleSelectFileFromReport} />}
-            {activeTab === 'settings' && (
-              <SettingsCustomizerTab
-                settingsIni={settingsIni}
-                defaultSettingsIni={defaultSettingsIni}
-                onChangeSettingsIni={setSettingsIni}
-                onDownloadZip={() => handleDownloadZip('ps')}
-                isDownloading={isDownloading}
-              />
-            )}
             {activeTab === 'files' && (
               <FileExplorerTab
                 edition={edition}
                 onChangeEdition={setEdition}
-                psCount={psFiles.length}
                 vbnetCount={vbnetFiles.length}
                 gigafileCount={gigafileFiles.length}
                 legacyCount={legacyFiles.length}

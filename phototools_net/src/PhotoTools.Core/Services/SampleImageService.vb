@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 SampleImageService.vb
+'   フォルダ内の代表画像収集、JPEG 非存在時の RAW 内蔵プレビュー高速抽出（EXIF回転補正付き）、およびサムネイル生成を行う画像サービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -14,6 +18,9 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' 指定フォルダから収集した代表画像（またはRAWフォールバック）のパス一覧と取得元情報。
+    ''' </summary>
     Public Class SampleImageCollection
         Public Property SourceLabel As String = ""
         Public Property SourceDirectory As String = ""
@@ -22,6 +29,9 @@ Namespace Services
         Public Property IsRawFallback As Boolean = False
     End Class
 
+    ''' <summary>
+    ''' サンプル画像・画像・Load・結果（SampleImageLoadResult）を表すクラス。
+    ''' </summary>
     Public Class SampleImageLoadResult
         Implements IDisposable
 
@@ -30,6 +40,9 @@ Namespace Services
         Public Property OriginalHeight As Integer
         Public Property FileSizeBytes As Long
 
+        ''' <summary>
+        ''' 使用中のコントロール・タイマー・イベント購読・アンマネージリソースを安全に解放する。
+        ''' </summary>
         Public Sub Dispose() Implements IDisposable.Dispose
             If Bitmap IsNot Nothing Then
                 Bitmap.Dispose()
@@ -38,6 +51,9 @@ Namespace Services
         End Sub
     End Class
 
+    ''' <summary>
+    ''' Dual・サンプル画像・取得元・Collection（DualSampleSourceCollection）を表すクラス。
+    ''' </summary>
     Public Class DualSampleSourceCollection
         Public Property DevCollection As SampleImageCollection = New SampleImageCollection() With {.SourceLabel = "現像後"}
         Public Property ImportCollection As SampleImageCollection = New SampleImageCollection() With {.SourceLabel = "取込元"}
@@ -46,6 +62,9 @@ Namespace Services
         Public Property ImportExists As Boolean = False
         Public Property DefaultSourceKey As String = "Dev"
 
+        ''' <summary>
+        ''' Collection・キーについて対象の値または情報を取得する。
+        ''' </summary>
         Public Function GetCollectionByKey(sourceKey As String) As SampleImageCollection
             If String.Equals(sourceKey, "Import", StringComparison.OrdinalIgnoreCase) Then
                 Return ImportCollection
@@ -56,6 +75,9 @@ Namespace Services
         End Function
     End Class
 
+    ''' <summary>
+    ''' フォルダ内の代表画像収集、JPEG 非存在時の RAW 内蔵プレビュー高速抽出（EXIF回転補正付き）、およびサムネイル生成を行う画像サービス。
+    ''' </summary>
     Public NotInheritable Class SampleImageService
 
         Private Shared ReadOnly PreviewExtensions As HashSet(Of String) = New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {
@@ -66,9 +88,15 @@ Namespace Services
             ".cr3", ".cr2", ".crw", ".arw", ".nef", ".nrw", ".dng", ".raf", ".orf", ".rw2", ".pef", ".srw"
         }
 
+        ''' <summary>
+        ''' 静的ユーティリティクラス SampleImageService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' RAW・ファイルが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsRawFile(filePath As String) As Boolean
             If String.IsNullOrWhiteSpace(filePath) Then Return False
             Dim ext As String = Path.GetExtension(filePath)
@@ -184,6 +212,9 @@ Namespace Services
             Return best
         End Function
 
+        ''' <summary>
+        ''' 画像群・ディレクトリについて対象データを収集する。
+        ''' </summary>
         Private Shared Function CollectImagesInDirectory(dirPath As String, ByRef rawCount As Integer, ByRef isRawFallback As Boolean) As List(Of String)
             rawCount = 0
             isRawFallback = False
@@ -228,6 +259,9 @@ Namespace Services
             Return previewList
         End Function
 
+        ''' <summary>
+        ''' 単体・ディレクトリについてフォルダやデータを走査・スキャンする。
+        ''' </summary>
         Private Shared Sub ScanSingleDir(dirPath As String, previewList As List(Of String), rawList As List(Of String))
             For Each f In Directory.EnumerateFiles(dirPath)
                 Dim ext As String = Path.GetExtension(f)
@@ -273,6 +307,9 @@ Namespace Services
             Return DecodeAndResizeImageBytes(bytes, 1, maxEdgePx, fastMode, bytes.LongLength)
         End Function
 
+        ''' <summary>
+        ''' Resize・画像・バイト列についてバイナリ・画像データをデコードする。
+        ''' </summary>
         Private Shared Function DecodeAndResizeImageBytes(bytes As Byte(), outerOrientation As Integer, maxEdgePx As Integer, fastMode As Boolean, fileSizeBytes As Long) As SampleImageLoadResult
             If bytes Is Nothing OrElse bytes.Length = 0 Then Return Nothing
             Using ms As New MemoryStream(bytes)
@@ -316,22 +353,34 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' ネイティブ・サイズ（NativeSize）を表す構造体。
+        ''' </summary>
         <StructLayout(LayoutKind.Sequential)>
         Private Structure NativeSize
             Public Width As Integer
             Public Height As Integer
         End Structure
 
+        ''' <summary>
+        ''' I・シェル・項目・画像・ファクトリ（IShellItemImageFactory）を表すインターフェース。
+        ''' </summary>
         <ComImport(), Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)>
         Private Interface IShellItemImageFactory
             <PreserveSig()>
             Function GetImage(size As NativeSize, flags As Integer, <Out()> ByRef phbm As IntPtr) As Integer
         End Interface
 
+        ''' <summary>
+        ''' Windows ネイティブ API「SHCreateItemFromParsingName」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("shell32.dll", CharSet:=CharSet.Unicode, PreserveSig:=True)>
         Private Shared Function SHCreateItemFromParsingName(pszPath As String, pbc As IntPtr, ByRef riid As Guid, <Out()> ByRef ppv As IShellItemImageFactory) As Integer
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「DeleteObject」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("gdi32.dll")>
         Private Shared Function DeleteObject(hObject As IntPtr) As Boolean
         End Function
@@ -341,6 +390,9 @@ Namespace Services
         Private Const SiigbfInCacheOnly As Integer = &H8
         Private Const SiigbfThumbnailOnly As Integer = &H10
 
+        ''' <summary>
+        ''' Fast・画像・ヘッダー・写真情報（FastImageHeaderInfo）を表すクラス。
+        ''' </summary>
         Private Class FastImageHeaderInfo
             Public Property RawWidth As Integer = 0
             Public Property RawHeight As Integer = 0
@@ -456,6 +508,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Render・EXIF情報・Embedded・サムネイルについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryRenderExifEmbeddedThumbnail(hdr As FastImageHeaderInfo, w As Integer, h As Integer) As Bitmap
             If hdr Is Nothing OrElse hdr.ExifThumbBytes Is Nothing OrElse hdr.ExifThumbBytes.Length <= 128 Then Return Nothing
             Try
@@ -483,6 +538,9 @@ Namespace Services
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' 全体・バイト列・Non・Lockingについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadAllBytesNonLocking(filePath As String) As Byte()
             Using fs As New FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite Or FileShare.Delete)
                 Dim len As Integer = CInt(Math.Min(Integer.MaxValue, fs.Length))
@@ -500,6 +558,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Render・シェル・サムネイルについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryRenderShellThumbnail(filePath As String, w As Integer, h As Integer, cacheOnly As Boolean) As Bitmap
             Dim factory As IShellItemImageFactory = Nothing
             Dim hBmp As IntPtr = IntPtr.Zero
@@ -537,6 +598,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Load・シェル・サムネイル・ビットマップ画像について例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryLoadShellThumbnailBitmap(filePath As String, maxEdge As Integer, cacheOnly As Boolean) As Bitmap
             Dim factory As IShellItemImageFactory = Nothing
             Dim hBmp As IntPtr = IntPtr.Zero
@@ -574,6 +638,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Letterboxed・画像について画面要素やプレビューを描画する。
+        ''' </summary>
         Private Shared Function RenderLetterboxedFromImage(src As Image, w As Integer, h As Integer) As Bitmap
             Dim sw As Integer = Math.Max(1, src.Width)
             Dim sh As Integer = Math.Max(1, src.Height)
@@ -601,6 +668,9 @@ Namespace Services
             Return canvas
         End Function
 
+        ''' <summary>
+        ''' Fast・画像・ヘッダー・写真情報についてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadFastImageHeaderInfo(filePath As String) As FastImageHeaderInfo
             Dim info As New FastImageHeaderInfo()
             Try
@@ -714,6 +784,9 @@ Namespace Services
             Return info
         End Function
 
+        ''' <summary>
+        ''' EXIF情報・アプリ・1について文字列やデータを解析して構造化する。
+        ''' </summary>
         Private Shared Sub ParseExifApp1(buf As Byte(), tiffStart As Integer, segEnd As Integer, info As FastImageHeaderInfo)
             If tiffStart + 8 > segEnd Then Return
             Dim littleEndian As Boolean
@@ -773,30 +846,51 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' U・整数・16・BEについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadUInt16BE(buf As Byte(), offset As Integer) As Integer
             Return (CInt(buf(offset)) << 8) Or CInt(buf(offset + 1))
         End Function
 
+        ''' <summary>
+        ''' U・整数・16・LEについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadUInt16LE(buf As Byte(), offset As Integer) As Integer
             Return CInt(buf(offset)) Or (CInt(buf(offset + 1)) << 8)
         End Function
 
+        ''' <summary>
+        ''' 整数・32・BEについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadInt32BE(buf As Byte(), offset As Integer) As Integer
             Return (CInt(buf(offset)) << 24) Or (CInt(buf(offset + 1)) << 16) Or (CInt(buf(offset + 2)) << 8) Or CInt(buf(offset + 3))
         End Function
 
+        ''' <summary>
+        ''' 整数・32・LEについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadInt32LE(buf As Byte(), offset As Integer) As Integer
             Return CInt(buf(offset)) Or (CInt(buf(offset + 1)) << 8) Or (CInt(buf(offset + 2)) << 16) Or (CInt(buf(offset + 3)) << 24)
         End Function
 
+        ''' <summary>
+        ''' Tiff・U・整数・16についてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadTiffUInt16(buf As Byte(), offset As Integer, littleEndian As Boolean) As Integer
             Return If(littleEndian, ReadUInt16LE(buf, offset), ReadUInt16BE(buf, offset))
         End Function
 
+        ''' <summary>
+        ''' Tiff・整数・32についてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadTiffInt32(buf As Byte(), offset As Integer, littleEndian As Boolean) As Integer
             Return If(littleEndian, ReadInt32LE(buf, offset), ReadInt32BE(buf, offset))
         End Function
 
+        ''' <summary>
+        ''' 回転向き・値について設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Shared Sub ApplyOrientationValue(img As Image, orientation As Integer)
             Select Case orientation
                 Case 2
@@ -840,16 +934,25 @@ Namespace Services
         Private Const MinRawEmbeddedJpegBytes As Integer = 1024
         Private Const MaxRawEmbeddedJpegBytes As Integer = 24 * 1024 * 1024
 
+        ''' <summary>
+        ''' Embedded・Jpeg・候補（EmbeddedJpegCandidate）を表す構造体。
+        ''' </summary>
         Private Structure EmbeddedJpegCandidate
             Public Offset As Long
             Public Length As Integer
         End Structure
 
+        ''' <summary>
+        ''' RAW・プレビュー・Extract・結果（RawPreviewExtractResult）を表すクラス。
+        ''' </summary>
         Private Class RawPreviewExtractResult
             Public Property JpegBytes As Byte() = Nothing
             Public Property OuterOrientation As Integer = 1
         End Class
 
+        ''' <summary>
+        ''' Load・Embedded・RAW・プレビュー・ビットマップ画像について例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryLoadEmbeddedRawPreviewBitmap(filePath As String, maxEdgePx As Integer, fastMode As Boolean, fileSizeBytes As Long) As SampleImageLoadResult
             Try
                 Dim extracted As RawPreviewExtractResult = TryExtractRawEmbeddedJpeg(filePath, preferLarge:=True)
@@ -862,6 +965,9 @@ Namespace Services
             End Try
         End Function
 
+        ''' <summary>
+        ''' Render・Embedded・RAW・サムネイルについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryRenderEmbeddedRawThumbnail(filePath As String, w As Integer, h As Integer, ByRef origWidth As Integer, ByRef origHeight As Integer) As Bitmap
             Try
                 Dim extracted As RawPreviewExtractResult = TryExtractRawEmbeddedJpeg(filePath, preferLarge:=False)
@@ -946,6 +1052,9 @@ Namespace Services
             End Using
         End Function
 
+        ''' <summary>
+        ''' Pick・Best・Jpeg・候補に関する処理を実行する。
+        ''' </summary>
         Private Shared Function PickBestJpegCandidate(candidates As List(Of EmbeddedJpegCandidate), preferLarge As Boolean) As EmbeddedJpegCandidate
             Dim best As EmbeddedJpegCandidate = candidates(0)
             If preferLarge Then
@@ -977,6 +1086,9 @@ Namespace Services
             Return If(hasIdeal, idealBest, largest)
         End Function
 
+        ''' <summary>
+        ''' Validated・候補について項目を追加する。
+        ''' </summary>
         Private Shared Sub AddValidatedCandidate(fs As FileStream, fileLen As Long, offset As Long, lengthLong As Long, candidates As List(Of EmbeddedJpegCandidate))
             If offset < 0 OrElse lengthLong < MinRawEmbeddedJpegBytes OrElse lengthLong > MaxRawEmbeddedJpegBytes Then Return
             If offset + lengthLong > fileLen Then Return
@@ -991,6 +1103,9 @@ Namespace Services
             candidates.Add(New EmbeddedJpegCandidate() With {.Offset = offset, .Length = lenInt})
         End Sub
 
+        ''' <summary>
+        ''' Tiff・Ifd・Chain・ストリームについて文字列やデータを解析して構造化する。
+        ''' </summary>
         Private Shared Sub ParseTiffIfdChainFromStream(fs As FileStream, tiffBase As Long, sectionEnd As Long, startRelOffset As Long, littleEndian As Boolean, depth As Integer, visited As HashSet(Of Long), candidates As List(Of EmbeddedJpegCandidate), ByRef outerOrient As Integer)
             If depth > 3 Then Return
             Dim relOff As Long = startRelOffset
@@ -1087,6 +1202,9 @@ Namespace Services
             End While
         End Sub
 
+        ''' <summary>
+        ''' Iso・Bmff・Boxesについてフォルダやデータを走査・スキャンする。
+        ''' </summary>
         Private Shared Sub ScanIsoBmffBoxes(fs As FileStream, startPos As Long, endPos As Long, depth As Integer, candidates As List(Of EmbeddedJpegCandidate), ByRef outerOrient As Integer)
             If depth > 6 Then Return
             Dim pos As Long = startPos
@@ -1170,6 +1288,9 @@ Namespace Services
             End While
         End Sub
 
+        ''' <summary>
+        ''' Ascii・Tagが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Private Shared Function FindAsciiTag(buf As Byte(), tag As String) As Integer
             If buf Is Nothing OrElse String.IsNullOrEmpty(tag) OrElse buf.Length < tag.Length Then Return -1
             Dim tb As Byte() = System.Text.Encoding.ASCII.GetBytes(tag)
@@ -1186,6 +1307,9 @@ Namespace Services
             Return -1
         End Function
 
+        ''' <summary>
+        ''' Embedded・Jpegs・Prefixについてフォルダやデータを走査・スキャンする。
+        ''' </summary>
         Private Shared Sub ScanForEmbeddedJpegsInPrefix(fs As FileStream, fileLen As Long, maxScanBytes As Integer, candidates As List(Of EmbeddedJpegCandidate))
             Dim toRead As Integer = CInt(Math.Min(CLng(maxScanBytes), fileLen))
             If toRead < MinRawEmbeddedJpegBytes Then Return
@@ -1212,6 +1336,9 @@ Namespace Services
             End While
         End Sub
 
+        ''' <summary>
+        ''' Complete・Jpeg・Endが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Private Shared Function FindCompleteJpegEnd(buf As Byte(), startIdx As Integer) As Integer
             Dim pos As Integer = startIdx + 2
             Dim sawSos As Boolean = False
@@ -1249,6 +1376,9 @@ Namespace Services
             Return -1
         End Function
 
+        ''' <summary>
+        ''' ストリームについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadStreamAt(fs As FileStream, offset As Long, count As Integer) As Byte()
             If offset < 0 OrElse count <= 0 OrElse offset + count > fs.Length Then Return Nothing
             fs.Seek(offset, SeekOrigin.Begin)
@@ -1262,24 +1392,39 @@ Namespace Services
             Return buf
         End Function
 
+        ''' <summary>
+        ''' U・整数・32・LE・Asについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadUInt32LEAsLong(buf As Byte(), offset As Integer) As Long
             Return CLng(buf(offset)) Or (CLng(buf(offset + 1)) << 8) Or (CLng(buf(offset + 2)) << 16) Or (CLng(buf(offset + 3)) << 24)
         End Function
 
+        ''' <summary>
+        ''' U・整数・32・BE・Asについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadUInt32BEAsLong(buf As Byte(), offset As Integer) As Long
             Return (CLng(buf(offset)) << 24) Or (CLng(buf(offset + 1)) << 16) Or (CLng(buf(offset + 2)) << 8) Or CLng(buf(offset + 3))
         End Function
 
+        ''' <summary>
+        ''' 整数・64・BEについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadInt64BE(buf As Byte(), offset As Integer) As Long
             Dim hi As Long = ReadUInt32BEAsLong(buf, offset)
             Dim lo As Long = ReadUInt32BEAsLong(buf, offset + 4)
             Return (hi << 32) Or lo
         End Function
 
+        ''' <summary>
+        ''' Tiff・U・整数・32・Asについてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadTiffUInt32AsLong(buf As Byte(), offset As Integer, littleEndian As Boolean) As Long
             Return If(littleEndian, ReadUInt32LEAsLong(buf, offset), ReadUInt32BEAsLong(buf, offset))
         End Function
 
+        ''' <summary>
+        ''' Tiff・単体・整数・値についてデータを読み取る。
+        ''' </summary>
         Private Shared Function ReadTiffSingleIntValue(entriesBuf As Byte(), entryPos As Integer, fieldType As Integer, littleEndian As Boolean) As Long
             If fieldType = 3 Then ' SHORT
                 Return CLng(ReadTiffUInt16(entriesBuf, entryPos + 8, littleEndian))
@@ -1289,6 +1434,9 @@ Namespace Services
             Return ReadTiffUInt32AsLong(entriesBuf, entryPos + 8, littleEndian)
         End Function
 
+        ''' <summary>
+        ''' EXIF情報・Outer・回転向きについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Shared Sub ApplyExifOrOuterOrientation(img As Image, outerOrientation As Integer)
             Dim innerOrient As Integer = GetExifOrientationValue(img)
             If innerOrient >= 2 AndAlso innerOrient <= 8 Then
@@ -1303,6 +1451,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' EXIF情報・回転向き・値について対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetExifOrientationValue(img As Image) As Integer
             Const OrientationTagId As Integer = &H112
             Try
@@ -1317,6 +1468,9 @@ Namespace Services
             Return 1
         End Function
 
+        ''' <summary>
+        ''' EXIF情報・回転向きについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Shared Sub ApplyExifOrientation(img As Image)
             Dim orientation As Integer = GetExifOrientationValue(img)
             If orientation >= 2 AndAlso orientation <= 8 Then
@@ -1324,6 +1478,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' ファイル・サイズについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatFileSize(bytes As Long) As String
             If bytes >= 1048576L Then
                 Return (CDbl(bytes) / 1048576.0).ToString("0.0") & " MB"
@@ -1333,6 +1490,9 @@ Namespace Services
             Return bytes.ToString() & " B"
         End Function
 
+        ''' <summary>
+        ''' Natural・Pathsについて対象同士の差分を比較する。
+        ''' </summary>
         Private Shared Function CompareNaturalPaths(a As String, b As String) As Integer
             Return ImportSortService.NaturalCompareStrings(a, b)
         End Function

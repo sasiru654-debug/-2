@@ -102,7 +102,6 @@ Namespace Forms
             Me.lblIniPathInfo = New System.Windows.Forms.Label()
             Me.btnOpenDataFolder = New System.Windows.Forms.Button()
             Me.btnOpenLogFolder = New System.Windows.Forms.Button()
-            Me.btnCleanupLegacyPsFiles = New System.Windows.Forms.Button()
             Me.grpResident = New System.Windows.Forms.GroupBox()
             Me.chkEnableResidentMode = New System.Windows.Forms.CheckBox()
             Me.chkStartWithWindows = New System.Windows.Forms.CheckBox()
@@ -709,13 +708,12 @@ Namespace Forms
             Me.grpDataTools.Controls.Add(Me.lblIniPathInfo)
             Me.grpDataTools.Controls.Add(Me.btnOpenDataFolder)
             Me.grpDataTools.Controls.Add(Me.btnOpenLogFolder)
-            Me.grpDataTools.Controls.Add(Me.btnCleanupLegacyPsFiles)
             Me.grpDataTools.Location = New System.Drawing.Point(16, 254)
             Me.grpDataTools.Name = "grpDataTools"
             Me.grpDataTools.Size = New System.Drawing.Size(840, 102)
             Me.grpDataTools.TabIndex = 1
             Me.grpDataTools.TabStop = False
-            Me.grpDataTools.Text = "設定ファイル・データフォルダ・不要ファイル整理"
+            Me.grpDataTools.Text = "設定ファイル・データフォルダ"
 
             Me.lblIniPathInfo.Location = New System.Drawing.Point(18, 22)
             Me.lblIniPathInfo.Name = "lblIniPathInfo"
@@ -733,14 +731,6 @@ Namespace Forms
             Me.btnOpenLogFolder.Size = New System.Drawing.Size(210, 34)
             Me.btnOpenLogFolder.TabIndex = 1
             Me.btnOpenLogFolder.Text = "logs フォルダを開く"
-
-            Me.btnCleanupLegacyPsFiles.BackColor = System.Drawing.Color.FromArgb(CType(CType(254, Byte), Integer), CType(CType(243, Byte), Integer), CType(CType(199, Byte), Integer))
-            Me.btnCleanupLegacyPsFiles.Location = New System.Drawing.Point(470, 52)
-            Me.btnCleanupLegacyPsFiles.Name = "btnCleanupLegacyPsFiles"
-            Me.btnCleanupLegacyPsFiles.Size = New System.Drawing.Size(350, 34)
-            Me.btnCleanupLegacyPsFiles.TabIndex = 2
-            Me.btnCleanupLegacyPsFiles.Text = "旧PS版の不要ファイルを整理 (設定・dataは保護)"
-            Me.btnCleanupLegacyPsFiles.UseVisualStyleBackColor = False
 
             Me.grpResident.Controls.Add(Me.chkEnableResidentMode)
             Me.grpResident.Controls.Add(Me.chkStartWithWindows)
@@ -1001,7 +991,7 @@ Namespace Forms
             Me.grpAiKey.Size = New System.Drawing.Size(840, 146)
             Me.grpAiKey.TabIndex = 0
             Me.grpAiKey.TabStop = False
-            Me.grpAiKey.Text = "Gemini APIキー（DPAPI暗号化保存・PowerShell版と完全互換）"
+            Me.grpAiKey.Text = "Gemini APIキー（DPAPI暗号化保存）"
 
             Me.lblApiKeyStatus.Font = New System.Drawing.Font("Yu Gothic UI", 9.5!, System.Drawing.FontStyle.Bold)
             Me.lblApiKeyStatus.Location = New System.Drawing.Point(18, 28)
@@ -1282,7 +1272,7 @@ Namespace Forms
             Me.MinimizeBox = False
             Me.Name = "SettingsForm"
             Me.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent
-            Me.Text = "PhotoTools 設定エディタ（VB.NET版）"
+            Me.Text = "PhotoTools 設定エディタ"
 
             Me.tabMain.ResumeLayout(False)
             Me.tabPaths.ResumeLayout(False)
@@ -1401,7 +1391,6 @@ Namespace Forms
         Friend WithEvents lblIniPathInfo As System.Windows.Forms.Label
         Friend WithEvents btnOpenDataFolder As System.Windows.Forms.Button
         Friend WithEvents btnOpenLogFolder As System.Windows.Forms.Button
-        Friend WithEvents btnCleanupLegacyPsFiles As System.Windows.Forms.Button
         Friend WithEvents grpResident As System.Windows.Forms.GroupBox
         Friend WithEvents chkEnableResidentMode As System.Windows.Forms.CheckBox
         Friend WithEvents chkStartWithWindows As System.Windows.Forms.CheckBox

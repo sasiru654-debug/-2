@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 LegacyDbApplyService.vb
+'   確定済みの過去フォルダ発掘結果を SQLite 被写体マスタ・エイリアス・写真情報.txt へ安全に反映（ドライラン／本適用）するサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -16,9 +20,15 @@ Namespace Services
     ''' 確定した過去アカウント発掘結果を phototools.db (SQLite) ＋ x_history.json ＋ 対象フォルダの写真情報.txt へ安全に反映するサービス。
     ''' </summary>
     Public NotInheritable Class LegacyDbApplyService
+        ''' <summary>
+        ''' 静的ユーティリティクラス LegacyDbApplyService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' Apply・プレビューについて必要なデータ構造または文字列を組み立てる（写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function BuildApplyPreview(session As LegacyScanSession) As List(Of ApplyPreviewItem)
             Dim list As New List(Of ApplyPreviewItem)()
             If session Is Nothing Then Return list
@@ -54,6 +64,9 @@ Namespace Services
             Return list
         End Function
 
+        ''' <summary>
+        ''' Applyについてメイン処理を実行する（SQLite DB へアクセス・写真情報.txt を操作）。
+        ''' </summary>
         Public Shared Function ExecuteApply(cfg As AppConfig,
                                             session As LegacyScanSession,
                                             items As List(Of ApplyPreviewItem),
@@ -181,6 +194,9 @@ Namespace Services
             Return res
         End Function
 
+        ''' <summary>
+        ''' 主対象・写真・写真情報・対象・ディレクトリについて対象パスや設定値を解決する。
+        ''' </summary>
         Public Shared Function ResolvePrimaryPhotoInfoTargetDir(f As FolderFindingRecord) As String
             If f Is Nothing Then Return ""
             If Not String.IsNullOrWhiteSpace(f.DevFolder) AndAlso Directory.Exists(f.DevFolder) Then Return f.DevFolder
@@ -195,6 +211,9 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 対象・Dirs・写真・写真情報・Writeについて対象データを収集する（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function CollectTargetDirsForPhotoInfoWrite(f As FolderFindingRecord, primaryDir As String, syncAllStageFolders As Boolean) As List(Of String)
             Dim dirs As New List(Of String)()
             Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -214,6 +233,9 @@ Namespace Services
             Return dirs
         End Function
 
+        ''' <summary>
+        ''' Best・既存・写真・写真情報についてデータを読み取る（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function ReadBestExistingPhotoInfo(f As FolderFindingRecord, primaryDir As String) As PhotoInfoDocument
             For Each d In New String() {f.DevFolder, f.ImportFolder, primaryDir}
                 If Not String.IsNullOrWhiteSpace(d) AndAlso File.Exists(Path.Combine(d, PhotoInfoService.PhotoInfoFileName)) Then
@@ -223,6 +245,9 @@ Namespace Services
             Return PhotoInfoService.CreateEmpty(primaryDir)
         End Function
 
+        ''' <summary>
+        ''' Complement・撮影シーン・写真情報について例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Sub TryComplementSceneInfo(doc As PhotoInfoDocument, folderDir As String)
             If doc Is Nothing OrElse String.IsNullOrWhiteSpace(folderDir) Then Return
             Try
@@ -239,6 +264,9 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 候補一覧・Into・ドキュメントについて複数データを統合・マージする（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Sub MergeCandidatesIntoDocument(doc As PhotoInfoDocument,
                                                        activeCands As List(Of DetectedAccountCandidate),
                                                        mode As ConflictResolutionMode)
@@ -343,6 +371,9 @@ Namespace Services
             doc.CostumeOrChar = doc.Persons(0).CostumeOrChar
         End Sub
 
+        ''' <summary>
+        ''' 共有リンク・候補一覧・As・別名一覧について例外を抑止しつつ安全に取得・実行を試みる（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function TryLinkCandidatesAsAliases(cfg As AppConfig,
                                                            f As FolderFindingRecord,
                                                            activeCands As List(Of DetectedAccountCandidate),
@@ -371,6 +402,9 @@ Namespace Services
             Return addedAny
         End Function
 
+        ''' <summary>
+        ''' フォルダ・3ルート対・SQLite DBについて必要なデータ構造または文字列を組み立てる（SQLite DB へアクセス）。
+        ''' </summary>
         Private Shared Function BuildFolderPairForDb(f As FolderFindingRecord, primaryDir As String) As FolderPair
             Dim relKey As String = SqliteDbService.NormalizeFolderKey(f.FolderKey)
             Dim parts As String() = relKey.Split("\"c)
@@ -393,6 +427,9 @@ Namespace Services
             }
         End Function
 
+        ''' <summary>
+        ''' 候補・サマリーについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Shared Function FormatCandidateSummary(c As DetectedAccountCandidate) As String
             Dim nm As String = c.EffectiveDisplayName()
             If Not String.IsNullOrWhiteSpace(nm) Then
@@ -401,6 +438,9 @@ Namespace Services
             Return c.Handle
         End Function
 
+        ''' <summary>
+        ''' 候補一覧・プレビュー・サマリーについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Shared Function FormatCandidatesPreviewSummary(activeCands As List(Of DetectedAccountCandidate)) As String
             If activeCands Is Nothing OrElse activeCands.Count = 0 Then Return ""
             If activeCands.Count = 1 Then Return FormatCandidateSummary(activeCands(0))
@@ -411,6 +451,9 @@ Namespace Services
             Return String.Format("複数人({0}名) ", activeCands.Count) & String.Join(" / ", parts)
         End Function
 
+        ''' <summary>
+        ''' Estimate・結果・被写体（人物）・件数に関する処理を実行する（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function EstimateResultPersonCount(f As FolderFindingRecord, activeCands As List(Of DetectedAccountCandidate)) As Integer
             If activeCands Is Nothing Then Return 0
             If f Is Nothing OrElse f.ConflictResolution = ConflictResolutionMode.OverwriteExisting Then
@@ -430,6 +473,9 @@ Namespace Services
             Return unionSet.Count
         End Function
 
+        ''' <summary>
+        ''' Resolution・ラベルについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetResolutionLabel(mode As ConflictResolutionMode, hasExisting As Boolean, personCount As Integer) As String
             Dim multiTag As String = If(personCount > 1, String.Format(" (複数人 {0}名)", personCount), "")
             Select Case mode
@@ -440,12 +486,18 @@ Namespace Services
             End Select
         End Function
 
+        ''' <summary>
+        ''' 撮影日・Prefix・キーについて対象から必要な情報を抽出する（SQLite DB へアクセス）。
+        ''' </summary>
         Private Shared Function ExtractDatePrefixFromKey(folderKey As String) As String
             If String.IsNullOrWhiteSpace(folderKey) Then Return ""
             Dim first As String = folderKey.Split("\"c, "/"c)(0)
             Return SqliteDbService.NormalizeShootDateKey(first)
         End Function
 
+        ''' <summary>
+        ''' 安全・Get・モデル一覧に関する処理を実行する。
+        ''' </summary>
         Private Shared Function SafeGetModels(cfg As AppConfig) As List(Of DbModelRecord)
             Try
                 Return ModelRepository.GetAllModels(cfg)

@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 MegaBackgroundQueueService.vb
+'   MEGA 同期フォルダの公開共有リンクをバックグラウンドキューで自動取得し、写真情報.txt へ書き戻す非同期キューサービス（配布モード時は停止）。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -13,6 +17,9 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' MEGA バックグラウンドキューの待機件数・処理中対象・最新ステータスを保持するスナップショット。
+    ''' </summary>
     Public Class MegaQueueStatusSnapshot
         Public Property IsRunning As Boolean
         Public Property IsPausedByBusy As Boolean
@@ -60,28 +67,46 @@ Namespace Services
     ''' 処理に余裕がありユーザー操作が落ち着いたアイドル時のみバックグラウンド（低優先度）で1件ずつ静かに取得・保存するサービス。
     ''' </summary>
     Public NotInheritable Class MegaBackgroundQueueService
+        ''' <summary>
+        ''' 静的ユーティリティクラス MegaBackgroundQueueService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' LASTINPUTINFO（LASTINPUTINFO）を表す構造体。
+        ''' </summary>
         <StructLayout(LayoutKind.Sequential)>
         Private Structure LASTINPUTINFO
             Public cbSize As UInteger
             Public dwTime As UInteger
         End Structure
 
+        ''' <summary>
+        ''' Windows ネイティブ API「GetLastInputInfo」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("user32.dll")>
         Private Shared Function GetLastInputInfo(ByRef plii As LASTINPUTINFO) As Boolean
         End Function
 
+        ''' <summary>
+        ''' キュー・作品名・項目（QueueWorkItem）を表すクラス。
+        ''' </summary>
         Private Class QueueWorkItem
             Public Property DevFolderPath As String = ""
             Public Property AttemptCount As Integer = 0
             Public Property NotBeforeUtc As DateTime = DateTime.MinValue
         End Class
 
+        ''' <summary>
+        ''' 処理中状態・Scope・ハンドル（BusyScopeHandle）を表すクラス。
+        ''' </summary>
         Private NotInheritable Class BusyScopeHandle
             Implements IDisposable
             Private _disposed As Integer = 0
+            ''' <summary>
+            ''' 使用中のコントロール・タイマー・イベント購読・アンマネージリソースを安全に解放する。
+            ''' </summary>
             Public Sub Dispose() Implements IDisposable.Dispose
                 If Interlocked.Exchange(_disposed, 1) = 0 Then
                     LeaveBusyScope()
@@ -134,10 +159,14 @@ Namespace Services
             End Get
         End Property
 
+        ''' <summary>
+        ''' Self・Written・ファイルについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Public Shared Sub RegisterSelfWrittenFile(filePath As String)
             If String.IsNullOrWhiteSpace(filePath) Then Return
             Dim norm As String = ConfigService.NormalizeDirPath(filePath)
             Dim nowUtc As DateTime = DateTime.UtcNow
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _selfWriteLock
                 _selfWrittenFiles(norm) = nowUtc.AddSeconds(12)
                 If _selfWrittenFiles.Count > 64 Then
@@ -149,10 +178,14 @@ Namespace Services
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' Recently・Written・Selfが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsRecentlyWrittenBySelf(filePath As String) As Boolean
             If String.IsNullOrWhiteSpace(filePath) Then Return False
             Dim norm As String = ConfigService.NormalizeDirPath(filePath)
             Dim nowUtc As DateTime = DateTime.UtcNow
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _selfWriteLock
                 Dim untilUtc As DateTime = DateTime.MinValue
                 If _selfWrittenFiles.TryGetValue(norm, untilUtc) Then
@@ -165,6 +198,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' ユーザー・無操作待機・Millisecondsについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetUserIdleMilliseconds() As Long
             Try
                 Dim info As New LASTINPUTINFO()
@@ -182,11 +218,17 @@ Namespace Services
             Return UserIdleThresholdMs
         End Function
 
+        ''' <summary>
+        ''' 処理中状態・Scopeについて一連の処理を開始する。
+        ''' </summary>
         Public Shared Function BeginBusyScope() As IDisposable
             EnterBusyScope()
             Return New BusyScopeHandle()
         End Function
 
+        ''' <summary>
+        ''' Enter・処理中状態・Scopeに関する処理を実行する。
+        ''' </summary>
         Public Shared Sub EnterBusyScope()
             Dim nextVal As Integer = Interlocked.Increment(_busyDepth)
             If nextVal = 1 Then
@@ -196,6 +238,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' Leave・処理中状態・Scopeに関する処理を実行する。
+        ''' </summary>
         Public Shared Sub LeaveBusyScope()
             Dim nextVal As Integer = Interlocked.Decrement(_busyDepth)
             If nextVal < 0 Then
@@ -208,8 +253,12 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' アクティブ・バックグラウンド・項目について実行中の処理にキャンセルを要求する。
+        ''' </summary>
         Private Shared Sub CancelActiveBackgroundItem()
             Dim ctsToCancel As CancellationTokenSource = Nothing
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 ctsToCancel = _activeItemCts
             End SyncLock
@@ -221,8 +270,17 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' Startについて設定値を構成・適用する。
+        ''' </summary>
         Public Shared Sub ConfigureAndStart(cfg As AppConfig)
             If cfg Is Nothing Then Return
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If Not cfg.IsMegaEnabled Then
+                UpdateConfig(cfg)
+                Return
+            End If
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 _cfg = cfg
                 If Not _workerStarted Then
@@ -237,18 +295,39 @@ Namespace Services
             TriggerDbIdleScan(cfg)
         End Sub
 
+        ''' <summary>
+        ''' 設定について状態を最新の内容へ更新する。
+        ''' </summary>
         Public Shared Sub UpdateConfig(cfg As AppConfig)
             If cfg Is Nothing Then Return
+            Dim disableMega As Boolean = Not cfg.IsMegaEnabled
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 _cfg = cfg
                 _knownHasMegaKeys.Clear()
                 _circuitPauseUntilUtc = DateTime.MinValue
                 _consecutiveFailures = 0
+                If disableMega Then
+                    _queue.Clear()
+                    _queuedKeys.Clear()
+                    _dbScanRequested = False
+                    _isRunningItem = False
+                    _currentFolderName = ""
+                    _lastMessage = ""
+                End If
             End SyncLock
+            If disableMega Then
+                CancelActiveBackgroundItem()
+                RaiseStatusSnapshotIfChanged(force:=True)
+            End If
         End Sub
 
+        ''' <summary>
+        ''' シャットダウンに関する処理を実行する。
+        ''' </summary>
         Public Shared Sub Shutdown()
             Dim itemCts As CancellationTokenSource = Nothing
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 itemCts = _activeItemCts
                 If _workerCts IsNot Nothing Then
@@ -273,8 +352,11 @@ Namespace Services
         ''' SQLite DB の未取得フォルダ抽出をアイドル時に実行するよう要求します。
         ''' </summary>
         Public Shared Sub TriggerDbIdleScan(Optional cfg As AppConfig = Nothing)
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 If cfg IsNot Nothing Then _cfg = cfg
+                ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+                If _cfg Is Nothing OrElse Not _cfg.IsMegaEnabled Then Return
                 _dbScanRequested = True
             End SyncLock
             SignalWorker()
@@ -289,6 +371,9 @@ Namespace Services
             Return added
         End Function
 
+        ''' <summary>
+        ''' フォルダについてバックグラウンド処理キューへ登録する（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function EnqueueFolderInternal(devFolderPath As String, cfg As AppConfig, priorityHigh As Boolean, raiseEvents As Boolean) As Boolean
             Dim norm As String = ConfigService.NormalizeDirPath(devFolderPath)
             If String.IsNullOrWhiteSpace(norm) Then Return False
@@ -303,7 +388,8 @@ Namespace Services
                 Else
                     activeCfg = _cfg
                 End If
-                If activeCfg Is Nothing Then Return False
+                ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+                If activeCfg Is Nothing OrElse Not activeCfg.IsMegaEnabled Then Return False
                 If _queuedKeys.Contains(norm) Then Return False
 
                 Dim knownUntil As DateTime = DateTime.MinValue
@@ -337,6 +423,7 @@ Namespace Services
             Try
                 Dim existingDoc As PhotoInfoDocument = PhotoInfoService.Read(norm)
                 If existingDoc IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(existingDoc.MegaLink) Then
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _syncLock
                         _knownHasMegaKeys(norm) = DateTime.UtcNow.AddMinutes(KnownHasMegaTtlMinutes)
                     End SyncLock
@@ -346,6 +433,7 @@ Namespace Services
             End Try
 
             Dim added As Boolean = False
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 If Not _workerStarted Then
                     _workerStarted = True
@@ -383,6 +471,8 @@ Namespace Services
         ''' 実ファイルがあるフォルダをキューへ投入します（イベント通知は最後に1回のみ）。
         ''' </summary>
         Public Shared Sub EnqueueDateFolderLeafChildren(devDateFolder As String, Optional cfg As AppConfig = Nothing)
+            ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+            If cfg IsNot Nothing AndAlso Not cfg.IsMegaEnabled Then Return
             If String.IsNullOrWhiteSpace(devDateFolder) OrElse Not Directory.Exists(devDateFolder) Then Return
             Dim addedAny As Boolean = False
             Try
@@ -430,7 +520,11 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' 現在選択中・ステータスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetCurrentStatus() As MegaQueueStatusSnapshot
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 Dim nowUtc As DateTime = DateTime.UtcNow
                 Dim pendingReady As Integer = 0
@@ -455,6 +549,9 @@ Namespace Services
             End SyncLock
         End Function
 
+        ''' <summary>
+        ''' Signal・ワーカーに関する処理を実行する。
+        ''' </summary>
         Private Shared Sub SignalWorker()
             Try
                 If _signal.CurrentCount = 0 Then
@@ -464,9 +561,13 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Raise・ステータス・Snapshot・Changedに関する処理を実行する。
+        ''' </summary>
         Private Shared Sub RaiseStatusSnapshotIfChanged(Optional force As Boolean = False)
             Dim snap As MegaQueueStatusSnapshot = GetCurrentStatus()
             Dim nextSummary As String = If(snap.SummaryText, "")
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _syncLock
                 If Not force AndAlso String.Equals(_lastRaisedSummary, nextSummary, StringComparison.Ordinal) Then
                     Return
@@ -479,6 +580,9 @@ Namespace Services
             End Try
         End Sub
 
+        ''' <summary>
+        ''' ワーカー・Loopに関する非同期で処理を実行する（SQLite DB へアクセス）。
+        ''' </summary>
         Private Shared Async Function WorkerLoopAsync(ct As CancellationToken) As Task
             ' 起動直後の初期スキャン・UI立ち上げが完全に落ち着くまで待機
             Try
@@ -499,6 +603,7 @@ Namespace Services
 
                     ' 連続失敗によるサーキットブレーカー待機中（MEGAcmd未起動・未ログイン・オフライン時の空転防止）
                     Dim circuitWaitMs As Integer = 0
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _syncLock
                         If _circuitPauseUntilUtc > DateTime.UtcNow Then
                             circuitWaitMs = CInt(Math.Min(15000, Math.Max(2000, (_circuitPauseUntilUtc - DateTime.UtcNow).TotalMilliseconds)))
@@ -512,9 +617,11 @@ Namespace Services
                     ' アイドル時の定期 DB スキャン（未取得フォルダを SQLite DB に準拠して補充）
                     Dim shouldScanDb As Boolean = False
                     Dim cfgSnap As AppConfig = Nothing
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _syncLock
                         cfgSnap = _cfg
-                        If cfgSnap IsNot Nothing Then
+                        ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+                        If cfgSnap IsNot Nothing AndAlso cfgSnap.IsMegaEnabled Then
                             If _dbScanRequested OrElse (_queue.Count = 0 AndAlso (DateTime.UtcNow - _lastDbIdleScanUtc).TotalSeconds >= DbIdleScanIntervalSeconds) Then
                                 shouldScanDb = True
                                 _dbScanRequested = False
@@ -523,9 +630,16 @@ Namespace Services
                         End If
                     End SyncLock
 
+                    ' MEGA連携が有効な場合（通常モード）のみ処理を実行する
+                    If cfgSnap IsNot Nothing AndAlso Not cfgSnap.IsMegaEnabled Then
+                        Await _signal.WaitAsync(15000, ct).ConfigureAwait(False)
+                        Continue While
+                    End If
+
                     If shouldScanDb AndAlso cfgSnap IsNot Nothing AndAlso Not IsMainBusy Then
                         ' ユーザーが活発に操作している最中はDBスキャン自体も軽く先送り
                         If GetUserIdleMilliseconds() < 3000 Then
+                            ' マルチスレッド競合を防ぐため排他ロックを取得する
                             SyncLock _syncLock
                                 _dbScanRequested = True
                             End SyncLock
@@ -550,6 +664,7 @@ Namespace Services
                     Dim nextItem As QueueWorkItem = Nothing
                     Dim minWaitMs As Integer = 15000
                     Dim shouldFlushExcelNow As Boolean = False
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _syncLock
                         cfgSnap = _cfg
                         Dim nowUtc As DateTime = DateTime.UtcNow
@@ -586,6 +701,7 @@ Namespace Services
 
                     ' ユーザーがキーボード・マウス操作中なら落ち着くまで実行を譲る（操作の引っかかりゼロ）
                     If IsMainBusy OrElse GetUserIdleMilliseconds() < UserIdleThresholdMs Then
+                        ' マルチスレッド競合を防ぐため排他ロックを取得する
                         SyncLock _syncLock
                             _queue.Insert(0, nextItem)
                         End SyncLock
@@ -606,6 +722,7 @@ Namespace Services
                             Dim curDoc As PhotoInfoDocument = PhotoInfoService.Read(targetFolder)
                             If curDoc IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(curDoc.MegaLink) Then
                                 skipItem = True
+                                ' マルチスレッド競合を防ぐため排他ロックを取得する
                                 SyncLock _syncLock
                                     _knownHasMegaKeys(targetFolder) = DateTime.UtcNow.AddMinutes(KnownHasMegaTtlMinutes)
                                 End SyncLock
@@ -615,6 +732,7 @@ Namespace Services
                     End If
 
                     If skipItem Then
+                        ' マルチスレッド競合を防ぐため排他ロックを取得する
                         SyncLock _syncLock
                             _queuedKeys.Remove(targetFolder)
                         End SyncLock
@@ -624,6 +742,7 @@ Namespace Services
 
                     Dim leafName As String = Path.GetFileName(targetFolder.TrimEnd("\"c, "/"c))
                     Dim itemCts As CancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(ct)
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _syncLock
                         _activeItemCts = itemCts
                         _isRunningItem = True
@@ -642,6 +761,7 @@ Namespace Services
                     Catch ex As Exception
                         res = New MegaExportResult() With {.Success = False, .Diagnostics = ex.Message}
                     Finally
+                        ' マルチスレッド競合を防ぐため排他ロックを取得する
                         SyncLock _syncLock
                             If Object.ReferenceEquals(_activeItemCts, itemCts) Then
                                 _activeItemCts = Nothing
@@ -655,6 +775,7 @@ Namespace Services
 
                     ' フォアグラウンド操作によるプリエンプション時は失敗扱いせず先頭へ戻して即譲る
                     If preemptedByBusy OrElse (res IsNot Nothing AndAlso res.Cancelled AndAlso Not ct.IsCancellationRequested) Then
+                        ' マルチスレッド競合を防ぐため排他ロックを取得する
                         SyncLock _syncLock
                             _isRunningItem = False
                             _currentFolderName = ""
@@ -669,6 +790,7 @@ Namespace Services
                     If res IsNot Nothing AndAlso res.Success AndAlso Not String.IsNullOrWhiteSpace(res.ShareUrl) Then
                         acquiredUrl = res.ShareUrl.Trim()
                         Try
+                            ' マルチスレッド競合を防ぐため排他ロックを取得する
                             SyncLock _saveLock
                                 Dim doc As PhotoInfoDocument = PhotoInfoService.Read(targetFolder)
                                 If String.IsNullOrWhiteSpace(doc.MegaLink) Then
@@ -683,6 +805,7 @@ Namespace Services
                             AppLogger.Write("MegaBackgroundQueue", String.Format("MEGAリンク保存失敗 ({0}): {1}", leafName, exSave.Message), "WARN")
                         End Try
 
+                        ' マルチスレッド競合を防ぐため排他ロックを取得する
                         SyncLock _syncLock
                             _isRunningItem = False
                             _currentFolderName = ""
@@ -703,6 +826,7 @@ Namespace Services
                     Else
                         ' MEGA同期反映待ちの可能性があるため緩やかなリトライ＋連続失敗時はサーキットブレーカーで休止
                         Dim nextAttempt As Integer = nextItem.AttemptCount + 1
+                        ' マルチスレッド競合を防ぐため排他ロックを取得する
                         SyncLock _syncLock
                             _isRunningItem = False
                             _currentFolderName = ""
@@ -734,6 +858,7 @@ Namespace Services
                 Catch ex As OperationCanceledException
                     Exit While
                 Catch ex As Exception
+                    ' マルチスレッド競合を防ぐため排他ロックを取得する
                     SyncLock _syncLock
                         _isRunningItem = False
                         _currentFolderName = ""
@@ -752,6 +877,9 @@ Namespace Services
             End While
         End Function
 
+        ''' <summary>
+        ''' Non・Ignored・サブ・Directoriesについて対象を保持・存在するかどうかを判定する。
+        ''' </summary>
         Private Shared Function HasNonIgnoredSubDirectories(dirPath As String) As Boolean
             If String.IsNullOrWhiteSpace(dirPath) OrElse Not Directory.Exists(dirPath) Then Return False
             Try
@@ -764,6 +892,9 @@ Namespace Services
             Return False
         End Function
 
+        ''' <summary>
+        ''' Ignored・ディレクトリ・名称が条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsIgnoredDirName(name As String) As Boolean
             If String.IsNullOrWhiteSpace(name) Then Return True
             If name.StartsWith(".") Then Return True

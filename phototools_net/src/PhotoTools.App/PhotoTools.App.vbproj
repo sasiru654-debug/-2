@@ -14,9 +14,9 @@
     <OptionInfer>On</OptionInfer>
     <Deterministic>true</Deterministic>
     <ApplicationIcon>Resources\phototools.ico</ApplicationIcon>
-    <Version>1.5.1.0</Version>
-    <AssemblyVersion>1.5.1.0</AssemblyVersion>
-    <FileVersion>1.5.1.0</FileVersion>
+    <Version>1.9.8.0</Version>
+    <AssemblyVersion>1.9.8.0</AssemblyVersion>
+    <FileVersion>1.9.8.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -143,6 +143,18 @@
     </Compile>
     <Compile Update="Forms\ImportSortDialog.Designer.vb">
       <DependentUpon>ImportSortDialog.vb</DependentUpon>
+    </Compile>
+    <Compile Update="Forms\FeatureSetupWizardDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\GoogleDriveProgressDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\PhotoExifScanDialog.vb">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Update="Forms\PhotoStatsForm.vb">
+      <SubType>Form</SubType>
     </Compile>
   </ItemGroup>
 

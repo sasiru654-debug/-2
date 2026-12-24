@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 MainScannerForm.vb
+'   過去フォルダ発掘ツールのメイン画面。スキャン対象ルート設定、オフライン画像解析、オンライン名前照合、判定キュー処理、DB一括反映を統括する。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -18,6 +22,9 @@ Imports PhotoTools.LegacyScanner.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 過去フォルダ発掘ツールのメイン画面。スキャン対象ルート設定、オフライン画像解析、オンライン名前照合、判定キュー処理、DB一括反映を統括する。
+    ''' </summary>
     Public Class MainScannerForm
 
         Private ReadOnly _cfg As AppConfig
@@ -32,6 +39,9 @@ Namespace Forms
         Private _selectedNonPhotoRec As NonPhotoFileRecord = Nothing
         Private _previewRotateDeg As Integer = 0
 
+        ''' <summary>
+        ''' MainScannerForm のインスタンスを初期化する（引数: cfg）。
+        ''' </summary>
         Public Sub New(cfg As AppConfig)
             _cfg = If(cfg, ConfigService.Load())
             _session = LegacySessionService.Load(_cfg)
@@ -39,8 +49,12 @@ Namespace Forms
             InitializeCombosAndOptions()
             RunStartupDiagnostics()
             RefreshAllViews()
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' Combos・オプション設定について初期化して構築する。
+        ''' </summary>
         Private Sub InitializeCombosAndOptions()
             cboScanDepth.Items.Clear()
             cboScanDepth.Items.Add("高速 (先頭・末尾＋スクショ優先)")
@@ -84,6 +98,9 @@ Namespace Forms
             chkIncludePhotoInfo.Checked = opt.IncludePhotoInfoTxtInNonPhoto
         End Sub
 
+        ''' <summary>
+        ''' Pull・オプション設定・UIに関する処理を実行する。
+        ''' </summary>
         Private Sub PullOptionsFromUi()
             Dim opt As ScanOptionsConfig = _session.Options
             opt.IncludeImportRoot1 = chkRootImp1.Checked
@@ -105,6 +122,9 @@ Namespace Forms
             opt.IncludePhotoInfoTxtInNonPhoto = chkIncludePhotoInfo.Checked
         End Sub
 
+        ''' <summary>
+        ''' Startup・Diagnosticsについて処理を実行する。
+        ''' </summary>
         Private Sub RunStartupDiagnostics()
             Dim diag As WindowsOcrDiagnostic = OfflineImageAnalyzerService.CheckWindowsOcrStatus()
             Dim roots As List(Of RootScanDescriptor) = LegacyRootScannerService.BuildTargetRoots(_cfg, _session.Options)
@@ -117,6 +137,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 処理中状態・状態について対象の値を設定する。
+        ''' </summary>
         Private Sub SetBusyState(busy As Boolean)
             _isBusy = busy
             btnStartScan.Enabled = Not busy
@@ -129,6 +152,9 @@ Namespace Forms
             pnlOptions.Enabled = Not busy
         End Sub
 
+        ''' <summary>
+        ''' ログについて末尾へ追記する。
+        ''' </summary>
         Private Sub AppendLog(msg As String)
             If IsDisposed OrElse Disposing Then Return
             If InvokeRequired Then
@@ -138,6 +164,9 @@ Namespace Forms
             txtMainLog.AppendText(String.Format("[{0:HH:mm:ss}] {1}{2}", DateTime.Now, msg, ControlChars.CrLf))
         End Sub
 
+        ''' <summary>
+        ''' 進捗・UIについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateProgressUi(info As ScanProgressInfo)
             If IsDisposed OrElse Disposing OrElse info Is Nothing Then Return
             If info.TotalCount > 0 Then
@@ -155,6 +184,9 @@ Namespace Forms
                                              info.UnreadableImageCount)
         End Sub
 
+        ''' <summary>
+        ''' 全体・Viewsについて表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshAllViews()
             LegacyRootScannerService.RecalculateAllFolderStatuses(_session)
             Dim kw As String = txtSearch.Text.Trim()
@@ -177,6 +209,9 @@ Namespace Forms
             btnOpenApplyDialog.Text = String.Format("DB・写真情報.txtへ反映 ({0}件)", readyCnt)
         End Sub
 
+        ''' <summary>
+        ''' Folders・一覧についてデータを画面コントロールへバインド表示する。
+        ''' </summary>
         Private Sub BindFoldersList(kw As String)
             lvFolders.BeginUpdate()
             Try
@@ -229,6 +264,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Non・Photos・一覧についてデータを画面コントロールへバインド表示する。
+        ''' </summary>
         Private Sub BindNonPhotosList(kw As String)
             lvNonPhotos.BeginUpdate()
             Try
@@ -266,6 +304,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 画像群・一覧についてデータを画面コントロールへバインド表示する。
+        ''' </summary>
         Private Sub BindImagesList(kw As String)
             lvImages.BeginUpdate()
             Try
@@ -315,6 +356,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Decisions・一覧についてデータを画面コントロールへバインド表示する。
+        ''' </summary>
         Private Sub BindDecisionsList(kw As String)
             lvDecisions.BeginUpdate()
             Try
@@ -349,6 +393,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 待機中・Decision・Foldersについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetPendingDecisionFolders() As List(Of FolderFindingRecord)
             Return _session.FolderFindings.
                 Where(Function(f) f.Status = LegacyFindingStatus.NeedsDecision OrElse f.Status = LegacyFindingStatus.UnreadableOnly).
@@ -357,6 +404,9 @@ Namespace Forms
                 ToList()
         End Function
 
+        ''' <summary>
+        ''' Matches・キーワードに関する処理を実行する。
+        ''' </summary>
         Private Shared Function MatchesKeyword(kw As String, ParamArray fields As String()) As Boolean
             If String.IsNullOrWhiteSpace(kw) Then Return True
             For Each f In fields
@@ -367,6 +417,9 @@ Namespace Forms
             Return False
         End Function
 
+        ''' <summary>
+        ''' 検出レコード・ステータス・ラベルについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetFindingStatusLabel(st As LegacyFindingStatus) As String
             Select Case st
                 Case LegacyFindingStatus.AutoReady : Return "反映候補"
@@ -378,6 +431,9 @@ Namespace Forms
             End Select
         End Function
 
+        ''' <summary>
+        ''' Non・写真・ステータス・ラベルについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetNonPhotoStatusLabel(st As NonPhotoFileStatus) As String
             Select Case st
                 Case NonPhotoFileStatus.AccountExtracted : Return "ID抽出済"
@@ -388,6 +444,9 @@ Namespace Forms
             End Select
         End Function
 
+        ''' <summary>
+        ''' Decision・Kind・ラベルについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetDecisionKindLabel(k As DecisionPromptKind) As String
             Select Case k
                 Case DecisionPromptKind.DbConflict : Return "既存DB競合"
@@ -402,6 +461,9 @@ Namespace Forms
         ' ====================================================================
         ' インスペクタ更新
         ' ====================================================================
+        ''' <summary>
+        ''' フォルダ・Inspectorについて画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Sub ShowFolderInInspector(f As FolderFindingRecord)
             If f Is Nothing Then Return
             _selectedFolderKey = f.FolderKey
@@ -441,6 +503,9 @@ Namespace Forms
             txtEditName.Text = If(firstCand IsNot Nothing, firstCand.EffectiveDisplayName(), "")
         End Sub
 
+        ''' <summary>
+        ''' Non・写真・Inspectorについて画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Sub ShowNonPhotoInInspector(nf As NonPhotoFileRecord)
             If nf Is Nothing Then Return
             _selectedFolderKey = nf.FolderKey
@@ -471,6 +536,9 @@ Namespace Forms
             txtEditName.Text = If(nf.EstimatedName, "")
         End Sub
 
+        ''' <summary>
+        ''' 画像・Inspectorについて画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Sub ShowImageInInspector(ci As CandidateImageRecord)
             If ci Is Nothing Then Return
             _selectedFolderKey = ci.FolderKey
@@ -498,6 +566,9 @@ Namespace Forms
             txtEditName.Text = If(Not String.IsNullOrWhiteSpace(ci.ManualName), ci.ManualName, If(ci.EstimatedName, ""))
         End Sub
 
+        ''' <summary>
+        ''' Inspector・プレビューについて画面要素やプレビューを描画する。
+        ''' </summary>
         Private Sub RenderInspectorPreview()
             DisposeInspectorImage()
             If _selectedImageRec Is Nothing OrElse Not File.Exists(_selectedImageRec.FullPath) Then Return
@@ -507,6 +578,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Inspector・画像について使用中のアンマネージリソースやタイマー等を解放する。
+        ''' </summary>
         Private Sub DisposeInspectorImage()
             If picInspector.Image IsNot Nothing Then
                 Dim old As Image = picInspector.Image
@@ -518,6 +592,9 @@ Namespace Forms
         ' ====================================================================
         ' イベントハンドラ
         ' ====================================================================
+        ''' <summary>
+        ''' Start・Scan（btnStartScan）のクリック時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Async Sub btnStartScan_Click(sender As Object, e As EventArgs) Handles btnStartScan.Click
             If _isBusy Then Return
             PullOptionsFromUi()
@@ -527,6 +604,7 @@ Namespace Forms
             Dim prog As New Progress(Of ScanProgressInfo)(AddressOf UpdateProgressUi)
 
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Await Task.Run(Async Function()
                                    Await LegacyRootScannerService.RunScanAsync(_cfg, _session, prog, AddressOf AppendLog, ct)
                                    If _session.Options.AutoFetchOnlineNamesAfterScan Then
@@ -555,6 +633,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Cancel・作品名（btnCancelWork）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCancelWork_Click(sender As Object, e As EventArgs) Handles btnCancelWork.Click
             If _cts IsNot Nothing AndAlso Not _cts.IsCancellationRequested Then
                 _cts.Cancel()
@@ -562,6 +643,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Fetch・全体・オンライン照合・名称群（btnFetchAllOnlineNames）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnFetchAllOnlineNames_Click(sender As Object, e As EventArgs) Handles btnFetchAllOnlineNames.Click
             If _isBusy Then Return
             SetBusyState(True)
@@ -569,6 +653,7 @@ Namespace Forms
             Dim ct As CancellationToken = _cts.Token
             Dim prog As New Progress(Of ScanProgressInfo)(AddressOf UpdateProgressUi)
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim cnt As Integer = Await Task.Run(Function() OnlineXNameResolverService.ResolveAllSessionHandlesAsync(_cfg, _session, forceRefresh:=False, prog, AddressOf AppendLog, ct), ct)
                 RefreshAllViews()
                 lblProgress.Text = String.Format("オンライン名前取得完了 ({0}件成功)", cnt)
@@ -587,6 +672,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・Decision・ウィザード（btnOpenDecisionWizard）のクリック時イベントを処理する（DecisionPromptDialog を開く）。
+        ''' </summary>
         Private Sub btnOpenDecisionWizard_Click(sender As Object, e As EventArgs) Handles btnOpenDecisionWizard.Click
             Dim queue As List(Of FolderFindingRecord) = GetPendingDecisionFolders()
             If queue.Count = 0 Then
@@ -602,6 +690,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Open・Apply・ダイアログ（btnOpenApplyDialog）のクリック時イベントを処理する（ApplyPreviewDialog を開く）。
+        ''' </summary>
         Private Sub btnOpenApplyDialog_Click(sender As Object, e As EventArgs) Handles btnOpenApplyDialog.Click
             Dim preview As List(Of ApplyPreviewItem) = LegacyDbApplyService.BuildApplyPreview(_session)
             If preview.Count = 0 Then
@@ -617,6 +708,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' 書き出し・CSV（btnExportCsv）のクリック時イベントを処理する（SaveFileDialog を開く）。
+        ''' </summary>
         Private Sub btnExportCsv_Click(sender As Object, e As EventArgs) Handles btnExportCsv.Click
             Using sfd As New SaveFileDialog() With {
                 .Filter = "CSVファイル (*.csv)|*.csv",
@@ -630,12 +724,18 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Save・セッション（btnSaveSession）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSaveSession_Click(sender As Object, e As EventArgs) Handles btnSaveSession.Click
             PullOptionsFromUi()
             LegacySessionService.Save(_cfg, _session)
             AppendLog("作業セッションを保存しました: " & LegacySessionService.GetSessionPath(_cfg))
         End Sub
 
+        ''' <summary>
+        ''' Run・単体・Re・Ocr（btnRunSingleReOcr）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnRunSingleReOcr_Click(sender As Object, e As EventArgs) Handles btnRunSingleReOcr.Click
             If _isBusy OrElse _selectedImageRec Is Nothing Then Return
             If Not File.Exists(_selectedImageRec.FullPath) Then
@@ -648,6 +748,7 @@ Namespace Forms
             Try
                 Dim targetRec As CandidateImageRecord = _selectedImageRec
                 AppendLog(String.Format("個別再OCR開始: {0} (プリセット={1})", targetRec.FileName, cboSingleOcrPreset.Text))
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Dim ocrRes As ImageAnalysisResult = Await Task.Run(Function() OfflineImageAnalyzerService.AnalyzeImageAsync(targetRec.FullPath, _cfg, preset, CancellationToken.None))
 
                 For Each tp In ocrRes.TriedPresets
@@ -691,6 +792,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' バッチ処理・Re・Ocr・Unreadable（btnBatchReOcrUnreadable）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnBatchReOcrUnreadable_Click(sender As Object, e As EventArgs) Handles btnBatchReOcrUnreadable.Click
             If _isBusy Then Return
             Dim targets As List(Of CandidateImageRecord) = _session.CandidateImages.
@@ -710,6 +814,7 @@ Namespace Forms
 
             Try
                 AppendLog(String.Format("読取不可画像の一括再OCR開始: {0}枚 (プリセット={1})", targets.Count, cboBatchReOcrPreset.Text))
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 Await Task.Run(Async Function()
                                    Dim i As Integer = 0
                                    For Each rec In targets
@@ -771,6 +876,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 単体・オンライン照合・名称（btnSingleOnlineName）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnSingleOnlineName_Click(sender As Object, e As EventArgs) Handles btnSingleOnlineName.Click
             Dim norm As String = XAccountTextExtractor.NormalizeStrictHandle(txtEditHandle.Text)
             If String.IsNullOrWhiteSpace(norm) Then
@@ -792,6 +900,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Assign・フォルダ（btnAssignToFolder）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnAssignToFolder_Click(sender As Object, e As EventArgs) Handles btnAssignToFolder.Click
             If String.IsNullOrWhiteSpace(_selectedFolderKey) Then
                 MessageBox.Show(Me, "先に左の一覧から対象フォルダ・ファイル・画像を選択してください。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Information)
@@ -841,6 +952,9 @@ Namespace Forms
             RefreshAllViews()
         End Sub
 
+        ''' <summary>
+        ''' Exclude・選択中項目（btnExcludeSelected）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnExcludeSelected_Click(sender As Object, e As EventArgs) Handles btnExcludeSelected.Click
             If _selectedImageRec IsNot Nothing Then
                 _selectedImageRec.IsExcluded = True
@@ -865,6 +979,9 @@ Namespace Forms
             RefreshAllViews()
         End Sub
 
+        ''' <summary>
+        ''' Ignore・ハンドル（btnIgnoreHandle）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnIgnoreHandle_Click(sender As Object, e As EventArgs) Handles btnIgnoreHandle.Click
             Dim norm As String = XAccountTextExtractor.NormalizeStrictHandle(txtEditHandle.Text)
             If String.IsNullOrWhiteSpace(norm) Then Return
@@ -877,6 +994,9 @@ Namespace Forms
             RefreshAllViews()
         End Sub
 
+        ''' <summary>
+        ''' Open・X（旧Twitter）・プロファイル（btnOpenXProfile）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動・写真情報.txt を操作）。
+        ''' </summary>
         Private Sub btnOpenXProfile_Click(sender As Object, e As EventArgs) Handles btnOpenXProfile.Click
             Dim url As String = PhotoInfoService.BuildXUrl(txtEditHandle.Text)
             If String.IsNullOrWhiteSpace(url) Then Return
@@ -886,20 +1006,32 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Rot・左（btnRotLeft）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRotLeft_Click(sender As Object, e As EventArgs) Handles btnRotLeft.Click
             _previewRotateDeg = (_previewRotateDeg + 270) Mod 360
             RenderInspectorPreview()
         End Sub
 
+        ''' <summary>
+        ''' Rot・右（btnRotRight）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRotRight_Click(sender As Object, e As EventArgs) Handles btnRotRight.Click
             _previewRotateDeg = (_previewRotateDeg + 90) Mod 360
             RenderInspectorPreview()
         End Sub
 
+        ''' <summary>
+        ''' Invert・プレビュー（chkInvertPreview）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Sub chkInvertPreview_CheckedChanged(sender As Object, e As EventArgs) Handles chkInvertPreview.CheckedChanged
             RenderInspectorPreview()
         End Sub
 
+        ''' <summary>
+        ''' Open・Sel・ファイル（btnOpenSelFile）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenSelFile_Click(sender As Object, e As EventArgs) Handles btnOpenSelFile.Click
             If String.IsNullOrWhiteSpace(_selectedFilePath) OrElse Not File.Exists(_selectedFilePath) Then Return
             Try
@@ -909,6 +1041,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・Sel・フォルダ（btnOpenSelFolder）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenSelFolder_Click(sender As Object, e As EventArgs) Handles btnOpenSelFolder.Click
             Dim dirPath As String = ""
             If Not String.IsNullOrWhiteSpace(_selectedFilePath) Then
@@ -921,11 +1056,17 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Folders（lvFolders）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvFolders_SelectedIndexChanged(sender As Object, e As EventArgs) Handles lvFolders.SelectedIndexChanged
             If lvFolders.SelectedItems.Count = 0 Then Return
             ShowFolderInInspector(TryCast(lvFolders.SelectedItems(0).Tag, FolderFindingRecord))
         End Sub
 
+        ''' <summary>
+        ''' Folders（lvFolders）のダブルクリック時イベントを処理する（DecisionPromptDialog を開く）。
+        ''' </summary>
         Private Sub lvFolders_DoubleClick(sender As Object, e As EventArgs) Handles lvFolders.DoubleClick
             If lvFolders.SelectedItems.Count = 0 Then Return
             Dim f As FolderFindingRecord = TryCast(lvFolders.SelectedItems(0).Tag, FolderFindingRecord)
@@ -936,20 +1077,32 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Non・Photos（lvNonPhotos）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvNonPhotos_SelectedIndexChanged(sender As Object, e As EventArgs) Handles lvNonPhotos.SelectedIndexChanged
             If lvNonPhotos.SelectedItems.Count = 0 Then Return
             ShowNonPhotoInInspector(TryCast(lvNonPhotos.SelectedItems(0).Tag, NonPhotoFileRecord))
         End Sub
 
+        ''' <summary>
+        ''' Non・Photos（lvNonPhotos）のダブルクリック時イベントを処理する。
+        ''' </summary>
         Private Sub lvNonPhotos_DoubleClick(sender As Object, e As EventArgs) Handles lvNonPhotos.DoubleClick
             btnOpenSelFile.PerformClick()
         End Sub
 
+        ''' <summary>
+        ''' 画像群（lvImages）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvImages_SelectedIndexChanged(sender As Object, e As EventArgs) Handles lvImages.SelectedIndexChanged
             If lvImages.SelectedItems.Count = 0 Then Return
             ShowImageInInspector(TryCast(lvImages.SelectedItems(0).Tag, CandidateImageRecord))
         End Sub
 
+        ''' <summary>
+        ''' Decisions（lvDecisions）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvDecisions_SelectedIndexChanged(sender As Object, e As EventArgs) Handles lvDecisions.SelectedIndexChanged
             If lvDecisions.SelectedItems.Count = 0 Then Return
             Dim tagObj As Object = lvDecisions.SelectedItems(0).Tag
@@ -964,6 +1117,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Decisions（lvDecisions）のダブルクリック時イベントを処理する（DecisionPromptDialog を開く）。
+        ''' </summary>
         Private Sub lvDecisions_DoubleClick(sender As Object, e As EventArgs) Handles lvDecisions.DoubleClick
             If lvDecisions.SelectedItems.Count = 0 Then Return
             Dim tagObj As Object = lvDecisions.SelectedItems(0).Tag
@@ -985,10 +1141,16 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Only・Unreadable・画像群（chkOnlyUnreadableImages）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Sub chkOnlyUnreadableImages_CheckedChanged(sender As Object, e As EventArgs) Handles chkOnlyUnreadableImages.CheckedChanged
             BindImagesList(txtSearch.Text.Trim())
         End Sub
 
+        ''' <summary>
+        ''' 検索（txtSearch）の入力テキスト変更時イベントを処理する。
+        ''' </summary>
         Private Sub txtSearch_TextChanged(sender As Object, e As EventArgs) Handles txtSearch.TextChanged
             Dim kw As String = txtSearch.Text.Trim()
             BindFoldersList(kw)
@@ -997,10 +1159,16 @@ Namespace Forms
             BindDecisionsList(kw)
         End Sub
 
+        ''' <summary>
+        ''' Clear・検索（btnClearSearch）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClearSearch_Click(sender As Object, e As EventArgs) Handles btnClearSearch.Click
             txtSearch.Clear()
         End Sub
 
+        ''' <summary>
+        ''' MainScannerForm 画面を閉じる直前に未保存確認やバックグラウンド処理の停止を行う。
+        ''' </summary>
         Private Sub MainScannerForm_FormClosing(sender As Object, e As FormClosingEventArgs) Handles MyBase.FormClosing
             If _cts IsNot Nothing Then
                 Try

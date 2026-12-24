@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 MasterStageService.vb
+'   作業用・完了後・長期アーカイブの各段階スキャン、段階間の一括移動、アーカイブ年/期振り分け、および3ルート間のフォルダ名ズレ・移動ズレ一括同期を担うサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -11,6 +15,9 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' 管理段階移動（作業用→完了後→アーカイブ等）の事前プレビュー1件分。
+    ''' </summary>
     Public Class StageChangePreviewItem
         Public Property DateKey As String = ""
         Public Property RootLabel As String = ""
@@ -23,6 +30,9 @@ Namespace Services
         Public Property IsFileMove As Boolean = False
     End Class
 
+    ''' <summary>
+    ''' 長期アーカイブ・Move・進捗・写真情報（ArchiveMoveProgressInfo）を表すクラス。
+    ''' </summary>
     Public Class ArchiveMoveProgressInfo
         Public Property Phase As String = ""
         Public Property DateIndex As Integer = 0
@@ -67,11 +77,17 @@ Namespace Services
         End Property
     End Class
 
+    ''' <summary>
+    ''' 作業用・完了後・長期アーカイブの各段階スキャン、段階間の一括移動、アーカイブ年/期振り分け、および3ルート間のフォルダ名ズレ・移動ズレ一括同期を担うサービス。
+    ''' </summary>
     Public NotInheritable Class MasterStageService
         Private Shared ReadOnly SyncSidecarExtensions As HashSet(Of String) = New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {
             ".xmp", ".ctg", ".aae", ".thm", ".dop", ".on1", ".cos"
         }
 
+        ''' <summary>
+        ''' Indexed・Sync・ファイル（IndexedSyncFile）を表すクラス。
+        ''' </summary>
         Private Class IndexedSyncFile
             Public Property FullPath As String = ""
             Public Property FileName As String = ""
@@ -81,9 +97,15 @@ Namespace Services
             Public Property IsSidecar As Boolean = False
         End Class
 
+        ''' <summary>
+        ''' 静的ユーティリティクラス MasterStageService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' Planned・ルート・Move（PlannedRootMove）を表すクラス。
+        ''' </summary>
         Private Class PlannedRootMove
             Public Property DateIndex As Integer
             Public Property DateKey As String = ""
@@ -94,6 +116,9 @@ Namespace Services
             Public Property TotalBytes As Long = 0
         End Class
 
+        ''' <summary>
+        ''' 長期アーカイブ・Move・進捗・Tracker（ArchiveMoveProgressTracker）を表すクラス。
+        ''' </summary>
         Private Class ArchiveMoveProgressTracker
             Private ReadOnly _callback As Action(Of ArchiveMoveProgressInfo)
             Private _lastEmitTick As Long = 0
@@ -115,10 +140,16 @@ Namespace Services
             Public Property TransferMode As String = ""
             Public Property StatusDetail As String = ""
 
+            ''' <summary>
+            ''' ArchiveMoveProgressTracker のインスタンスを初期化する（引数: callback）。
+            ''' </summary>
             Public Sub New(callback As Action(Of ArchiveMoveProgressInfo))
                 _callback = callback
             End Sub
 
+            ''' <summary>
+            ''' Emitに関する処理を実行する。
+            ''' </summary>
             Public Sub Emit(Optional force As Boolean = False)
                 If _callback Is Nothing Then Return
                 Dim nowTick As Long = Environment.TickCount64
@@ -145,38 +176,64 @@ Namespace Services
             End Sub
         End Class
 
+        ''' <summary>
+        ''' 管理段階についてフォルダやデータを走査・スキャンする。
+        ''' </summary>
         Public Shared Function ScanStage(stage As PhotoStage, cfg As AppConfig, Optional progressLog As Action(Of String) = Nothing) As List(Of StageDateRecord)
             Dim result As New List(Of StageDateRecord)()
             If cfg Is Nothing Then Return result
+            If stage = PhotoStage.Working AndAlso Not cfg.IsWorkingStageEnabled Then Return result
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If stage = PhotoStage.Archive AndAlso Not cfg.EnableArchiveWorkflow Then Return result
 
             Dim map As New Dictionary(Of String, StageDateRecord)(StringComparer.OrdinalIgnoreCase)
 
-            ' Working の日付セットを控えて Completed で重複除外する（PS版仕様準拠）
+            ' Working の日付セットを控えて Completed で重複除外する（配布モードでは作業用段階なしのため除外しない）
             Dim workingDates As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
-            If stage = PhotoStage.Completed Then
+            If stage = PhotoStage.Completed AndAlso cfg.IsWorkingStageEnabled Then
                 CollectDateKeys(cfg.ImportRoot2, False, workingDates)
-                CollectDateKeys(cfg.RawSaveRoot2, False, workingDates)
+                ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                If cfg.EnableRawWorkflow Then
+                    CollectDateKeys(cfg.RawSaveRoot2, False, workingDates)
+                End If
             End If
 
             Select Case stage
                 Case PhotoStage.Working
                     ScanRootIntoStage(cfg.ImportRoot2, False, "Import", stage, map, workingDates)
-                    ScanRootIntoStage(cfg.RawSaveRoot2, False, "Raw", stage, map, workingDates)
-                    ' 現像後は G: を参照（作業中日付が存在する行にのみ紐付け）
-                    For Each kv In map
-                        Dim devCand As String = Path.Combine(cfg.DevelopedRoot, kv.Key)
-                        If Directory.Exists(devCand) Then kv.Value.DevPath = devCand
-                    Next
+                    ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                    If cfg.EnableRawWorkflow Then
+                        ScanRootIntoStage(cfg.RawSaveRoot2, False, "Raw", stage, map, workingDates)
+                    End If
+                    ' 現像後は DevelopedRoot を参照（作業中日付が存在する行にのみ紐付け）
+                    If cfg.EnableDevelopWorkflow AndAlso Not String.IsNullOrWhiteSpace(cfg.DevelopedRoot) Then
+                        For Each kv In map
+                            Dim devCand As String = Path.Combine(cfg.DevelopedRoot, kv.Key)
+                            If Directory.Exists(devCand) Then kv.Value.DevPath = devCand
+                        Next
+                    End If
 
                 Case PhotoStage.Completed
-                    ScanRootIntoStage(cfg.DevelopedRoot, False, "Dev", stage, map, workingDates)
+                    ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                    If cfg.EnableDevelopWorkflow Then
+                        ScanRootIntoStage(cfg.DevelopedRoot, False, "Dev", stage, map, workingDates)
+                    End If
                     ScanRootIntoStage(cfg.ImportRoot1, False, "Import", stage, map, workingDates)
-                    ScanRootIntoStage(cfg.RawSaveRoot, False, "Raw", stage, map, workingDates)
+                    ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                    If cfg.EnableRawWorkflow Then
+                        ScanRootIntoStage(cfg.RawSaveRoot, False, "Raw", stage, map, workingDates)
+                    End If
 
                 Case PhotoStage.Archive
-                    ScanRootIntoStage(cfg.DevelopedArchiveRoot, True, "Dev", stage, map, workingDates)
+                    ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                    If cfg.EnableDevelopWorkflow Then
+                        ScanRootIntoStage(cfg.DevelopedArchiveRoot, True, "Dev", stage, map, workingDates)
+                    End If
                     ScanRootIntoStage(cfg.ImportArchiveRoot, True, "Import", stage, map, workingDates)
-                    ScanRootIntoStage(cfg.RawArchiveRoot, True, "Raw", stage, map, workingDates)
+                    ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                    If cfg.EnableRawWorkflow Then
+                        ScanRootIntoStage(cfg.RawArchiveRoot, True, "Raw", stage, map, workingDates)
+                    End If
             End Select
 
             For Each rec In map.Values.OrderByDescending(Function(x) x.DateKey, StringComparer.OrdinalIgnoreCase)
@@ -190,6 +247,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' 撮影日・レコードについてファイルまたはフォルダを移動する。
+        ''' </summary>
         Public Shared Function MoveDateRecord(rec As StageDateRecord,
                                               targetStage As PhotoStage,
                                               cfg As AppConfig,
@@ -201,6 +261,9 @@ Namespace Services
             Return MoveDateRecordsWithProgress(list, targetStage, cfg, progressLog, progressCallback, cancelCheck)
         End Function
 
+        ''' <summary>
+        ''' 撮影日・Records・進捗についてファイルまたはフォルダを移動する。
+        ''' </summary>
         Public Shared Function MoveDateRecordsWithProgress(records As IList(Of StageDateRecord),
                                                            targetStage As PhotoStage,
                                                            cfg As AppConfig,
@@ -208,6 +271,9 @@ Namespace Services
                                                            Optional progressCallback As Action(Of ArchiveMoveProgressInfo) = Nothing,
                                                            Optional cancelCheck As Func(Of Boolean) = Nothing) As Integer
             If records Is Nothing OrElse records.Count = 0 OrElse cfg Is Nothing Then Return 0
+            If targetStage = PhotoStage.Working AndAlso Not cfg.IsWorkingStageEnabled Then Return 0
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If targetStage = PhotoStage.Archive AndAlso Not cfg.EnableArchiveWorkflow Then Return 0
 
             Dim validRecords As List(Of StageDateRecord) = records.Where(Function(r) r IsNot Nothing).ToList()
             If validRecords.Count = 0 Then Return 0
@@ -233,22 +299,28 @@ Namespace Services
                 Select Case targetStage
                     Case PhotoStage.Working
                         dstImpBase = cfg.ImportRoot2
-                        dstRawBase = cfg.RawSaveRoot2
-                        dstDevBase = cfg.DevelopedRoot
+                        dstRawBase = If(cfg.EnableRawWorkflow, cfg.RawSaveRoot2, "")
+                        dstDevBase = If(cfg.EnableDevelopWorkflow, cfg.DevelopedRoot, "")
                     Case PhotoStage.Completed
                         dstImpBase = cfg.ImportRoot1
-                        dstRawBase = cfg.RawSaveRoot
-                        dstDevBase = cfg.DevelopedRoot
+                        dstRawBase = If(cfg.EnableRawWorkflow, cfg.RawSaveRoot, "")
+                        dstDevBase = If(cfg.EnableDevelopWorkflow, cfg.DevelopedRoot, "")
                     Case PhotoStage.Archive
-                        dstImpBase = Path.Combine(cfg.ImportArchiveRoot, periodSub)
-                        dstRawBase = Path.Combine(cfg.RawArchiveRoot, periodSub)
-                        dstDevBase = Path.Combine(cfg.DevelopedArchiveRoot, periodSub)
+                        dstImpBase = If(Not String.IsNullOrWhiteSpace(cfg.ImportArchiveRoot), Path.Combine(cfg.ImportArchiveRoot, periodSub), "")
+                        dstRawBase = If(cfg.EnableRawWorkflow AndAlso Not String.IsNullOrWhiteSpace(cfg.RawArchiveRoot), Path.Combine(cfg.RawArchiveRoot, periodSub), "")
+                        dstDevBase = If(cfg.EnableDevelopWorkflow AndAlso Not String.IsNullOrWhiteSpace(cfg.DevelopedArchiveRoot), Path.Combine(cfg.DevelopedArchiveRoot, periodSub), "")
                 End Select
 
                 Dim rootMoves As New List(Of PlannedRootMove)()
                 AddPlannedMoveIfNeeded(rootMoves, i + 1, rec.DateKey, "取込元", rec.ImportPath, dstImpBase)
-                AddPlannedMoveIfNeeded(rootMoves, i + 1, rec.DateKey, "RAW", rec.RawPath, dstRawBase)
-                AddPlannedMoveIfNeeded(rootMoves, i + 1, rec.DateKey, "現像後", rec.DevPath, dstDevBase)
+                ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                If cfg.EnableRawWorkflow Then
+                    AddPlannedMoveIfNeeded(rootMoves, i + 1, rec.DateKey, "RAW", rec.RawPath, dstRawBase)
+                End If
+                ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                If cfg.EnableDevelopWorkflow Then
+                    AddPlannedMoveIfNeeded(rootMoves, i + 1, rec.DateKey, "現像後", rec.DevPath, dstDevBase)
+                End If
 
                 For Each pm In rootMoves
                     ThrowIfCancelled(cancelCheck)
@@ -345,6 +417,9 @@ Namespace Services
             Return totalMovedRoots
         End Function
 
+        ''' <summary>
+        ''' Planned・Move・Neededについて項目を追加する。
+        ''' </summary>
         Private Shared Sub AddPlannedMoveIfNeeded(list As List(Of PlannedRootMove), dateIndex As Integer, dateKey As String, rootLabel As String, srcDir As String, dstBase As String)
             If String.IsNullOrWhiteSpace(srcDir) OrElse String.IsNullOrWhiteSpace(dstBase) Then Return
             If Not Directory.Exists(srcDir) Then Return
@@ -382,8 +457,13 @@ Namespace Services
         ''' </summary>
         Public Shared Function PreviewAllSubfolderNameSync(cfg As AppConfig) As List(Of StageChangePreviewItem)
             Dim plan As New List(Of StageChangePreviewItem)()
-            If cfg Is Nothing Then Return plan
-            For Each st In New PhotoStage() {PhotoStage.Working, PhotoStage.Completed, PhotoStage.Archive}
+            If cfg Is Nothing OrElse Not cfg.CanSyncAcrossRoots Then Return plan
+            Dim stages As New List(Of PhotoStage)()
+            If cfg.IsWorkingStageEnabled Then stages.Add(PhotoStage.Working)
+            stages.Add(PhotoStage.Completed)
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If cfg.EnableArchiveWorkflow Then stages.Add(PhotoStage.Archive)
+            For Each st In stages
                 For Each rec In ScanStage(st, cfg)
                     plan.AddRange(PreviewSubfolderNameSync(rec, cfg))
                 Next
@@ -439,6 +519,9 @@ Namespace Services
             Return changedCount
         End Function
 
+        ''' <summary>
+        ''' マスター管理・サブフォルダ・名称・Mapsについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Sub BuildMasterSubfolderNameMaps(rec As StageDateRecord,
                                                         ByRef devSubs As Dictionary(Of String, String),
                                                         ByRef rawSubs As Dictionary(Of String, String))
@@ -466,6 +549,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' サブフォルダ・リネーム・変更計画について末尾へ追記する。
+        ''' </summary>
         Private Shared Sub AppendSubfolderRenamePlan(rec As StageDateRecord,
                                                      plan As List(Of StageChangePreviewItem),
                                                      impRenameMap As Dictionary(Of String, String),
@@ -542,6 +628,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' ファイル・Move・Sync・変更計画について末尾へ追記する。
+        ''' </summary>
         Private Shared Sub AppendFileMoveSyncPlan(rec As StageDateRecord,
                                                   cfg As AppConfig,
                                                   plan As List(Of StageChangePreviewItem),
@@ -572,6 +661,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' インデックス・ルート・Sync・ファイル群に関する処理を実行する。
+        ''' </summary>
         Private Shared Function IndexRootSyncFiles(rootPath As String,
                                                    cfg As AppConfig,
                                                    topRenameMap As Dictionary(Of String, String),
@@ -624,6 +716,9 @@ Namespace Services
             Return list
         End Function
 
+        ''' <summary>
+        ''' Sync・コア・キーについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Shared Function ResolveSyncCoreKey(fileName As String, isSidecar As Boolean) As String
             If String.IsNullOrWhiteSpace(fileName) Then Return ""
             If isSidecar Then
@@ -636,6 +731,9 @@ Namespace Services
             Return CanonNameNormalizer.GetCoreImageName(fileName)
         End Function
 
+        ''' <summary>
+        ''' Remap・相対・ディレクトリに関する処理を実行する。
+        ''' </summary>
         Private Shared Function RemapRelativeDir(relDir As String, topRenameMap As Dictionary(Of String, String)) As String
             If String.IsNullOrWhiteSpace(relDir) OrElse topRenameMap Is Nothing OrElse topRenameMap.Count = 0 Then
                 Return If(relDir, "")
@@ -649,6 +747,9 @@ Namespace Services
             Return relDir
         End Function
 
+        ''' <summary>
+        ''' コア・サブフォルダ・マップについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Function BuildCoreToSubfolderMap(files As List(Of IndexedSyncFile)) As Dictionary(Of String, HashSet(Of String))
             Dim map As New Dictionary(Of String, HashSet(Of String))(StringComparer.OrdinalIgnoreCase)
             If files Is Nothing Then Return map
@@ -666,6 +767,9 @@ Namespace Services
             Return map
         End Function
 
+        ''' <summary>
+        ''' 変更計画・ルート・ファイル・Movesに関する処理を実行する。
+        ''' </summary>
         Private Shared Sub PlanRootFileMoves(dateKey As String,
                                              rootLabel As String,
                                              rootPath As String,
@@ -733,55 +837,75 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' Diagnosticsについて処理を実行する。
+        ''' </summary>
         Public Shared Function RunDiagnostics(cfg As AppConfig, Optional progressLog As Action(Of String) = Nothing) As List(Of DiagnosticIssue)
             Dim issues As New List(Of DiagnosticIssue)()
             If cfg Is Nothing Then Return issues
 
-            Dim working As List(Of StageDateRecord) = ScanStage(PhotoStage.Working, cfg, progressLog)
+            Dim working As List(Of StageDateRecord) = If(cfg.IsWorkingStageEnabled, ScanStage(PhotoStage.Working, cfg, progressLog), New List(Of StageDateRecord)())
             Dim completed As List(Of StageDateRecord) = ScanStage(PhotoStage.Completed, cfg, progressLog)
-            Dim archive As List(Of StageDateRecord) = ScanStage(PhotoStage.Archive, cfg, progressLog)
+            Dim archive As List(Of StageDateRecord) = If(cfg.EnableArchiveWorkflow, ScanStage(PhotoStage.Archive, cfg, progressLog), New List(Of StageDateRecord)())
 
             Dim workSet As New HashSet(Of String)(working.Select(Function(x) x.DateKey), StringComparer.OrdinalIgnoreCase)
             Dim compSet As New HashSet(Of String)(completed.Select(Function(x) x.DateKey), StringComparer.OrdinalIgnoreCase)
             Dim archSet As New HashSet(Of String)(archive.Select(Function(x) x.DateKey), StringComparer.OrdinalIgnoreCase)
 
-            For Each d In workSet.Intersect(archSet, StringComparer.OrdinalIgnoreCase)
-                issues.Add(New DiagnosticIssue() With {.Category = "ステージ重複", .DateKey = d, .Description = "作業用(H:)と長期アーカイブの双方に存在します。"})
-            Next
-            For Each d In compSet.Intersect(archSet, StringComparer.OrdinalIgnoreCase)
-                issues.Add(New DiagnosticIssue() With {.Category = "ステージ重複", .DateKey = d, .Description = "作業完了後(G:)と長期アーカイブの双方に存在します。"})
-            Next
+            Dim workLabel As String = cfg.GetStageDisplayLabel(PhotoStage.Working)
+            Dim compLabel As String = cfg.GetStageDisplayLabel(PhotoStage.Completed)
+            Dim archLabel As String = cfg.GetStageDisplayLabel(PhotoStage.Archive)
 
-            For Each rec In working.Concat(completed).Concat(archive)
-                If rec.MismatchCount > 0 Then
-                    issues.Add(New DiagnosticIssue() With {
-                        .Category = "フォルダ名・配置ズレ",
-                        .DateKey = rec.DateKey,
-                        .Description = rec.MismatchDetail,
-                        .TargetPath = If(Not String.IsNullOrWhiteSpace(rec.DevPath) AndAlso Directory.Exists(rec.DevPath), rec.DevPath, If(Not String.IsNullOrWhiteSpace(rec.RawPath) AndAlso Directory.Exists(rec.RawPath), rec.RawPath, rec.ImportPath)),
-                        .CanAutoFix = True
-                    })
-                End If
-            Next
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If cfg.EnableArchiveWorkflow Then
+                For Each d In workSet.Intersect(archSet, StringComparer.OrdinalIgnoreCase)
+                    issues.Add(New DiagnosticIssue() With {.Category = "ステージ重複", .DateKey = d, .Description = String.Format("{0}と{1}の双方に存在します。", workLabel, archLabel)})
+                Next
+                For Each d In compSet.Intersect(archSet, StringComparer.OrdinalIgnoreCase)
+                    issues.Add(New DiagnosticIssue() With {.Category = "ステージ重複", .DateKey = d, .Description = String.Format("{0}と{1}の双方に存在します。", compLabel, archLabel)})
+                Next
+            End If
 
-            ' アーカイブ年\期仕分けズレ診断
-            For Each archRoot In New String() {cfg.DevelopedArchiveRoot, cfg.ImportArchiveRoot, cfg.RawArchiveRoot}
-                If String.IsNullOrWhiteSpace(archRoot) OrElse Not Directory.Exists(archRoot) Then Continue For
-                For Each topDir In SafeGetDirs(archRoot)
-                    Dim leaf As String = Path.GetFileName(topDir)
-                    If ConfigService.IsDateFolderName(leaf) Then
-                        Dim dt As DateTime? = ConfigService.ResolveDateFromFolderName(leaf)
-                        Dim expectedSub As String = If(dt.HasValue, ConfigService.GetArchiveSubPathForDate(dt.Value, cfg), "")
+            If cfg.CanSyncAcrossRoots Then
+                For Each rec In working.Concat(completed).Concat(archive)
+                    If rec.MismatchCount > 0 Then
                         issues.Add(New DiagnosticIssue() With {
-                            .Category = "アーカイブ年\期ズレ",
-                            .DateKey = leaf,
-                            .Description = String.Format("直下配置です。正: {0}\{1}", expectedSub, leaf),
-                            .TargetPath = topDir,
+                            .Category = "フォルダ名・配置ズレ",
+                            .DateKey = rec.DateKey,
+                            .Description = rec.MismatchDetail,
+                            .TargetPath = If(Not String.IsNullOrWhiteSpace(rec.DevPath) AndAlso Directory.Exists(rec.DevPath), rec.DevPath, If(Not String.IsNullOrWhiteSpace(rec.RawPath) AndAlso Directory.Exists(rec.RawPath), rec.RawPath, rec.ImportPath)),
                             .CanAutoFix = True
                         })
                     End If
                 Next
-            Next
+            End If
+
+            ' アーカイブ年\期仕分けズレ診断
+            If cfg.EnableArchiveWorkflow Then
+                Dim archRoots As New List(Of String)()
+                ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+                If cfg.EnableDevelopWorkflow Then archRoots.Add(cfg.DevelopedArchiveRoot)
+                archRoots.Add(cfg.ImportArchiveRoot)
+                ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+                If cfg.EnableRawWorkflow Then archRoots.Add(cfg.RawArchiveRoot)
+                For Each archRoot In archRoots
+                    If String.IsNullOrWhiteSpace(archRoot) OrElse Not Directory.Exists(archRoot) Then Continue For
+                    For Each topDir In SafeGetDirs(archRoot)
+                        Dim leaf As String = Path.GetFileName(topDir)
+                        If ConfigService.IsDateFolderName(leaf) Then
+                            Dim dt As DateTime? = ConfigService.ResolveDateFromFolderName(leaf)
+                            Dim expectedSub As String = If(dt.HasValue, ConfigService.GetArchiveSubPathForDate(dt.Value, cfg), "")
+                            issues.Add(New DiagnosticIssue() With {
+                                .Category = "アーカイブ年\期ズレ",
+                                .DateKey = leaf,
+                                .Description = String.Format("直下配置です。正: {0}\{1}", expectedSub, leaf),
+                                .TargetPath = topDir,
+                                .CanAutoFix = True
+                            })
+                        End If
+                    Next
+                Next
+            End If
 
             Return issues
         End Function
@@ -791,12 +915,14 @@ Namespace Services
         ''' </summary>
         Public Shared Function PreviewArchivePeriodFix(cfg As AppConfig) As List(Of StageChangePreviewItem)
             Dim plan As New List(Of StageChangePreviewItem)()
-            If cfg Is Nothing Then Return plan
-            Dim archTargets As Tuple(Of String, String)() = {
-                Tuple.Create("アーカイブ(現像後)", cfg.DevelopedArchiveRoot),
-                Tuple.Create("アーカイブ(取込元)", cfg.ImportArchiveRoot),
-                Tuple.Create("アーカイブ(RAW)", cfg.RawArchiveRoot)
-            }
+            ' アーカイブ機能のON/OFF設定に応じて処理を分岐する
+            If cfg Is Nothing OrElse Not cfg.EnableArchiveWorkflow Then Return plan
+            Dim archTargets As New List(Of Tuple(Of String, String))()
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If cfg.EnableDevelopWorkflow Then archTargets.Add(Tuple.Create("アーカイブ(現像後)", cfg.DevelopedArchiveRoot))
+            archTargets.Add(Tuple.Create("アーカイブ(取込元)", cfg.ImportArchiveRoot))
+            ' RAWデータ管理機能のON/OFF設定に応じて処理を分岐する
+            If cfg.EnableRawWorkflow Then archTargets.Add(Tuple.Create("アーカイブ(RAW)", cfg.RawArchiveRoot))
             For Each at In archTargets
                 Dim rootLabel As String = at.Item1
                 Dim archRoot As String = at.Item2
@@ -825,6 +951,9 @@ Namespace Services
             Return plan
         End Function
 
+        ''' <summary>
+        ''' 長期アーカイブ・Periodsについて不整合や配置ズレを自動修正する。
+        ''' </summary>
         Public Shared Function FixArchivePeriods(cfg As AppConfig,
                                                  Optional progressLog As Action(Of String) = Nothing,
                                                  Optional progressCallback As Action(Of ArchiveMoveProgressInfo) = Nothing,
@@ -909,10 +1038,16 @@ Namespace Services
             Return fixedCount
         End Function
 
+        ''' <summary>
+        ''' ディレクトリ・安全についてファイルまたはフォルダを移動する。
+        ''' </summary>
         Public Shared Function MoveDirectorySafe(srcDir As String, dstDir As String) As Boolean
             Return MoveDirectoryWithTracker(srcDir, dstDir, 0, 0, Nothing, Nothing)
         End Function
 
+        ''' <summary>
+        ''' ディレクトリ・Trackerについてファイルまたはフォルダを移動する。
+        ''' </summary>
         Private Shared Function MoveDirectoryWithTracker(srcDir As String,
                                                          dstDir As String,
                                                          expectedFileCount As Integer,
@@ -971,10 +1106,16 @@ Namespace Services
             Return True
         End Function
 
+        ''' <summary>
+        ''' ディレクトリ・Recursiveについてデータまたはファイルをコピーする。
+        ''' </summary>
         Public Shared Sub CopyDirectoryRecursive(srcDir As String, dstDir As String)
             CopyDirectoryRecursiveWithTracker(srcDir, dstDir, "", Nothing, Nothing)
         End Sub
 
+        ''' <summary>
+        ''' ディレクトリ・Recursive・Trackerについてデータまたはファイルをコピーする。
+        ''' </summary>
         Private Shared Sub CopyDirectoryRecursiveWithTracker(srcDir As String,
                                                              dstDir As String,
                                                              relSubPath As String,
@@ -1044,6 +1185,9 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' ファイル・進捗についてデータまたはファイルをコピーする。
+        ''' </summary>
         Private Shared Sub CopyFileWithProgress(srcFile As String,
                                                 dstFile As String,
                                                 fileLen As Long,
@@ -1097,6 +1241,9 @@ Namespace Services
             End If
         End Sub
 
+        ''' <summary>
+        ''' ディレクトリ・統計情報についてフォルダやデータを走査・スキャンする。
+        ''' </summary>
         Private Shared Sub ScanDirectoryStats(dirPath As String, ByRef fileCount As Integer, ByRef totalBytes As Long, cancelCheck As Func(Of Boolean))
             If String.IsNullOrWhiteSpace(dirPath) OrElse Not Directory.Exists(dirPath) Then Return
             ThrowIfCancelled(cancelCheck)
@@ -1115,12 +1262,18 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' Throw・Cancelledに関する処理を実行する。
+        ''' </summary>
         Private Shared Sub ThrowIfCancelled(cancelCheck As Func(Of Boolean))
             If cancelCheck IsNot Nothing AndAlso cancelCheck() Then
                 Throw New OperationCanceledException("ユーザーによりアーカイブ移動が中止されました。")
             End If
         End Sub
 
+        ''' <summary>
+        ''' バイト・サイズについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Public Shared Function FormatByteSize(bytes As Long) As String
             If bytes < 0L Then bytes = 0L
             Const KB As Double = 1024.0
@@ -1137,6 +1290,9 @@ Namespace Services
             End If
         End Function
 
+        ''' <summary>
+        ''' 撮影日・Keysについて対象データを収集する。
+        ''' </summary>
         Private Shared Sub CollectDateKeys(rootPath As String, isArchive As Boolean, target As HashSet(Of String))
             If String.IsNullOrWhiteSpace(rootPath) OrElse Not Directory.Exists(rootPath) Then Return
             For Each d In SafeGetDirs(rootPath)
@@ -1145,6 +1301,9 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' ルート・Into・管理段階についてフォルダやデータを走査・スキャンする。
+        ''' </summary>
         Private Shared Sub ScanRootIntoStage(rootPath As String, isArchive As Boolean, kind As String, stage As PhotoStage, map As Dictionary(Of String, StageDateRecord), excludeDates As HashSet(Of String))
             If String.IsNullOrWhiteSpace(rootPath) OrElse Not Directory.Exists(rootPath) Then Return
 
@@ -1195,6 +1354,9 @@ Namespace Services
             Next
         End Sub
 
+        ''' <summary>
+        ''' サブフォルダ・ステータスが条件やスコアを評価する。
+        ''' </summary>
         Private Shared Sub EvaluateSubfolderStatus(rec As StageDateRecord, Optional cfg As AppConfig = Nothing)
             Dim devSubs As Dictionary(Of String, String) = Nothing
             Dim rawSubs As Dictionary(Of String, String) = Nothing
@@ -1210,23 +1372,27 @@ Namespace Services
                 rec.SubFolderCount = SafeGetDirs(rec.ImportPath).Length
             End If
 
-            Dim folderPlan As New List(Of StageChangePreviewItem)()
-            Dim impRenameMap As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
-            Dim rawRenameMap As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
-            AppendSubfolderRenamePlan(rec, folderPlan, impRenameMap, rawRenameMap)
-
             Dim mismatches As New List(Of String)()
-            For Each it In folderPlan
-                mismatches.Add(it.BeforeText & " ≠ " & it.AfterText)
-            Next
-
+            Dim folderPlan As New List(Of StageChangePreviewItem)()
             Dim fileMoveCount As Integer = 0
-            If rec.Stage <> PhotoStage.Archive Then
-                Dim filePlan As New List(Of StageChangePreviewItem)()
-                AppendFileMoveSyncPlan(rec, If(cfg, New AppConfig()), filePlan, impRenameMap, rawRenameMap)
-                fileMoveCount = filePlan.Where(Function(x) x.CanExecute).Count()
-                If fileMoveCount > 0 Then
-                    mismatches.Add(String.Format("ファイル移動ズレ {0}件", fileMoveCount))
+
+            Dim canSync As Boolean = (cfg Is Nothing OrElse cfg.CanSyncAcrossRoots)
+            If canSync Then
+                Dim impRenameMap As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+                Dim rawRenameMap As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+                AppendSubfolderRenamePlan(rec, folderPlan, impRenameMap, rawRenameMap)
+
+                For Each it In folderPlan
+                    mismatches.Add(it.BeforeText & " ≠ " & it.AfterText)
+                Next
+
+                If rec.Stage <> PhotoStage.Archive Then
+                    Dim filePlan As New List(Of StageChangePreviewItem)()
+                    AppendFileMoveSyncPlan(rec, If(cfg, New AppConfig()), filePlan, impRenameMap, rawRenameMap)
+                    fileMoveCount = filePlan.Where(Function(x) x.CanExecute).Count()
+                    If fileMoveCount > 0 Then
+                        mismatches.Add(String.Format("ファイル移動ズレ {0}件", fileMoveCount))
+                    End If
                 End If
             End If
 
@@ -1308,6 +1474,9 @@ Namespace Services
             Return names
         End Function
 
+        ''' <summary>
+        ''' Read・イベント/場所・名称・ファイルについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TryReadEventNameFromFile(filePath As String, allowPlainLineFallback As Boolean) As String
             If String.IsNullOrWhiteSpace(filePath) OrElse Not File.Exists(filePath) Then Return ""
             Try
@@ -1343,11 +1512,17 @@ Namespace Services
             Return ""
         End Function
 
+        ''' <summary>
+        ''' Numeric・Prefixについて対象から必要な情報を抽出する。
+        ''' </summary>
         Private Shared Function ExtractNumericPrefix(folderName As String) As String
             Dim m As Match = Regex.Match(If(folderName, ""), "^(\d{2,3})(?:[_\-\s]|$)")
             Return If(m.Success, m.Groups(1).Value, String.Empty)
         End Function
 
+        ''' <summary>
+        ''' 安全・Get・Dirsに関する処理を実行する。
+        ''' </summary>
         Private Shared Function SafeGetDirs(dirPath As String) As String()
             Try
                 Return Directory.GetDirectories(dirPath)

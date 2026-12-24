@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 ArchiveMoveProgressDialog.vb
+'   大量フォルダの段階移動・アーカイブ移動・同期処理中にリアルタイム進捗バー・経過ログ・キャンセル制御を表示する進捗ダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.ComponentModel
@@ -12,6 +16,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 大量フォルダの段階移動・アーカイブ移動・同期処理中にリアルタイム進捗バー・経過ログ・キャンセル制御を表示する進捗ダイアログ。
+    ''' </summary>
     Public Class ArchiveMoveProgressDialog
 
         Private ReadOnly _titleText As String
@@ -53,6 +60,9 @@ Namespace Forms
         <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
         Public Property LastProgress As ArchiveMoveProgressInfo = Nothing
 
+        ''' <summary>
+        ''' ArchiveMoveProgressDialog のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _titleText = "アーカイブ移動を実行中..."
             _subtitleText = ""
@@ -63,6 +73,9 @@ Namespace Forms
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' ArchiveMoveProgressDialog のインスタンスを初期化する（引数: titleText、subtitleText、workFunc）。
+        ''' </summary>
         Public Sub New(titleText As String,
                        subtitleText As String,
                        workFunc As Func(Of Action(Of String), Action(Of ArchiveMoveProgressInfo), Func(Of Boolean), Integer),
@@ -79,14 +92,22 @@ Namespace Forms
             Me.Text = _titleText
             lblHeaderTitle.Text = _titleText
             lblHeaderSub.Text = _subtitleText
+            PhotoTools.Core.Infrastructure.UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' Cancel・Requestedが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Function IsCancelRequested() As Boolean
             Return Interlocked.CompareExchange(_cancelRequested, 0, 0) <> 0
         End Function
 
+        ''' <summary>
+        ''' 進捗・更新についてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnProgressUpdate(info As ArchiveMoveProgressInfo)
             If info Is Nothing Then Return
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _progressLock
                 _latestProgress = info
                 If Not _transferStarted AndAlso
@@ -99,6 +120,9 @@ Namespace Forms
             End SyncLock
         End Sub
 
+        ''' <summary>
+        ''' ログについて末尾へ追記する。
+        ''' </summary>
         Private Sub AppendLog(line As String)
             If String.IsNullOrWhiteSpace(line) Then Return
             If _externalLogCallback IsNot Nothing Then
@@ -118,11 +142,17 @@ Namespace Forms
             AppendLogToTextBox(line)
         End Sub
 
+        ''' <summary>
+        ''' ログ・文字列・Boxについて末尾へ追記する。
+        ''' </summary>
         Private Sub AppendLogToTextBox(line As String)
             If IsDisposed OrElse Disposing Then Return
             txtLog.AppendText(String.Format("[{0:HH:mm:ss}] {1}{2}", DateTime.Now, line, ControlChars.CrLf))
         End Sub
 
+        ''' <summary>
+        ''' 完了後段階・Onceについて通知イベントを発行・配信する。
+        ''' </summary>
         Private Sub NotifyCompletedOnce()
             If _completedNotified Then Return
             _completedNotified = True
@@ -134,11 +164,15 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' ArchiveMoveProgressDialog 画面の初回表示完了時に後続の初期処理を実行する。
+        ''' </summary>
         Private Async Sub ArchiveMoveProgressDialog_Shown(sender As Object, e As EventArgs) Handles MyBase.Shown
             If _workFunc Is Nothing Then Return
             _isRunning = True
             tmrRefresh.Start()
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 MovedCount = Await Task.Run(Function() _workFunc(AddressOf AppendLog, AddressOf OnProgressUpdate, AddressOf IsCancelRequested))
                 RenderLatestProgress()
                 _isRunning = False
@@ -181,14 +215,21 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Refresh（tmrRefresh）のタイマー定期発火時イベントを処理する。
+        ''' </summary>
         Private Sub tmrRefresh_Tick(sender As Object, e As EventArgs) Handles tmrRefresh.Tick
             RenderLatestProgress()
         End Sub
 
+        ''' <summary>
+        ''' Latest・進捗について画面要素やプレビューを描画する。
+        ''' </summary>
         Private Sub RenderLatestProgress()
             If IsDisposed OrElse Disposing Then Return
             Dim snap As ArchiveMoveProgressInfo = Nothing
             Dim elapsedSec As Double = 0.0
+            ' マルチスレッド競合を防ぐため排他ロックを取得する
             SyncLock _progressLock
                 snap = _latestProgress
                 If _transferStarted Then
@@ -298,6 +339,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Etaについて表示用・出力用の書式へ整形する。
+        ''' </summary>
         Private Shared Function FormatEta(seconds As Double) As String
             If Double.IsNaN(seconds) OrElse Double.IsInfinity(seconds) OrElse seconds <= 0.0 Then
                 Return "まもなく完了"
@@ -316,12 +360,18 @@ Namespace Forms
             Return String.Format("約 {0}時間{1:00}分", hrs, remMins)
         End Function
 
+        ''' <summary>
+        ''' ボタン・Closeについて対象や表示モードを切り替える。
+        ''' </summary>
         Private Sub SwitchButtonToClose()
             btnCancelOrClose.Enabled = True
             btnCancelOrClose.Text = "閉じる"
             btnCancelOrClose.BackColor = Color.FromArgb(51, 65, 85)
         End Sub
 
+        ''' <summary>
+        ''' Cancel・Close（btnCancelOrClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCancelOrClose_Click(sender As Object, e As EventArgs) Handles btnCancelOrClose.Click
             If Not _isRunning Then
                 If Me.Modal Then
@@ -333,6 +383,9 @@ Namespace Forms
             RequestCancel()
         End Sub
 
+        ''' <summary>
+        ''' リクエスト・Cancelに関する処理を実行する。
+        ''' </summary>
         Private Sub RequestCancel()
             If Interlocked.Exchange(_cancelRequested, 1) = 0 Then
                 btnCancelOrClose.Enabled = False
@@ -344,6 +397,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' ArchiveMoveProgressDialog 画面を閉じる直前に未保存確認やバックグラウンド処理の停止を行う。
+        ''' </summary>
         Private Sub ArchiveMoveProgressDialog_FormClosing(sender As Object, e As FormClosingEventArgs) Handles MyBase.FormClosing
             If _isRunning AndAlso e.CloseReason = CloseReason.UserClosing Then
                 e.Cancel = True

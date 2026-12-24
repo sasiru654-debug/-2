@@ -38,7 +38,7 @@ Public Module Program
             RunTest("7. MegaService: URL末尾括弧除外＆リモートパス最優先解決", Sub() TestMegaService(sandbox))
             RunTest("8. MessageTemplateService: 複数フォルダ・統一リンク見出し・連番/併用自動整形", Sub() TestMessageTemplates(sandbox))
             RunTest("9. DpapiHelper: CurrentUser 暗号化／復号ラウンドトリップ", Sub() TestDpapiRoundTrip())
-            RunTest("10. InstallStateService / XHistoryService / 同一モデル関連フォルダ横断検索", Sub() TestClickOnceXHistoryAndRelatedFolders(sandbox))
+            RunTest("10. InstallStateService / XHistoryService / 同一モデル関連フォルダ横断検索", Sub() TestInstallStateXHistoryAndRelatedFolders(sandbox))
             RunTest("11. GigaFileService: 自動ZIP命名（1名・複数人・scene補完・空欄省略）", Sub() TestGigaFileAutoZipNaming(sandbox))
             RunTest("12. SingleFileInstallerService: D:\PhotoTools共存・自動アップデート・設定/data/旧PS保護・不要ファイル整理", Sub() TestSingleFileInstaller(sandbox))
             RunTest("13. SampleImageService: 現像後優先・取込元切替・非ロックサムネイル生成", Sub() TestSampleImageDualSourcesAndThumbnails(sandbox))
@@ -411,12 +411,12 @@ Public Module Program
         AssertEqual("test-secret-api-key-12345", Encoding.UTF8.GetString(decoded), "DPAPI復号一致")
     End Sub
 
-    Private Sub TestClickOnceXHistoryAndRelatedFolders(sandbox As String)
+    Private Sub TestInstallStateXHistoryAndRelatedFolders(sandbox As String)
         ' 1) InstallStateService の保存・読込ラウンドトリップ（PhotoTools本体 ＆ ギガファイル便単体）
         Dim statePath As String = Path.Combine(sandbox, "install_state.json")
         Dim st As New InstallState() With {
             .SetupCompleted = True,
-            .LastRegisteredExePath = "C:\Users\Test\AppData\Local\Apps\2.0\abc\PhotoTools.exe",
+            .LastRegisteredExePath = "D:\PhotoTools\PhotoTools.exe",
             .EnableContextMenu = True,
             .EnableSendTo = True,
             .EnableProtocol = False,
@@ -433,7 +433,7 @@ Public Module Program
         Dim gigaStatePath As String = Path.Combine(sandbox, "gigafile_install_state.json")
         Dim gigaSt As New GigaFileInstallState() With {
             .SetupCompleted = True,
-            .LastRegisteredExePath = "C:\Users\Test\AppData\Local\Apps\2.0\xyz\GigaFileUploader.exe",
+            .LastRegisteredExePath = "D:\PhotoTools\GigaFileUploader.exe",
             .EnableSendTo = True,
             .EnableContextMenu = True
         }
@@ -442,7 +442,7 @@ Public Module Program
         AssertTrue(loadedGiga.SetupCompleted AndAlso loadedGiga.EnableSendTo AndAlso loadedGiga.EnableContextMenu, "単体ギガファイル便 状態保存一致")
         AssertEqual(gigaSt.LastRegisteredExePath, loadedGiga.LastRegisteredExePath, "単体ギガファイル便 LastRegisteredExePath 一致")
 
-        ' 2) XHistoryService: PS版 {items:[...]} ラッパー形式の読込＋複数撮影日のマージ
+        ' 2) XHistoryService: {items:[...]} ラッパー形式の読込＋複数撮影日のマージ
         Dim xHistPath As String = Path.Combine(sandbox, "x_history.json")
         EncodingHelper.WriteAllTextUtf8BomCrlf(xHistPath, "{""items"":[{""name"":""テストモデル"",""account"":""@test_model"",""dates"":[""2026_10_01""]}]}")
         XHistoryService.UpsertHistory(xHistPath, "テストモデル", "@test_model", "2026_11_15", "フリーナ")
@@ -479,24 +479,6 @@ Public Module Program
         )
         AssertTrue(related.Count = 3, "同一モデルの関連フォルダが3件検出されること")
         AssertTrue(related.Exists(Function(r) r.IsCurrent AndAlso String.Equals(r.FolderPath, dev02, StringComparison.OrdinalIgnoreCase)), "現在編集中フォルダに IsCurrent=True が付与されること")
-
-        ' 4) PsLauncherService & PsToolsRootDir の解決・保存テスト
-        Dim fakePsRoot As String = Path.Combine(sandbox, "fake_ps_tools")
-        Directory.CreateDirectory(Path.Combine(fakePsRoot, "workflow"))
-        Directory.CreateDirectory(Path.Combine(fakePsRoot, "editor"))
-        File.WriteAllText(Path.Combine(fakePsRoot, "PhotoToolsMaster.ps1"), "# master")
-        File.WriteAllText(Path.Combine(fakePsRoot, "workflow", "DailyWorkflow.ps1"), "# daily")
-        File.WriteAllText(Path.Combine(fakePsRoot, "editor", "PhotoInfoEditor.ps1"), "# editor")
-
-        cfg.PsToolsRootDir = fakePsRoot
-        ConfigService.Save(cfg)
-        Dim reloadedPsCfg As AppConfig = ConfigService.Load(cfg.IniPath)
-        AssertEqual(fakePsRoot, reloadedPsCfg.PsToolsRootDir, "PsToolsRootDir が settings.ini に保存・復元されること")
-        AssertEqual(Path.Combine(fakePsRoot, "PhotoToolsMaster.ps1"), PsLauncherService.ResolveScriptPath(PsLaunchTarget.Master, reloadedPsCfg), "Master PS版パス解決")
-        AssertEqual(Path.Combine(fakePsRoot, "workflow", "DailyWorkflow.ps1"), PsLauncherService.ResolveScriptPath(PsLaunchTarget.DailyWorkflow, reloadedPsCfg), "日次ワークフロー PS版パス解決")
-        AssertEqual(Path.Combine(fakePsRoot, "editor", "PhotoInfoEditor.ps1"), PsLauncherService.ResolveScriptPath(PsLaunchTarget.PhotoInfoEditor, reloadedPsCfg), "被写体プロパティ PS版パス解決")
-        Dim availSummary As String = PsLauncherService.GetAvailabilitySummary(reloadedPsCfg)
-        AssertTrue(availSummary.Contains("Master") AndAlso availSummary.Contains("日次ワークフロー") AndAlso availSummary.Contains("被写体プロパティ"), "PS版利用可能サマリー一致")
     End Sub
 
     Private Sub TestGigaFileAutoZipNaming(sandbox As String)
@@ -593,13 +575,11 @@ Public Module Program
         Dim appManifestPath As String = Path.Combine(installDir, SingleFileInstallerService.GetManifestFileName(SingleFileInstallerService.AppIdPhotoTools))
         AssertTrue(File.Exists(appManifestPath), "アプリ別マニフェスト install_manifest_PhotoTools_Net.json 生成")
 
-        ' ユーザー設定・data・旧PSファイルを配置（アップデート時に消されないことを検証）
+        ' ユーザー設定・data を配置（アップデート時に消されないことを検証）
         Dim userIni As String = Path.Combine(installDir, "settings.ini")
         EncodingHelper.WriteAllTextUtf8BomCrlf(userIni, "[Paths]" & ControlChars.CrLf & "DevelopedRoot=G:\写真\現像後")
         Dim dataHistory As String = Path.Combine(installDir, "data", "x_history.json")
         EncodingHelper.WriteAllTextUtf8BomCrlf(dataHistory, "[]")
-        Dim legacyPs As String = Path.Combine(installDir, "PhotoToolsMaster.ps1")
-        EncodingHelper.WriteAllTextUtf8BomCrlf(legacyPs, "# legacy ps archive")
 
         ' 2b) 同一フォルダへギガファイル便単体版を統合配置（共存検証）
         Dim metaGiga As New InstallerPackageMetadata() With {
@@ -622,7 +602,7 @@ Public Module Program
         AssertTrue(File.Exists(Path.Combine(installDir, "GigaFileUploader.exe")), "GigaFileUploader.exe 配置")
         AssertTrue(File.Exists(Path.Combine(installDir, SingleFileInstallerService.GetManifestFileName(SingleFileInstallerService.AppIdGigaFile))), "ギガ便別マニフェスト生成")
 
-        ' 3) v1.2.0 ペイロードZIPで本体を自動アップデート（既導入検出 -> 上書き -> 旧DLL整理 -> 共存EXE・settings.ini・data・旧PS保持）
+        ' 3) v1.2.0 ペイロードZIPで本体を自動アップデート（既導入検出 -> 上書き -> 旧DLL整理 -> 共存EXE・settings.ini・data保持）
         Dim existingAfterV1 As ExistingInstallInfo = SingleFileInstallerService.DetectExistingInstall(metaV1, overrideDefaultDir:=installDir, skipSystemLookup:=True)
         AssertTrue(existingAfterV1.IsInstalled, "マニフェスト経由で既導入検出")
         AssertEqual("1.1.0", existingAfterV1.InstalledVersion, "導入済みバージョン 1.1.0 検出")
@@ -630,7 +610,7 @@ Public Module Program
         Dim metaV2 As New InstallerPackageMetadata() With {
             .AppId = SingleFileInstallerService.AppIdPhotoTools,
             .TargetKind = "App",
-            .DisplayName = "PhotoTools (VB.NET版)",
+            .DisplayName = "PhotoTools",
             .Version = "1.2.0",
             .MainExeName = "PhotoTools.exe",
             .DefaultInstallFolderName = "PhotoTools"
@@ -651,72 +631,10 @@ Public Module Program
         AssertTrue(File.Exists(Path.Combine(installDir, "GigaFileUploader.exe")), "共存する GigaFileUploader.exe が削除されないこと")
         AssertTrue(File.Exists(userIni), "ユーザー settings.ini がアップデート後も保護されること")
         AssertTrue(File.Exists(dataHistory), "data\\ 配下がアップデート後も保護されること")
-        AssertTrue(File.Exists(legacyPs), "旧PSスクリプトがアップデート後も保護されること")
         Dim updatedMf As InstalledAppManifest = SingleFileInstallerService.LoadManifest(installDir, SingleFileInstallerService.AppIdPhotoTools)
         Dim gigaMf As InstalledAppManifest = SingleFileInstallerService.LoadManifest(installDir, SingleFileInstallerService.AppIdGigaFile)
         AssertEqual("1.2.0", updatedMf.Version, "本体マニフェストが v1.2.0 に更新されること")
         AssertEqual("1.2.13", gigaMf.Version, "ギガ便マニフェストが独立維持されること")
-
-        ' 4) ClickOnce キャッシュ領域 (\Apps\2.0\) の判定・拒否と旧 .appref-ms ショートカット整理
-        Dim clickOnceExe As String = "C:\Users\sasuke\AppData\Local\Apps\2.0\J8JHPEGD.M9Q\QL2YR6OZ.5WM\phot..tion_0000\PhotoTools.exe"
-        AssertTrue(SingleFileInstallerService.IsClickOncePath(clickOnceExe), "ClickOnce Apps\2.0 パスが正しく検出されること")
-        AssertTrue(Not SingleFileInstallerService.IsClickOncePath("D:\PhotoTools\PhotoTools.exe"), "D:\PhotoTools は ClickOnce 扱いにならないこと")
-        AssertTrue(Not String.IsNullOrEmpty(SingleFileInstallerService.ValidateInstallDir("C:\Users\sasuke\AppData\Local\Apps\2.0\abc")), "Apps\2.0 配下はインストール先として拒否されること")
-
-        Dim fakeDesktop As String = Path.Combine(sandbox, "clickonce_sc_desktop")
-        Dim fakePrograms As String = Path.Combine(sandbox, "clickonce_sc_programs")
-        Dim fakeProgramsPt As String = Path.Combine(fakePrograms, "PhotoTools")
-        Directory.CreateDirectory(fakeDesktop)
-        Directory.CreateDirectory(fakeProgramsPt)
-        Dim oldAppRefDesk As String = Path.Combine(fakeDesktop, "PhotoTools (VB.NET).appref-ms")
-        Dim oldAppRefMenu As String = Path.Combine(fakeProgramsPt, "PhotoTools.appref-ms")
-        Dim otherAppRef As String = Path.Combine(fakeDesktop, "OtherApp.appref-ms")
-        Dim newLnk As String = Path.Combine(fakeDesktop, "PhotoTools (VB.NET).lnk")
-        File.WriteAllText(oldAppRefDesk, "dummy")
-        File.WriteAllText(oldAppRefMenu, "dummy")
-        File.WriteAllText(otherAppRef, "dummy")
-        File.WriteAllText(newLnk, "dummy")
-
-        Dim cleanedSc As List(Of String) = SingleFileInstallerService.CleanupLegacyClickOnceShortcuts("App", fakeDesktop, fakePrograms)
-        AssertTrue(cleanedSc.Count = 2, "旧PhotoToolsの .appref-ms ショートカット2件が整理されること")
-        AssertTrue(Not File.Exists(oldAppRefDesk) AndAlso Not File.Exists(oldAppRefMenu), "旧ClickOnce .appref-ms が削除されること")
-        AssertTrue(File.Exists(otherAppRef), "無関係なアプリの .appref-ms は保護されること")
-        AssertTrue(File.Exists(newLnk), "新しい .lnk ショートカットは保護されること")
-
-        ' 5) D:\PhotoTools 内旧PS版不要ファイル整理（settings.ini・data・logs・VB.NET本体・ユーザー独自ファイルは完全保護）
-        Directory.CreateDirectory(Path.Combine(installDir, "common"))
-        Directory.CreateDirectory(Path.Combine(installDir, "editor"))
-        Directory.CreateDirectory(Path.Combine(installDir, "workflow"))
-        Directory.CreateDirectory(Path.Combine(installDir, "gigafile"))
-        Directory.CreateDirectory(Path.Combine(installDir, "icons"))
-        Directory.CreateDirectory(Path.Combine(installDir, "tests"))
-        Directory.CreateDirectory(Path.Combine(installDir, "updater"))
-        Directory.CreateDirectory(Path.Combine(installDir, "logs"))
-        File.WriteAllText(Path.Combine(installDir, "common", "Config.ps1"), "# old")
-        File.WriteAllText(Path.Combine(installDir, "StartPhotoToolsMaster.bat"), "@echo off")
-        File.WriteAllText(Path.Combine(installDir, "updater", "PhotoToolsUpdater.ps1"), "# old updater")
-        File.WriteAllText(Path.Combine(installDir, "logs", "app.log"), "keep log")
-        File.WriteAllText(Path.Combine(installDir, "user_note.txt"), "keep custom note")
-
-        Dim legacyFound As List(Of String) = SingleFileInstallerService.FindLegacyPowerShellArtifacts(installDir)
-        AssertTrue(legacyFound.Count >= 9, "旧PS版の不要ファイル・フォルダが検出されること")
-        Dim legacyRemoved As List(Of String) = SingleFileInstallerService.CleanupLegacyPowerShellArtifacts(installDir)
-        AssertEqual(legacyFound.Count, legacyRemoved.Count, "検出した旧PS版不要ファイルが全件削除されること")
-        AssertTrue(Not File.Exists(legacyPs) AndAlso Not File.Exists(Path.Combine(installDir, "StartPhotoToolsMaster.bat")), "旧PSルートファイルが削除されること")
-        AssertTrue(Not Directory.Exists(Path.Combine(installDir, "common")) AndAlso Not Directory.Exists(Path.Combine(installDir, "updater")), "旧PSサブフォルダが削除されること")
-        AssertTrue(File.Exists(userIni), "整理後も settings.ini が保護されること")
-        AssertTrue(File.Exists(dataHistory), "整理後も data\\ が保護されること")
-        AssertTrue(File.Exists(Path.Combine(installDir, "logs", "app.log")), "整理後も logs\\ が保護されること")
-        AssertTrue(File.Exists(Path.Combine(installDir, "user_note.txt")), "整理後もユーザー独自ファイルが保護されること")
-        AssertTrue(File.Exists(Path.Combine(installDir, "PhotoTools.exe")) AndAlso File.Exists(Path.Combine(installDir, "GigaFileUploader.exe")), "整理後もVB.NET実行ファイルが保護されること")
-
-        ' .NET ソースリポジトリ誤削除防止ガード検証
-        Dim fakeRepo As String = Path.Combine(sandbox, "fake_net_repo")
-        Directory.CreateDirectory(Path.Combine(fakeRepo, "updater"))
-        File.WriteAllText(Path.Combine(fakeRepo, "PhotoTools.sln"), "sln")
-        File.WriteAllText(Path.Combine(fakeRepo, "StartUpdater.bat"), "@echo off")
-        File.WriteAllText(Path.Combine(fakeRepo, "updater", "PhotoToolsNetUpdater.ps1"), "# net updater")
-        AssertTrue(SingleFileInstallerService.FindLegacyPowerShellArtifacts(fakeRepo).Count = 0, "PhotoTools.sln を含むフォルダは整理対象外として完全保護されること")
     End Sub
 
     Private Sub TestSampleImageDualSourcesAndThumbnails(sandbox As String)

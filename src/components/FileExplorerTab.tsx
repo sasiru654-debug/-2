@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Download, FileCode2, FolderOpen } from 'lucide-react';
 
-export type PackageEdition = 'ps' | 'vbnet' | 'gigafile' | 'legacy';
+export type PackageEdition = 'vbnet' | 'gigafile' | 'legacy';
 
 export interface PackageFile {
   path: string;
@@ -16,7 +16,6 @@ export interface PackageFile {
 interface FileExplorerTabProps {
   edition: PackageEdition;
   onChangeEdition: (edition: PackageEdition) => void;
-  psCount: number;
   vbnetCount: number;
   gigafileCount: number;
   legacyCount: number;
@@ -27,23 +26,12 @@ interface FileExplorerTabProps {
   isDownloading: boolean;
 }
 
-const PS_CATEGORY_ORDER = [
-  'バッチランチャー',
-  '設定ファイル',
-  'common/',
-  'editor/',
-  'workflow/',
-  'gigafile/',
-  'updater/',
-  'tests/',
-  'data/',
-];
-
 const VBNET_CATEGORY_ORDER = [
   'ソリューション・ガイド',
   'PhotoTools.Core/',
   'PhotoTools.App/',
   'PhotoTools.GigaFile/',
+  'PhotoTools.LegacyScanner/',
   'PhotoTools.Installer/',
   'PhotoTools.Tests/',
   'updater/',
@@ -57,14 +45,13 @@ const GIGAFILE_CATEGORY_ORDER = [
 
 const LEGACY_CATEGORY_ORDER = [
   '起動ランチャー',
-  'PowerShell本体',
+  '移行ツール本体',
   'ガイド',
 ];
 
 export default function FileExplorerTab({
   edition,
   onChangeEdition,
-  psCount,
   vbnetCount,
   gigafileCount,
   legacyCount,
@@ -84,9 +71,7 @@ export default function FileExplorerTab({
         ? VBNET_CATEGORY_ORDER
         : edition === 'gigafile'
           ? GIGAFILE_CATEGORY_ORDER
-          : edition === 'legacy'
-            ? LEGACY_CATEGORY_ORDER
-            : PS_CATEGORY_ORDER;
+          : LEGACY_CATEGORY_ORDER;
     const map = new Map<string, PackageFile[]>();
     for (const cat of order) {
       map.set(cat, []);
@@ -128,9 +113,7 @@ export default function FileExplorerTab({
       ? 'PhotoTools.Net\\'
       : edition === 'gigafile'
         ? 'GigaFileUploader_CrossOS/'
-        : edition === 'legacy'
-          ? 'PhotoTools_LegacyMerger\\'
-          : 'D:\\PhotoTools\\';
+        : 'PhotoTools_LegacyMerger\\';
 
   return (
     <div className="space-y-3">
@@ -146,7 +129,7 @@ export default function FileExplorerTab({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              VB.NET版・標準 ({vbnetCount})
+              PhotoTools 本体 ({vbnetCount})
             </button>
             <button
               type="button"
@@ -170,26 +153,13 @@ export default function FileExplorerTab({
             >
               旧リスト統合 単体版 ({legacyCount})
             </button>
-            <button
-              type="button"
-              onClick={() => onChangeEdition('ps')}
-              className={`px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                edition === 'ps'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              旧PowerShell版・アーカイブ ({psCount})
-            </button>
           </div>
           <span className="text-xs text-slate-600">
             {edition === 'vbnet'
-              ? '標準推奨 / .NET 11.0 / D:\\PhotoTools 統合導入・動作/エラーログ・自動30日清掃対応（PhotoTools.sln）'
+              ? '.NET 11.0 / 通常版・配布版単一インストーラー生成・PowerShell アップデータ同梱（PhotoTools.sln）'
               : edition === 'gigafile'
                 ? 'Mac / Linux / Windows デスクトップ版（ブラウザ不要・自動セットアップ機能＆説明書付）'
-                : edition === 'legacy'
-                  ? '1回きり移行専用 PowerShell単独ツール（イベント／併せ両シート対応・2段階変換後統合・既存ツール無変更）'
-                  : '旧アーカイブ版（既存スクリプト参照用・通常運用は VB.NET版 をご利用ください）'}
+                : '1回きり移行専用ツール（イベント／併せ両シート対応・2段階変換後統合）'}
           </span>
         </div>
 
@@ -201,7 +171,7 @@ export default function FileExplorerTab({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>VB.NET版 ZIP</span>
+            <span>PhotoTools ZIP</span>
           </button>
           <button
             type="button"
@@ -220,15 +190,6 @@ export default function FileExplorerTab({
           >
             <Download className="w-3.5 h-3.5" />
             <span>旧リスト統合 ZIP</span>
-          </button>
-          <button
-            type="button"
-            disabled={isDownloading}
-            onClick={() => onDownloadZip('ps')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>旧PS版 ZIP</span>
           </button>
         </div>
       </div>

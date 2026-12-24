@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 ErrorReportDialog.vb
+'   未処理例外や重大エラー発生時に詳細情報・ログ保存先を提示し、クリップボードコピーやログフォルダ閲覧を行うエラー報告ダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.Diagnostics
@@ -9,11 +13,17 @@ Imports PhotoTools.Core.Infrastructure
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 未処理例外や重大エラー発生時に詳細情報・ログ保存先を提示し、クリップボードコピーやログフォルダ閲覧を行うエラー報告ダイアログ。
+    ''' </summary>
     Partial Public Class ErrorReportDialog
 
         Private ReadOnly _copyPayload As String
         Private ReadOnly _logDir As String
 
+        ''' <summary>
+        ''' ErrorReportDialog のインスタンスを初期化する（引数: title、summaryMessage、copyPayload、debugFilePath）。
+        ''' </summary>
         Public Sub New(title As String,
                        summaryMessage As String,
                        copyPayload As String,
@@ -30,8 +40,12 @@ Namespace Forms
             Dim logPathDisplay As String = If(Not String.IsNullOrWhiteSpace(debugFilePath), debugFilePath, AppLogger.GetErrorLogFilePath())
             lblLogPath.Text = "保存先ログ: " & logPathDisplay
             _logDir = AppLogger.GetLogDirectory()
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' Copy（btnCopy）のクリック時イベントを処理する（クリップボード操作を行う）。
+        ''' </summary>
         Private Sub btnCopy_Click(sender As Object, e As EventArgs) Handles btnCopy.Click
             Try
                 If Not String.IsNullOrEmpty(_copyPayload) Then
@@ -43,6 +57,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・ログ・ディレクトリ（btnOpenLogDir）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenLogDir_Click(sender As Object, e As EventArgs) Handles btnOpenLogDir.Click
             Try
                 Dim dirToOpen As String = _logDir
@@ -54,6 +71,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             Me.Close()
         End Sub

@@ -1,5 +1,9 @@
-﻿Option Strict On
+Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 InstallStateService.vb
+'   初回導入時のエクスプローラー右クリックメニュー・送る（SendTo）登録状態および手動切替履歴を JSON で永続管理する基盤。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -10,6 +14,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Infrastructure
 
+    ''' <summary>
+    ''' PhotoTools 本体の初回セットアップおよび OS 統合（右クリック・SendTo 等）の登録状態を保持するモデル。
+    ''' </summary>
     Public Class InstallState
         Public Property SetupCompleted As Boolean = False
         Public Property LastRegisteredExePath As String = ""
@@ -23,6 +30,9 @@ Namespace Infrastructure
         Public Property UpdatedAt As String = ""
     End Class
 
+    ''' <summary>
+    ''' ギガファイル便アップローダー単体版の初回セットアップおよび OS 統合状態を保持するモデル。
+    ''' </summary>
     Public Class GigaFileInstallState
         Public Property SetupCompleted As Boolean = False
         Public Property LastRegisteredExePath As String = ""
@@ -33,11 +43,14 @@ Namespace Infrastructure
     End Class
 
     ''' <summary>
-    ''' ClickOnce 導入時の初回セットアップ状態および更新時のOS連携パス自動再同期を管理
+    ''' 初回セットアップ状態および更新時のOS連携パス自動再同期を管理
     ''' </summary>
     Public NotInheritable Class InstallStateService
         Private Const CurrentIconSchemaVersion As Integer = 2
 
+        ''' <summary>
+        ''' InstallStateService のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -47,14 +60,23 @@ Namespace Infrastructure
             .Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         }
 
+        ''' <summary>
+        ''' 状態・ファイル・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetStateFilePath() As String
             Return Path.Combine(ConfigService.GetPersistentAppDataDir(), "install_state.json")
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・状態・ファイル・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Shared Function GetGigaFileStateFilePath() As String
             Return Path.Combine(ConfigService.GetPersistentAppDataDir(), "gigafile_install_state.json")
         End Function
 
+        ''' <summary>
+        ''' 状態について読み込み、画面または内部状態へ反映する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function LoadState(Optional stateFilePath As String = "") As InstallState
             Dim pathToUse As String = If(String.IsNullOrWhiteSpace(stateFilePath), GetStateFilePath(), stateFilePath)
             If Not File.Exists(pathToUse) Then Return New InstallState()
@@ -69,6 +91,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' 状態について現在の内容を保存する。
+        ''' </summary>
         Public Shared Sub SaveState(state As InstallState, Optional stateFilePath As String = "")
             If state Is Nothing Then Return
             Dim pathToUse As String = If(String.IsNullOrWhiteSpace(stateFilePath), GetStateFilePath(), stateFilePath)
@@ -77,6 +102,9 @@ Namespace Infrastructure
             EncodingHelper.WriteAllTextUtf8BomCrlf(pathToUse, json)
         End Sub
 
+        ''' <summary>
+        ''' Registrationsについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Public Shared Function ApplyRegistrations(photoToolsExePath As String,
                                                   enableContextMenu As Boolean,
                                                   enableSendTo As Boolean,
@@ -154,7 +182,7 @@ Namespace Infrastructure
         End Function
 
         ''' <summary>
-        ''' ClickOnce のバージョン更新等で実行パスまたはアイコン定義が変化した場合、有効なOS連携を新パス・新アイコンへ静かに再同期
+        ''' バージョン更新や配置先変更等で実行パスまたはアイコン定義が変化した場合、有効なOS連携を新パス・新アイコンへ静かに再同期
         ''' </summary>
         Public Shared Function SyncRegistrationsIfUpdated(currentExePath As String, Optional stateFilePath As String = "") As Boolean
             If String.IsNullOrWhiteSpace(currentExePath) Then Return False
@@ -201,6 +229,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' マニュアル・Toggleについて履歴や状態を記録する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Sub RecordManualToggle(currentExePath As String,
                                              Optional enableContextMenu As Boolean? = Nothing,
                                              Optional enableSendTo As Boolean? = Nothing,
@@ -227,6 +258,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 全体・SaveについてOS・レジストリ・管理テーブルから登録解除する。
+        ''' </summary>
         Public Shared Sub UnregisterAllAndSave(Optional stateFilePath As String = "")
             OsRegistrationService.UnregisterFolderContextMenu()
             OsRegistrationService.UnregisterCustomProtocol()
@@ -247,9 +281,12 @@ Namespace Infrastructure
         End Sub
 
         ' ====================================================================
-        ' ギガファイル便 単体 ClickOnce 用の独立状態管理
+        ' ギガファイル便 単体版用の独立状態管理
         ' ====================================================================
 
+        ''' <summary>
+        ''' ギガファイル便・状態について読み込み、画面または内部状態へ反映する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function LoadGigaFileState(Optional stateFilePath As String = "") As GigaFileInstallState
             Dim pathToUse As String = If(String.IsNullOrWhiteSpace(stateFilePath), GetGigaFileStateFilePath(), stateFilePath)
             If Not File.Exists(pathToUse) Then Return New GigaFileInstallState()
@@ -264,6 +301,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・状態について現在の内容を保存する。
+        ''' </summary>
         Public Shared Sub SaveGigaFileState(state As GigaFileInstallState, Optional stateFilePath As String = "")
             If state Is Nothing Then Return
             Dim pathToUse As String = If(String.IsNullOrWhiteSpace(stateFilePath), GetGigaFileStateFilePath(), stateFilePath)
@@ -272,6 +312,9 @@ Namespace Infrastructure
             EncodingHelper.WriteAllTextUtf8BomCrlf(pathToUse, json)
         End Sub
 
+        ''' <summary>
+        ''' ギガファイル便・Standalone・Registrationsについて設定や変更内容を反映・適用する。
+        ''' </summary>
         Public Shared Function ApplyGigaFileStandaloneRegistrations(gigaFileExePath As String,
                                                                     enableSendTo As Boolean,
                                                                     enableContextMenu As Boolean,
@@ -308,6 +351,9 @@ Namespace Infrastructure
             Return applied
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・Registrations・Updatedについて関連データや画面状態を同期する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Function SyncGigaFileRegistrationsIfUpdated(currentExePath As String, Optional stateFilePath As String = "") As Boolean
             If String.IsNullOrWhiteSpace(currentExePath) Then Return False
             Dim st As GigaFileInstallState = LoadGigaFileState(stateFilePath)
@@ -340,6 +386,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' ギガファイル便・Standalone・全体・SaveについてOS・レジストリ・管理テーブルから登録解除する。
+        ''' </summary>
         Public Shared Sub UnregisterGigaFileStandaloneAllAndSave(Optional stateFilePath As String = "")
             OsRegistrationService.UnregisterGigaFileSendTo()
             OsRegistrationService.UnregisterGigaFileContextMenu()

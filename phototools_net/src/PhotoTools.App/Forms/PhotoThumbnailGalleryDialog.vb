@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 PhotoThumbnailGalleryDialog.vb
+'   現像後／取込元（JPEG未存在時はRAW内蔵プレビュー）をサムネイルグリッドで一覧表示し、拡大表示・削除・フォルダ切替を行うギャラリーダイアログ。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -16,8 +20,14 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' 現像後／取込元（JPEG未存在時はRAW内蔵プレビュー）をサムネイルグリッドで一覧表示し、拡大表示・削除・フォルダ切替を行うギャラリーダイアログ。
+    ''' </summary>
     Public Class PhotoThumbnailGalleryDialog
 
+        ''' <summary>
+        ''' ギャラリー・フォルダ・対象（GalleryFolderTarget）を表すクラス。
+        ''' </summary>
         Public Class GalleryFolderTarget
             Public Property DisplayLabel As String = ""
             Public Property Pair As FolderPair
@@ -25,6 +35,9 @@ Namespace Forms
             Public Property TitleSuffix As String = ""
         End Class
 
+        ''' <summary>
+        ''' サムネイル・バッチ処理・項目（ThumbBatchItem）を表すクラス。
+        ''' </summary>
         Private Class ThumbBatchItem
             Public Property Index As Integer
             Public Property Bitmap As Bitmap
@@ -53,7 +66,11 @@ Namespace Forms
         Private _loadGeneration As Integer = 0
         Private _loadCts As CancellationTokenSource
         Private _suppressSizeChange As Boolean = False
+        Private _cfg As AppConfig = Nothing
 
+        ''' <summary>
+        ''' PhotoThumbnailGalleryDialog のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _pair = Nothing
             _fallbackFolder = ""
@@ -64,6 +81,9 @@ Namespace Forms
             InitCommon()
         End Sub
 
+        ''' <summary>
+        ''' PhotoThumbnailGalleryDialog のインスタンスを初期化する（引数: pair、fallbackFolder、initialSourceKey、initialIndex）。
+        ''' </summary>
         Public Sub New(pair As FolderPair, Optional fallbackFolder As String = "", Optional initialSourceKey As String = "", Optional initialIndex As Integer = 0, Optional titleSuffix As String = "")
             _pair = pair
             _fallbackFolder = If(fallbackFolder, "")
@@ -74,6 +94,9 @@ Namespace Forms
             InitCommon()
         End Sub
 
+        ''' <summary>
+        ''' PhotoThumbnailGalleryDialog のインスタンスを初期化する（引数: folders、initialFolderIndex、initialSourceKey）。
+        ''' </summary>
         Public Sub New(folders As IEnumerable(Of GalleryFolderTarget), Optional initialFolderIndex As Integer = 0, Optional initialSourceKey As String = "Dev")
             If folders IsNot Nothing Then
                 For Each f In folders
@@ -94,6 +117,9 @@ Namespace Forms
             InitCommon()
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・対象について設定や変更内容を反映・適用する。
+        ''' </summary>
         Private Sub ApplyFolderTarget(target As GalleryFolderTarget)
             If target Is Nothing Then Return
             _pair = target.Pair
@@ -101,6 +127,9 @@ Namespace Forms
             _titleSuffix = If(Not String.IsNullOrWhiteSpace(target.TitleSuffix), target.TitleSuffix, If(target.DisplayLabel, ""))
         End Sub
 
+        ''' <summary>
+        ''' 共通について初期化する（settings.ini を読込）。
+        ''' </summary>
         Private Sub InitCommon()
             Try
                 Dim appIcon As System.Drawing.Icon = OsRegistrationService.TryLoadEmbeddedIcon(OsRegistrationService.PhotoToolsIconFileName)
@@ -121,6 +150,18 @@ Namespace Forms
             pnlBody.BringToFront()
             lblEmptyState.BringToFront()
 
+            If _cfg Is Nothing Then
+                Try
+                    _cfg = ConfigService.Load()
+                Catch
+                    _cfg = New AppConfig()
+                End Try
+            End If
+            ' 現像ワークフロー機能のON/OFF設定に応じて対象ルートを切り替える
+            If _cfg IsNot Nothing AndAlso Not _cfg.EnableDevelopWorkflow Then
+                _activeSourceKey = "Import"
+            End If
+
             _suppressSizeChange = True
             cmbThumbSize.Items.Clear()
             cmbThumbSize.Items.Add("小 (128×96)")
@@ -130,6 +171,9 @@ Namespace Forms
             _suppressSizeChange = False
         End Sub
 
+        ''' <summary>
+        ''' 複数・フォルダ・Nav・Barについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Sub BuildMultiFolderNavBar()
             _pnlFolderNav = New Panel() With {
                 .Dock = DockStyle.Top,
@@ -205,6 +249,9 @@ Namespace Forms
             UpdateFolderNavState()
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・Nav・状態について状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateFolderNavState()
             If _folderTargets.Count <= 1 OrElse _lblFolderNav Is Nothing Then Return
             _lblFolderNav.Text = String.Format("確認フォルダ ({0}/{1}):", _currentFolderIndex + 1, _folderTargets.Count)
@@ -212,11 +259,17 @@ Namespace Forms
             If _btnNextFolder IsNot Nothing Then _btnNextFolder.Enabled = (_currentFolderIndex < _folderTargets.Count - 1)
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・対象・選択中項目・Changedについてイベント発生時の後続処理を実行する。
+        ''' </summary>
         Private Sub OnFolderTargetSelectedChanged(sender As Object, e As EventArgs)
             If _suppressFolderChange OrElse _cmbFolderTarget Is Nothing Then Return
             SwitchToFolderIndex(_cmbFolderTarget.SelectedIndex)
         End Sub
 
+        ''' <summary>
+        ''' フォルダ・インデックスについて対象や表示モードを切り替える。
+        ''' </summary>
         Private Sub SwitchToFolderIndex(newIndex As Integer)
             If _folderTargets.Count <= 1 Then Return
             If newIndex < 0 OrElse newIndex >= _folderTargets.Count OrElse newIndex = _currentFolderIndex Then Return
@@ -232,18 +285,31 @@ Namespace Forms
             ReloadSourcesAsync(preserveSource:=True)
         End Sub
 
+        ''' <summary>
+        ''' 選択中項目・取得元・キーについて対象の値または情報を取得する。
+        ''' </summary>
         Public Function GetSelectedSourceKey() As String
             Return If(_activeSourceKey, "")
         End Function
 
+        ''' <summary>
+        ''' 選択中項目・インデックスについて対象の値または情報を取得する。
+        ''' </summary>
         Public Function GetSelectedIndex() As Integer
             Return _selectedIndex
         End Function
 
+        ''' <summary>
+        ''' PhotoThumbnailGalleryDialog 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub PhotoThumbnailGalleryDialog_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+            UiToolTipService.Attach(Me)
             ReloadSourcesAsync(preserveSource:=Not String.IsNullOrWhiteSpace(_activeSourceKey))
         End Sub
 
+        ''' <summary>
+        ''' 待機中・Loadについて実行中の処理にキャンセルを要求する。
+        ''' </summary>
         Private Sub CancelPendingLoad()
             _loadGeneration += 1
             If _loadCts IsNot Nothing Then
@@ -259,6 +325,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 現在選択中・画像・一覧について使用中のアンマネージリソースやタイマー等を解放する。
+        ''' </summary>
         Private Sub DisposeCurrentImageList()
             lvThumbs.LargeImageList = Nothing
             If _imageList IsNot Nothing Then
@@ -274,6 +343,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Sourcesについて非同期で最新の状態を再読み込みして更新する（エラー時はログ記録）。
+        ''' </summary>
         Private Async Sub ReloadSourcesAsync(preserveSource As Boolean)
             CancelPendingLoad()
             Dim gen As Integer = _loadGeneration
@@ -285,6 +357,7 @@ Namespace Forms
 
             Dim scanned As DualSampleSourceCollection = Nothing
             Try
+                ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                 scanned = Await Task.Run(Function() SampleImageService.ResolveBothSources(_pair, _fallbackFolder))
             Catch ex As Exception
                 AppLogger.WriteError("PhotoThumbnailGalleryDialog", ex, "ResolveBothSources failed")
@@ -295,7 +368,10 @@ Namespace Forms
 
             _dualSources = scanned
 
-            If Not preserveSource OrElse String.IsNullOrWhiteSpace(_activeSourceKey) Then
+            Dim devWorkflowOn As Boolean = (_cfg Is Nothing OrElse _cfg.EnableDevelopWorkflow)
+            If Not devWorkflowOn Then
+                _activeSourceKey = "Import"
+            ElseIf Not preserveSource OrElse String.IsNullOrWhiteSpace(_activeSourceKey) Then
                 _activeSourceKey = _dualSources.DefaultSourceKey
             Else
                 Dim chosen As SampleImageCollection = _dualSources.GetCollectionByKey(_activeSourceKey)
@@ -308,22 +384,33 @@ Namespace Forms
             RenderActiveSourceAsync()
         End Sub
 
+        ''' <summary>
+        ''' 取得元・Buttonsについて状態を最新の内容へ更新する。
+        ''' </summary>
         Private Sub UpdateSourceButtons()
             If _dualSources Is Nothing Then Return
+            Dim devWorkflowOn As Boolean = (_cfg Is Nothing OrElse _cfg.EnableDevelopWorkflow)
             Dim devCount As Integer = _dualSources.DevCollection.ImagePaths.Count
             Dim impCount As Integer = _dualSources.ImportCollection.ImagePaths.Count
 
-            btnSourceDev.Text = If(_dualSources.DevCollection.IsRawFallback,
-                                   String.Format("現像後 (RAW {0}枚)", devCount),
-                                   String.Format("現像後 ({0}枚)", devCount))
+            btnSourceDev.Text = If(Not devWorkflowOn,
+                                   "現像後 (OFF)",
+                                   If(_dualSources.DevCollection.IsRawFallback,
+                                      String.Format("現像後 (RAW {0}枚)", devCount),
+                                      String.Format("現像後 ({0}枚)", devCount)))
             btnSourceImport.Text = If(_dualSources.ImportCollection.IsRawFallback,
                                       String.Format("取込元 (RAW {0}枚)", impCount),
                                       String.Format("取込元 ({0}枚)", impCount))
 
-            Dim isDev As Boolean = String.Equals(_activeSourceKey, "Dev", StringComparison.OrdinalIgnoreCase)
+            Dim isDev As Boolean = devWorkflowOn AndAlso String.Equals(_activeSourceKey, "Dev", StringComparison.OrdinalIgnoreCase)
             Dim isImp As Boolean = String.Equals(_activeSourceKey, "Import", StringComparison.OrdinalIgnoreCase)
 
-            btnSourceDev.Enabled = _dualSources.DevExists OrElse devCount > 0 OrElse isDev
+            Dim hideUnavailable As Boolean = (_cfg IsNot Nothing AndAlso _cfg.IsDistributionMode)
+            Dim showDevBtn As Boolean = (Not hideUnavailable) OrElse devWorkflowOn
+            btnSourceDev.Visible = showDevBtn
+            btnSourceImport.Left = If(showDevBtn, btnSourceDev.Right + 6, btnSourceDev.Left)
+
+            btnSourceDev.Enabled = devWorkflowOn AndAlso (_dualSources.DevExists OrElse devCount > 0 OrElse isDev)
             btnSourceImport.Enabled = _dualSources.ImportExists OrElse impCount > 0 OrElse isImp
 
             If isDev Then
@@ -343,11 +430,17 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' アクティブ・Collectionについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetActiveCollection() As SampleImageCollection
             If _dualSources Is Nothing Then Return New SampleImageCollection()
             Return _dualSources.GetCollectionByKey(_activeSourceKey)
         End Function
 
+        ''' <summary>
+        ''' アクティブ・取得元について非同期で画面要素やプレビューを描画する。
+        ''' </summary>
         Private Async Sub RenderActiveSourceAsync()
             CancelPendingLoad()
             Dim gen As Integer = _loadGeneration
@@ -362,7 +455,8 @@ Namespace Forms
             Dim srcDir As String = If(col IsNot Nothing, If(col.SourceDirectory, ""), "")
 
             Dim titleHead As String = If(String.IsNullOrWhiteSpace(_titleSuffix), "写真サムネイル一覧", "写真サムネイル一覧 - " & _titleSuffix)
-            Me.Text = String.Format("{0} [{1}: {2}枚]", titleHead, displaySrcLabel, paths.Count)
+            Dim rawTitle As String = String.Format("{0} [{1}: {2}枚]", titleHead, displaySrcLabel, paths.Count)
+            Me.Text = If(_cfg IsNot Nothing, _cfg.FormatWindowTitle(rawTitle), rawTitle)
             lblFolderPath.Text = srcDir
             btnOpenFolder.Enabled = (Not String.IsNullOrWhiteSpace(srcDir) AndAlso Directory.Exists(srcDir))
 
@@ -452,6 +546,7 @@ Namespace Forms
 
                 Dim batchResults As ThumbBatchItem() = Nothing
                 Try
+                    ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                     batchResults = Await Task.Run(Function() As ThumbBatchItem()
                                                       Dim arr(batchPaths.Count - 1) As ThumbBatchItem
                                                       Dim pOpts As New ParallelOptions() With {
@@ -563,6 +658,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Lightboxについて対象フォルダ・画面・外部ツールを開く（SampleImageViewerDialog を開く）。
+        ''' </summary>
         Private Sub OpenLightboxAt(index As Integer)
             Dim col As SampleImageCollection = GetActiveCollection()
             If col Is Nothing OrElse col.ImagePaths.Count = 0 Then Return
@@ -583,6 +681,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' 取得元・現像後（btnSourceDev）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSourceDev_Click(sender As Object, e As EventArgs) Handles btnSourceDev.Click
             If String.Equals(_activeSourceKey, "Dev", StringComparison.OrdinalIgnoreCase) Then Return
             _activeSourceKey = "Dev"
@@ -591,6 +692,9 @@ Namespace Forms
             RenderActiveSourceAsync()
         End Sub
 
+        ''' <summary>
+        ''' 取得元・取込元（btnSourceImport）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnSourceImport_Click(sender As Object, e As EventArgs) Handles btnSourceImport.Click
             If String.Equals(_activeSourceKey, "Import", StringComparison.OrdinalIgnoreCase) Then Return
             _activeSourceKey = "Import"
@@ -599,6 +703,9 @@ Namespace Forms
             RenderActiveSourceAsync()
         End Sub
 
+        ''' <summary>
+        ''' サムネイル・サイズ（cmbThumbSize）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub cmbThumbSize_SelectedIndexChanged(sender As Object, e As EventArgs) Handles cmbThumbSize.SelectedIndexChanged
             If _suppressSizeChange Then Return
             Select Case cmbThumbSize.SelectedIndex
@@ -617,10 +724,16 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Refresh（btnRefresh）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnRefresh_Click(sender As Object, e As EventArgs) Handles btnRefresh.Click
             ReloadSourcesAsync(preserveSource:=True)
         End Sub
 
+        ''' <summary>
+        ''' Open・フォルダ（btnOpenFolder）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub btnOpenFolder_Click(sender As Object, e As EventArgs) Handles btnOpenFolder.Click
             Dim col As SampleImageCollection = GetActiveCollection()
             If col Is Nothing OrElse String.IsNullOrWhiteSpace(col.SourceDirectory) OrElse Not Directory.Exists(col.SourceDirectory) Then Return
@@ -631,10 +744,16 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Close（btnClose）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClose_Click(sender As Object, e As EventArgs) Handles btnClose.Click
             Close()
         End Sub
 
+        ''' <summary>
+        ''' lv・サムネイル一覧・Mouse・Clickに関する処理を実行する。
+        ''' </summary>
         Private Sub lvThumbs_MouseClick(sender As Object, e As MouseEventArgs) Handles lvThumbs.MouseClick
             If e.Button <> MouseButtons.Left Then Return
             Dim hit As ListViewHitTestInfo = lvThumbs.HitTest(e.Location)
@@ -643,6 +762,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' サムネイル一覧（lvThumbs）のキー押下時イベントを処理する。
+        ''' </summary>
         Private Sub lvThumbs_KeyDown(sender As Object, e As KeyEventArgs) Handles lvThumbs.KeyDown
             If e.KeyCode = Keys.Enter AndAlso lvThumbs.SelectedIndices.Count > 0 Then
                 OpenLightboxAt(lvThumbs.SelectedIndices(0))
@@ -651,12 +773,18 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' サムネイル一覧（lvThumbs）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvThumbs_SelectedIndexChanged(sender As Object, e As EventArgs) Handles lvThumbs.SelectedIndexChanged
             If lvThumbs.SelectedIndices.Count > 0 Then
                 _selectedIndex = lvThumbs.SelectedIndices(0)
             End If
         End Sub
 
+        ''' <summary>
+        ''' PhotoThumbnailGalleryDialog 画面でのキーボードショートカット操作を処理する。
+        ''' </summary>
         Private Sub PhotoThumbnailGalleryDialog_KeyDown(sender As Object, e As KeyEventArgs) Handles MyBase.KeyDown
             If e.KeyCode = Keys.Escape Then
                 Close()
@@ -664,6 +792,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' PhotoThumbnailGalleryDialog 画面を閉じた後にイベント購読解除とリソース解放を行う。
+        ''' </summary>
         Private Sub PhotoThumbnailGalleryDialog_FormClosed(sender As Object, e As FormClosedEventArgs) Handles MyBase.FormClosed
             CancelPendingLoad()
             DisposeCurrentImageList()

@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 ImportSortModels.vb
+'   取込仕分け（ImportSortDialog）で使用するショット単位データ・フォルダノード・Undo履歴・移動進捗モデル群。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -52,6 +56,9 @@ Namespace Models
             End Get
         End Property
 
+        ''' <summary>
+        ''' 3ルート対・バッジ・文字列について対象の値または情報を取得する。
+        ''' </summary>
         Public Function GetPairBadgeText() As String
             Dim rawTag As String = If(String.IsNullOrWhiteSpace(RawExtensionLabel), "RAW", RawExtensionLabel.TrimStart("."c).ToUpperInvariant())
             If HasImage AndAlso HasRaw Then
@@ -89,6 +96,9 @@ Namespace Models
             End Get
         End Property
 
+        ''' <summary>
+        ''' Accent・配色について対象の値または情報を取得する。
+        ''' </summary>
         Public Function GetAccentColor() As Color
             Return Color.FromArgb(AccentColorArgb)
         End Function

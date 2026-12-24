@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 AppWindowManager.vb
+'   複数画面（マスター・日次ワークフロー・被写体プロパティ・送付作成・台帳・モデル管理等）の重複起動防止・前面切替・ナビゲーション連携を統括するウィンドウ管理基盤。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -20,6 +24,9 @@ Imports PhotoTools.Core.Services
 
 Namespace Infrastructure
 
+    ''' <summary>
+    ''' ウィンドウ・Nav・エントリ（WindowNavEntry）を表すクラス。
+    ''' </summary>
     Public Class WindowNavEntry
         Public Property Key As String = ""
         Public Property Pid As Integer = 0
@@ -28,6 +35,9 @@ Namespace Infrastructure
         Public Property UpdatedAt As String = ""
     End Class
 
+    ''' <summary>
+    ''' ウィンドウ・Nav・コマンド（WindowNavCommand）を表すクラス。
+    ''' </summary>
     Public Class WindowNavCommand
         Public Property Action As String = ""
         Public Property DateKey As String = ""
@@ -47,45 +57,75 @@ Namespace Infrastructure
 
         Private Const SW_RESTORE As Integer = 9
 
+        ''' <summary>
+        ''' Windows ネイティブ API「ShowWindow」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("user32.dll")>
         Private Shared Function ShowWindow(hWnd As IntPtr, nCmdShow As Integer) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「IsIconic」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("user32.dll")>
         Private Shared Function IsIconic(hWnd As IntPtr) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「IsWindow」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("user32.dll")>
         Private Shared Function IsWindow(hWnd As IntPtr) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「IsWindowVisible」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("user32.dll")>
         Private Shared Function IsWindowVisible(hWnd As IntPtr) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「SetForegroundWindow」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("user32.dll")>
         Private Shared Function SetForegroundWindow(hWnd As IntPtr) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「BringWindowToTop」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("user32.dll")>
         Private Shared Function BringWindowToTop(hWnd As IntPtr) As Boolean
         End Function
 
+        ''' <summary>
+        ''' Windows ネイティブ API「AllowSetForegroundWindow」を呼び出す P/Invoke 定義。
+        ''' </summary>
         <DllImport("user32.dll")>
         Private Shared Function AllowSetForegroundWindow(dwProcessId As Integer) As Boolean
         End Function
 
+        ''' <summary>
+        ''' 複数・ウィンドウ・コンテキスト（MultiWindowContext）を表すクラス。
+        ''' </summary>
         Private NotInheritable Class MultiWindowContext
             Inherits ApplicationContext
 
             Private ReadOnly _cmdTimer As System.Windows.Forms.Timer
 
+            ''' <summary>
+            ''' MultiWindowContext のインスタンスを既定設定で初期化する。
+            ''' </summary>
             Public Sub New()
                 _cmdTimer = New System.Windows.Forms.Timer() With {.Interval = 400}
                 AddHandler _cmdTimer.Tick, Sub(s, e) ProcessIncomingCommands()
                 _cmdTimer.Start()
             End Sub
 
+            ''' <summary>
+            ''' Exitが条件や状態を判定する。
+            ''' </summary>
             Public Sub CheckExit()
                 If _openForms.Count = 0 Then
                     If _isResidentHostOwner AndAlso _residentEnabled AndAlso Not _forceExitRequested Then
@@ -111,6 +151,9 @@ Namespace Infrastructure
                 End If
             End Sub
 
+            ''' <summary>
+            ''' 使用中のコントロール・タイマー・イベント購読・アンマネージリソースを安全に解放する。
+            ''' </summary>
             Protected Overrides Sub Dispose(disposing As Boolean)
                 If disposing Then
                     Try
@@ -151,9 +194,15 @@ Namespace Infrastructure
         Private Shared _mnuStartupToggle As ToolStripMenuItem = Nothing
         Private Shared _shownTrayBalloonOnce As Boolean = False
 
+        ''' <summary>
+        ''' 静的ユーティリティクラス AppWindowManager の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
+        ''' <summary>
+        ''' Nav・ディレクトリについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetNavDir() As String
             Dim dir As String = Path.Combine(ConfigService.GetPersistentAppDataDir(), "window_nav")
             If Not Directory.Exists(dir) Then
@@ -162,14 +211,23 @@ Namespace Infrastructure
             Return dir
         End Function
 
+        ''' <summary>
+        ''' Instances・ファイル・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetInstancesFilePath() As String
             Return Path.Combine(GetNavDir(), "net_instances.json")
         End Function
 
+        ''' <summary>
+        ''' コマンド・ファイル・パスについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetCommandFilePath(pid As Integer) As String
             Return Path.Combine(GetNavDir(), String.Format("net_cmd_{0}.json", pid))
         End Function
 
+        ''' <summary>
+        ''' Initial・フォームについて処理を実行する。
+        ''' </summary>
         Public Shared Sub RunInitialForm(initialForm As Form)
             If initialForm Is Nothing Then Return
             _context = New MultiWindowContext()
@@ -312,6 +370,9 @@ Namespace Infrastructure
             })
         End Function
 
+        ''' <summary>
+        ''' リクエスト・完全・Exitに関する処理を実行する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Sub RequestFullExit()
             _forceExitRequested = True
             Dim snapshot As List(Of Form) = _openForms.ToList()
@@ -336,6 +397,9 @@ Namespace Infrastructure
             End If
         End Sub
 
+        ''' <summary>
+        ''' 常駐・バックグラウンドホスト・状態について設定値を構成・適用する（settings.ini を読込）。
+        ''' </summary>
         Private Shared Sub ConfigureResidentHostState(cfg As AppConfig)
             If Not _isResidentHostOwner Then Return
             Dim effectiveCfg As AppConfig = If(cfg, ConfigService.Load())
@@ -357,6 +421,9 @@ Namespace Infrastructure
             End If
         End Sub
 
+        ''' <summary>
+        ''' バックグラウンド・バックグラウンドホスト・Startedについて必要に応じて生成・確保する（エラー時はログ記録）。
+        ''' </summary>
         Private Shared Sub EnsureBackgroundHostStarted(cfg As AppConfig)
             Try
                 If _backgroundHost Is Nothing Then
@@ -374,6 +441,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Dispose・バックグラウンド・バックグラウンドホストについて処理・監視・タイマーを停止する（エラー時はログ記録）。
+        ''' </summary>
         Private Shared Sub StopAndDisposeBackgroundHost()
             If _backgroundHost Is Nothing Then Return
             Try
@@ -385,6 +455,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Tray・アイコンについて必要に応じて生成・確保する（settings.ini を読込）。
+        ''' </summary>
         Private Shared Sub EnsureTrayIcon()
             If _trayIcon IsNot Nothing Then Return
 
@@ -464,6 +537,9 @@ Namespace Infrastructure
                                              End Sub
         End Sub
 
+        ''' <summary>
+        ''' Tray・メニュー・Checked・状態について状態を最新の内容へ更新する。
+        ''' </summary>
         Private Shared Sub UpdateTrayMenuCheckedState()
             Try
                 If _mnuResidentToggle IsNot Nothing Then
@@ -476,6 +552,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Tray・常駐・Balloon・Onceについて画面・ダイアログ・表示要素を表示する。
+        ''' </summary>
         Private Shared Sub ShowTrayResidentBalloonOnce()
             If _shownTrayBalloonOnce Then Return
             If _trayIcon Is Nothing OrElse Not _trayIcon.Visible Then Return
@@ -491,6 +570,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Dispose・Tray・アイコンについて表示要素を非表示にする。
+        ''' </summary>
         Private Shared Sub HideAndDisposeTrayIcon()
             If _trayIcon IsNot Nothing Then
                 Try
@@ -513,6 +595,9 @@ Namespace Infrastructure
             End If
         End Sub
 
+        ''' <summary>
+        ''' 常駐・Resourcesについて一時ファイルや不要データを清掃する。
+        ''' </summary>
         Private Shared Sub CleanupResidentResources()
             StopAndDisposeBackgroundHost()
             HideAndDisposeTrayIcon()
@@ -536,6 +621,9 @@ Namespace Infrastructure
             End If
         End Sub
 
+        ''' <summary>
+        ''' 管理台帳・ビューア・Trayについて対象フォルダ・画面・外部ツールを開く（settings.ini を読込）。
+        ''' </summary>
         Private Shared Sub OpenLedgerViewerFromTray()
             Try
                 Dim cfg As AppConfig = ConfigService.Load()
@@ -548,6 +636,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' モデル（被写体）・管理・Trayについて対象フォルダ・画面・外部ツールを開く（settings.ini を読込）。
+        ''' </summary>
         Private Shared Sub OpenModelManagerFromTray()
             Try
                 Dim cfg As AppConfig = ConfigService.Load()
@@ -560,6 +651,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' ギガファイル便・Trayについて対象フォルダ・画面・外部ツールを開く（GigaFileUploadForm を開く・settings.ini を読込）。
+        ''' </summary>
         Private Shared Sub OpenGigaFileFromTray()
             Try
                 Dim cfg As AppConfig = ConfigService.Load()
@@ -578,6 +672,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 設定・Trayについて対象フォルダ・画面・外部ツールを開く（SettingsForm を開く・settings.ini を読込）。
+        ''' </summary>
         Private Shared Sub OpenSettingsFromTray()
             Try
                 Dim cfg As AppConfig = ConfigService.Load()
@@ -592,6 +689,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Logs・Trayについて対象フォルダ・画面・外部ツールを開く（LogViewerDialog を開く）。
+        ''' </summary>
         Private Shared Sub OpenLogsFromTray()
             Try
                 Using dlg As New LogViewerDialog()
@@ -602,6 +702,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' ヘルプ・Centerについて対象フォルダ・画面・外部ツールを開く。
+        ''' </summary>
         Public Shared Sub OpenHelpCenter(
             Optional topicId As String = HelpContentService.TopicOverview,
             Optional openDetailed As Boolean = False,
@@ -613,6 +716,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' About・ダイアログについて対象フォルダ・画面・外部ツールを開く（AboutDialog を開く）。
+        ''' </summary>
         Public Shared Sub OpenAboutDialog(
             Optional owner As IWin32Window = Nothing,
             Optional preCheckedResult As GitHubUpdateCheckResult = Nothing,
@@ -644,6 +750,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 常駐・モード・Trayについて有効/無効または表示状態を反転切替する（settings.ini へ保存）。
+        ''' </summary>
         Private Shared Sub ToggleResidentModeFromTray()
             Try
                 Dim cfg As AppConfig = ConfigService.Load()
@@ -661,6 +770,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Windows・Startup・Trayについて有効/無効または表示状態を反転切替する（settings.ini へ保存）。
+        ''' </summary>
         Private Shared Sub ToggleWindowsStartupFromTray()
             Try
                 Dim cfg As AppConfig = ConfigService.Load()
@@ -681,6 +793,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 撮影日・キー・Inputについて表記ゆれ・パス形式を正規化する。
+        ''' </summary>
         Public Shared Function NormalizeDateKeyFromInput(rawDateOrPath As String) As String
             If String.IsNullOrWhiteSpace(rawDateOrPath) Then Return ""
             Dim s As String = rawDateOrPath.Trim().Trim(""""c).TrimEnd("\"c, "/"c)
@@ -696,6 +811,9 @@ Namespace Infrastructure
             Return s
         End Function
 
+        ''' <summary>
+        ''' ワークフロー・撮影日・キーについて対象パスや設定値を解決する（settings.ini を読込）。
+        ''' </summary>
         Public Shared Function ResolveWorkflowDateKey(targetPath As String, cfg As AppConfig) As String
             If String.IsNullOrWhiteSpace(targetPath) Then Return ""
             Try
@@ -711,6 +829,9 @@ Namespace Infrastructure
             Return ConfigService.NormalizeDirPath(targetPath)
         End Function
 
+        ''' <summary>
+        ''' Track・フォームに関する処理を実行する。
+        ''' </summary>
         Public Shared Sub TrackForm(frm As Form)
             If frm Is Nothing OrElse _openForms.Contains(frm) Then Return
             _openForms.Add(frm)
@@ -762,6 +883,9 @@ Namespace Infrastructure
                                        End Sub
         End Sub
 
+        ''' <summary>
+        ''' ワークフロー・Registration・キーについて状態を最新の内容へ更新する。
+        ''' </summary>
         Public Shared Sub UpdateWorkflowRegistrationKey(wf As DailyWorkflowForm)
             If wf Is Nothing OrElse wf.IsDisposed Then Return
             Dim dk As String = wf.GetNavigationDateKey()
@@ -846,6 +970,9 @@ Namespace Infrastructure
             Return False
         End Function
 
+        ''' <summary>
+        ''' Untrack・フォームに関する処理を実行する。
+        ''' </summary>
         Private Shared Sub UntrackForm(frm As Form)
             If frm Is Nothing Then Return
             _openForms.Remove(frm)
@@ -880,6 +1007,9 @@ Namespace Infrastructure
             End If
         End Sub
 
+        ''' <summary>
+        ''' Bring・フォーム・Frontに関する処理を実行する（エラー時はログ記録）。
+        ''' </summary>
         Public Shared Sub BringFormToFront(frm As Form)
             If frm Is Nothing OrElse frm.IsDisposed Then Return
             Try
@@ -899,6 +1029,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Bring・Hwnd・Frontに関する処理を実行する。
+        ''' </summary>
         Private Shared Sub BringHwndToFront(hwnd As IntPtr, targetPid As Integer)
             If hwnd = IntPtr.Zero Then Return
             Try
@@ -1069,10 +1202,16 @@ Namespace Infrastructure
             End Get
         End Property
 
+        ''' <summary>
+        ''' 撮影日・Movingが条件を満たすかどうかを判定する。
+        ''' </summary>
         Public Shared Function IsDateMoving(dateKeyOrName As String) As Boolean
             Return FindActiveMoveDialogForDate(dateKeyOrName) IsNot Nothing
         End Function
 
+        ''' <summary>
+        ''' アクティブ・Move・ダイアログ・撮影日が条件に一致する項目を検索して取得する。
+        ''' </summary>
         Public Shared Function FindActiveMoveDialogForDate(dateKeyOrName As String) As ArchiveMoveProgressDialog
             Dim norm As String = NormalizeDateKeyFromInput(dateKeyOrName)
             Dim raw As String = If(dateKeyOrName, "").Trim()
@@ -1089,6 +1228,9 @@ Namespace Infrastructure
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' Open・Editors・Workflows・Datesについて画面またはリソースを閉じる。
+        ''' </summary>
         Public Shared Sub CloseOpenEditorsAndWorkflowsForDates(dateKeys As IEnumerable(Of String))
             If dateKeys Is Nothing Then Return
             Dim targetSet As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -1122,6 +1264,9 @@ Namespace Infrastructure
             Next
         End Sub
 
+        ''' <summary>
+        ''' バックグラウンド・長期アーカイブ・Moveについて処理・監視・タイマーを開始する。
+        ''' </summary>
         Public Shared Function StartBackgroundArchiveMove(titleText As String,
                                                           subtitleText As String,
                                                           dateKeys As IEnumerable(Of String),
@@ -1214,6 +1359,9 @@ Namespace Infrastructure
         ' クロスプロセス ウィンドウ台帳 ＆ 軽量コマンド通信
         ' ====================================================================
 
+        ''' <summary>
+        ''' レジストリ・安全について読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Shared Function LoadRegistrySafe() As List(Of WindowNavEntry)
             Dim list As New List(Of WindowNavEntry)()
             Try
@@ -1228,6 +1376,9 @@ Namespace Infrastructure
             Return list
         End Function
 
+        ''' <summary>
+        ''' レジストリ・安全について現在の内容を保存する。
+        ''' </summary>
         Private Shared Sub SaveRegistrySafe(entries As List(Of WindowNavEntry))
             Try
                 Dim json As String = JsonSerializer.Serialize(entries, _jsonOpts)
@@ -1236,6 +1387,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' エントリ・Aliveが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsEntryAlive(entry As WindowNavEntry) As Boolean
             If entry Is Nothing OrElse entry.Pid <= 0 Then Return False
             Dim isResidentEntry As Boolean = String.Equals(entry.Key, ResidentHostRegistryKey, StringComparison.OrdinalIgnoreCase)
@@ -1253,6 +1407,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' ウィンドウ・レジストリについてOS・レジストリ・管理テーブルへ登録する。
+        ''' </summary>
         Private Shared Sub RegisterWindowInRegistry(key As String, hwnd As IntPtr, targetPath As String)
             Dim isResidentEntry As Boolean = String.Equals(key, ResidentHostRegistryKey, StringComparison.OrdinalIgnoreCase)
             If String.IsNullOrWhiteSpace(key) Then Return
@@ -1273,6 +1430,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' ウィンドウ・レジストリについてOS・レジストリ・管理テーブルから登録解除する。
+        ''' </summary>
         Private Shared Sub UnregisterWindowInRegistry(key As String)
             If String.IsNullOrWhiteSpace(key) Then Return
             Try
@@ -1284,6 +1444,9 @@ Namespace Infrastructure
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Activate・リモート・ウィンドウについて例外を抑止しつつ安全に取得・実行を試みる（エラー時はログ記録）。
+        ''' </summary>
         Private Shared Function TryActivateRemoteWindow(key As String, cmd As WindowNavCommand) As Boolean
             If String.IsNullOrWhiteSpace(key) Then Return False
             Try
@@ -1318,6 +1481,9 @@ Namespace Infrastructure
             End Try
         End Function
 
+        ''' <summary>
+        ''' Send・リモート・コマンド・Onlyについて例外を抑止しつつ安全に取得・実行を試みる。
+        ''' </summary>
         Private Shared Function TrySendRemoteCommandOnly(key As String, cmd As WindowNavCommand) As Boolean
             If String.IsNullOrWhiteSpace(key) OrElse cmd Is Nothing Then Return False
             Try
@@ -1335,6 +1501,9 @@ Namespace Infrastructure
             Return False
         End Function
 
+        ''' <summary>
+        ''' Incoming・Commandsについて対象データを順次処理する（settings.ini を読込・エラー時はログ記録）。
+        ''' </summary>
         Private Shared Sub ProcessIncomingCommands()
             Try
                 Dim cmdPath As String = GetCommandFilePath(Process.GetCurrentProcess().Id)

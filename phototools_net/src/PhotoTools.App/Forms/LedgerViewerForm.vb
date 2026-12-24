@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 LedgerViewerForm.vb
+'   Excel管理台帳および SQLite DB を横断検索・フィルタリングし、撮影日・被写体・送付状況・関連フォルダを一覧管理する管理台帳ビューア画面。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -19,14 +23,23 @@ Imports PhotoTools.Core.Services
 
 Namespace Forms
 
+    ''' <summary>
+    ''' Excel管理台帳および SQLite DB を横断検索・フィルタリングし、撮影日・被写体・送付状況・関連フォルダを一覧管理する管理台帳ビューア画面。
+    ''' </summary>
     Public Class LedgerViewerForm
 
+        ''' <summary>
+        ''' フォルダツリー・行・Kind（TreeRowKind）を表す列挙型。
+        ''' </summary>
         Private Enum TreeRowKind
             DateGroup = 0
             EventGroup = 1
             DataRow = 2
         End Enum
 
+        ''' <summary>
+        ''' フォルダツリー・表示・行（TreeDisplayRow）を表すクラス。
+        ''' </summary>
         Private Class TreeDisplayRow
             Public Property Kind As TreeRowKind
             Public Property NodeKey As String = ""
@@ -35,7 +48,7 @@ Namespace Forms
             Public Property EventCount As Integer = 0
             Public Property SentCount As Integer = 0
             Public Property SummaryTitle As String = ""
-            Public Property Cells As String() = New String(21) {}
+            Public Property Cells As String() = New String(22) {}
             Public Property Data As LedgerRow
         End Class
 
@@ -51,14 +64,25 @@ Namespace Forms
         Private _suppressFilterEvents As Boolean = False
         Private _boldFont As Font = Nothing
 
+        Private Shared ReadOnly _viewerHeaders As String() = {
+            "撮影日", "撮影区分", "催事・場所名", "衣装・キャラ名", "モデル名",
+            "Xアカウント", "X_URL", "複数フォルダ", "データ送付状況", "コメント",
+            "MEGAリンク", "ギガファイル便リンク", "Picolinリンク", "相対パス", "フォルダ名",
+            "取込フォルダ", "現像後フォルダ", "RAWフォルダ", "人物連番",
+            "最終更新日時", "取込リンク", "現像後リンク", "RAWリンク"
+        }
+
         Private Shared ReadOnly _colWidths As Integer() = {
             245, 88, 175, 165, 130,
             120, 185, 76, 92, 180,
-            195, 195, 160, 125,
+            195, 195, 195, 160, 125,
             150, 150, 150, 68,
             135, 220, 220, 220
         }
 
+        ''' <summary>
+        ''' LedgerViewerForm のインスタンスを既定設定で初期化する。
+        ''' </summary>
         Public Sub New()
             _cfg = If(LicenseManager.UsageMode = LicenseUsageMode.Designtime, New AppConfig(), ConfigService.Load())
             _excelPath = If(_cfg IsNot Nothing, _cfg.ExcelPath, "")
@@ -66,6 +90,9 @@ Namespace Forms
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' LedgerViewerForm のインスタンスを初期化する（引数: cfg、customExcelPath）。
+        ''' </summary>
         Public Sub New(cfg As AppConfig, Optional customExcelPath As String = "")
             _cfg = If(cfg, ConfigService.Load())
             _useCustomExcel = Not String.IsNullOrWhiteSpace(customExcelPath)
@@ -73,7 +100,11 @@ Namespace Forms
             InitializeComponent()
         End Sub
 
+        ''' <summary>
+        ''' LedgerViewerForm 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Async Sub LedgerViewerForm_Load(sender As Object, e As EventArgs) Handles MyBase.Load
+            Me.Text = If(_cfg IsNot Nothing, _cfg.FormatWindowTitle("PhotoTools 管理台帳ツリービューア"), "PhotoTools 管理台帳ツリービューア")
             HelpCenterForm.AttachF1Help(Me, HelpContentService.TopicLedgerModels)
             If pnlHeader IsNot Nothing AndAlso btnOpenModelManager IsNot Nothing AndAlso pnlHeader.Controls("btnContextHelp") Is Nothing Then
                 If lblExcelPath IsNot Nothing Then
@@ -89,9 +120,13 @@ Namespace Forms
             ConfigureDetailGrid(dgvDetailLeft)
             ConfigureDetailGrid(dgvDetailRight)
             InitializeFilterCombos()
+            UiToolTipService.Attach(Me)
             Await ReloadLedgerAsync()
         End Sub
 
+        ''' <summary>
+        ''' Main・一覧グリッドについて設定値を構成・適用する（Excel台帳と連携）。
+        ''' </summary>
         Private Sub ConfigureMainGrid()
             EnableDoubleBuffering(dgvLedger)
             dgvLedger.Columns.Clear()
@@ -106,10 +141,10 @@ Namespace Forms
             dgvLedger.GridColor = Color.FromArgb(226, 232, 240)
             dgvLedger.RowTemplate.Height = 25
 
-            For c As Integer = 0 To ExcelLedgerService.Headers22.Length - 1
+            For c As Integer = 0 To _viewerHeaders.Length - 1
                 Dim col As New DataGridViewTextBoxColumn() With {
                     .Name = "col" & c.ToString(),
-                    .HeaderText = If(c = 0, "撮影日 / フォルダ（ツリー階層）", ExcelLedgerService.Headers22(c)),
+                    .HeaderText = If(c = 0, "撮影日 / フォルダ（ツリー階層）", _viewerHeaders(c)),
                     .Width = If(c < _colWidths.Length, _colWidths(c), 130),
                     .SortMode = DataGridViewColumnSortMode.NotSortable,
                     .ReadOnly = True
@@ -121,6 +156,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 詳細・一覧グリッドについて設定値を構成・適用する。
+        ''' </summary>
         Private Sub ConfigureDetailGrid(grid As DataGridView)
             EnableDoubleBuffering(grid)
             grid.Columns.Clear()
@@ -151,6 +189,9 @@ Namespace Forms
             grid.Columns.Add(colVal)
         End Sub
 
+        ''' <summary>
+        ''' Double・Bufferingについて機能またはコントロールを有効化する。
+        ''' </summary>
         Private Shared Sub EnableDoubleBuffering(dgv As DataGridView)
             Try
                 Dim pi As PropertyInfo = GetType(DataGridView).GetProperty("DoubleBuffered", BindingFlags.Instance Or BindingFlags.NonPublic)
@@ -161,6 +202,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' フィルタ・Combosについて初期化して構築する。
+        ''' </summary>
         Private Sub InitializeFilterCombos()
             _suppressFilterEvents = True
             Try
@@ -177,13 +221,16 @@ Namespace Forms
                 cmbSent.SelectedIndex = 0
 
                 cmbLinkFilter.Items.Clear()
-                cmbLinkFilter.Items.AddRange(New Object() {"すべて", "リンクあり", "MEGAあり", "GigaFileあり", "リンクなし"})
+                cmbLinkFilter.Items.AddRange(New Object() {"すべて", "リンクあり", "MEGAあり", "GigaFileあり", "Picolinあり", "リンクなし"})
                 cmbLinkFilter.SelectedIndex = 0
             Finally
                 _suppressFilterEvents = False
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 管理台帳について非同期で最新の状態を再読み込みして更新する（SQLite DB へアクセス）。
+        ''' </summary>
         Private Async Function ReloadLedgerAsync(Optional preserveKey As String = "") As Task
             If _isLoading Then Return
             _isLoading = True
@@ -196,6 +243,7 @@ Namespace Forms
                 Dim cfgRef As AppConfig = _cfg
                 If Not _useCustomExcel Then
                     lblStatus.Text = "SQLite データベースから台帳を読み込み中..."
+                    ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                     Dim loadedDb As List(Of LedgerRow) = Await Task.Run(Function()
                                                                             DbMigrationService.EnsureInitializedAndMigrated(cfgRef)
                                                                             Return SqliteDbService.QueryLedgerRows(cfgRef, Nothing)
@@ -215,6 +263,7 @@ Namespace Forms
                     End If
 
                     Dim targetPath As String = _excelPath
+                    ' UIフリーズを防ぐため重い処理をバックグラウンドスレッドで非同期実行する
                     Dim loaded As List(Of LedgerRow) = Await Task.Run(Function() ExcelLedgerService.ReadRows(targetPath, cfgRef))
                     _allRows = If(loaded, New List(Of LedgerRow)())
 
@@ -235,6 +284,9 @@ Namespace Forms
             End Try
         End Function
 
+        ''' <summary>
+        ''' 取得元・モード・ヘッダーについて状態を最新の内容へ更新する（SQLite DB へアクセス）。
+        ''' </summary>
         Private Sub UpdateSourceModeHeader()
             If Not _useCustomExcel Then
                 lblExcelPath.Text = "参照対象: SQLite DB (" & SqliteDbService.ResolveDbPath(_cfg) & ") [高速横断検索・名寄せ対応]"
@@ -251,6 +303,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Dynamic・Filtersについて一覧・辞書・コンボボックスへ初期項目を投入する。
+        ''' </summary>
         Private Sub PopulateDynamicFilters()
             _suppressFilterEvents = True
             Try
@@ -291,12 +346,18 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 年について対象から必要な情報を抽出する。
+        ''' </summary>
         Private Shared Function ExtractYear(shootDate As String) As String
             If String.IsNullOrWhiteSpace(shootDate) Then Return ""
             Dim m As Match = Regex.Match(shootDate, "(\d{4})")
             Return If(m.Success, m.Groups(1).Value, "")
         End Function
 
+        ''' <summary>
+        ''' 撮影日・Sort・キーについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Function BuildDateSortKey(shootDate As String) As String
             If String.IsNullOrWhiteSpace(shootDate) Then Return "00000000"
             Dim m As Match = Regex.Match(shootDate, "(\d{4})[^\d]?(\d{1,2})[^\d]?(\d{1,2})")
@@ -310,14 +371,28 @@ Namespace Forms
             Return shootDate.Trim()
         End Function
 
+        ''' <summary>
+        ''' 行・Values・23（Picolinリンク含む）について必要なデータ構造または文字列を組み立てる（Excel台帳と連携）。
+        ''' </summary>
         Private Shared Function BuildRowValues22(r As LedgerRow) As String()
-            Dim arr As String() = r.ToArray22()
-            arr(19) = ExcelLedgerService.JoinBaseAndRel(r.ImportBaseFolder, r.RelativePath)
-            arr(20) = ExcelLedgerService.JoinBaseAndRel(r.DevBaseFolder, r.RelativePath)
-            arr(21) = ExcelLedgerService.JoinBaseAndRel(r.RawBaseFolder, r.RelativePath)
+            Dim base22 As String() = r.ToArray22()
+            Dim arr(22) As String
+            For i As Integer = 0 To 11
+                arr(i) = base22(i)
+            Next
+            arr(12) = If(r.PicolinLink, "")
+            For i As Integer = 12 To 18
+                arr(i + 1) = base22(i)
+            Next
+            arr(20) = ExcelLedgerService.JoinBaseAndRel(r.ImportBaseFolder, r.RelativePath)
+            arr(21) = ExcelLedgerService.JoinBaseAndRel(r.DevBaseFolder, r.RelativePath)
+            arr(22) = ExcelLedgerService.JoinBaseAndRel(r.RawBaseFolder, r.RelativePath)
             Return arr
         End Function
 
+        ''' <summary>
+        ''' フィルタ・Rebuild・フォルダツリーについて設定や変更内容を反映・適用する（SQLite DB へアクセス・エラー時はログ記録）。
+        ''' </summary>
         Private Sub ApplyFilterAndRebuildTree(Optional preserveKey As String = "")
             Dim kwRaw As String = If(txtSearch.Text, "").Trim()
             Dim kwTokens As String() = If(String.IsNullOrWhiteSpace(kwRaw),
@@ -376,15 +451,18 @@ Namespace Forms
 
                     Dim hasMega As Boolean = Not String.IsNullOrWhiteSpace(r.MegaLink)
                     Dim hasGiga As Boolean = Not String.IsNullOrWhiteSpace(r.GigaFileLink)
+                    Dim hasPicolin As Boolean = Not String.IsNullOrWhiteSpace(r.PicolinLink)
                     Select Case selLink
                         Case "リンクあり"
-                            If Not hasMega AndAlso Not hasGiga Then Continue For
+                            If Not hasMega AndAlso Not hasGiga AndAlso Not hasPicolin Then Continue For
                         Case "MEGAあり"
                             If Not hasMega Then Continue For
                         Case "GigaFileあり"
                             If Not hasGiga Then Continue For
+                        Case "Picolinあり"
+                            If Not hasPicolin Then Continue For
                         Case "リンクなし"
-                            If hasMega OrElse hasGiga Then Continue For
+                            If hasMega OrElse hasGiga OrElse hasPicolin Then Continue For
                     End Select
 
                     If kwTokens.Length > 0 Then
@@ -410,6 +488,9 @@ Namespace Forms
             RenderGrid(preserveKey)
         End Sub
 
+        ''' <summary>
+        ''' フォルダツリー・表示・Rowsについて必要なデータ構造または文字列を組み立てる（Excel台帳と連携）。
+        ''' </summary>
         Private Sub BuildTreeDisplayRows(forceExpand As Boolean)
             _displayRows.Clear()
             _allGroupKeys.Clear()
@@ -579,6 +660,9 @@ Namespace Forms
             Next
         End Sub
 
+        ''' <summary>
+        ''' 一覧グリッドについて画面要素やプレビューを描画する。
+        ''' </summary>
         Private Sub RenderGrid(Optional preserveKey As String = "")
             Dim firstVisibleRow As Integer = If(dgvLedger.FirstDisplayedScrollingRowIndex >= 0, dgvLedger.FirstDisplayedScrollingRowIndex, 0)
             Dim firstVisibleCol As Integer = If(dgvLedger.FirstDisplayedScrollingColumnIndex >= 0, dgvLedger.FirstDisplayedScrollingColumnIndex, 0)
@@ -659,14 +743,20 @@ Namespace Forms
             UpdateDetailAndActions()
         End Sub
 
+        ''' <summary>
+        ''' 空・22について新規に生成する。
+        ''' </summary>
         Private Shared Function CreateEmpty22() As String()
-            Dim arr(21) As String
-            For i As Integer = 0 To 21
+            Dim arr(22) As String
+            For i As Integer = 0 To 22
                 arr(i) = ""
             Next
             Return arr
         End Function
 
+        ''' <summary>
+        ''' Uniform・文字列について対象パスや設定値を解決する。
+        ''' </summary>
         Private Shared Function ResolveUniformText(values As IEnumerable(Of String)) As String
             Dim nonEmpty As List(Of String) = values.
                 Select(Function(v) If(v, "").Trim()).
@@ -678,17 +768,26 @@ Namespace Forms
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 整数・安全について文字列やデータを解析して構造化する。
+        ''' </summary>
         Private Shared Function ParseIntSafe(raw As String) As Integer
             Dim v As Integer
             If Integer.TryParse(If(raw, "").Trim(), v) Then Return v
             Return 9999
         End Function
 
+        ''' <summary>
+        ''' 選択中項目・表示・行について対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetSelectedDisplayRow() As TreeDisplayRow
             If dgvLedger.CurrentRow Is Nothing Then Return Nothing
             Return TryCast(dgvLedger.CurrentRow.Tag, TreeDisplayRow)
         End Function
 
+        ''' <summary>
+        ''' ツリーノードについて有効/無効または表示状態を反転切替する。
+        ''' </summary>
         Private Sub ToggleNode(dr As TreeDisplayRow)
             If dr Is Nothing OrElse dr.Kind = TreeRowKind.DataRow Then Return
             If _collapsedKeys.Contains(dr.NodeKey) Then
@@ -705,13 +804,16 @@ Namespace Forms
             RenderGrid(dr.NodeKey)
         End Sub
 
+        ''' <summary>
+        ''' 詳細・Actionsについて状態を最新の内容へ更新する（Excel台帳と連携）。
+        ''' </summary>
         Private Sub UpdateDetailAndActions()
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             dgvDetailLeft.Rows.Clear()
             dgvDetailRight.Rows.Clear()
 
             If dr Is Nothing Then
-                lblDetailHeader.Text = "選択行の全22項目詳細（データ行を選択すると詳細と操作が表示されます）"
+                lblDetailHeader.Text = "選択行の全23項目詳細（データ行を選択すると詳細と操作が表示されます）"
                 SetDataActionButtons(Nothing)
                 Return
             End If
@@ -731,23 +833,26 @@ Namespace Forms
 
             Dim row As LedgerRow = dr.Data
             Dim vals As String() = BuildRowValues22(row)
-            lblDetailHeader.Text = String.Format("選択行の全22項目詳細: {0} / {1} / {2}（項目ダブルクリックで値コピー）",
+            lblDetailHeader.Text = String.Format("選択行の全23項目詳細: {0} / {1} / {2}（項目ダブルクリックで値コピー）",
                                                  If(String.IsNullOrWhiteSpace(row.ShootDate), "日付なし", row.ShootDate),
                                                  If(String.IsNullOrWhiteSpace(row.EventName), "イベントなし", row.EventName),
                                                  If(String.IsNullOrWhiteSpace(row.ModelName), "モデル名なし", row.ModelName))
 
-            ' 左側: 項目 1〜11（撮影日〜MEGAリンク）
-            For idx As Integer = 0 To 10
-                dgvDetailLeft.Rows.Add(ExcelLedgerService.Headers22(idx), vals(idx))
+            ' 左側: 項目 1〜12（撮影日〜ギガファイル便リンク）
+            For idx As Integer = 0 To 11
+                dgvDetailLeft.Rows.Add(_viewerHeaders(idx), vals(idx))
             Next
-            ' 右側: 項目 12〜22（ギガファイル便リンク〜RAWリンク）
-            For idx As Integer = 11 To 21
-                dgvDetailRight.Rows.Add(ExcelLedgerService.Headers22(idx), vals(idx))
+            ' 右側: 項目 13〜23（Picolinリンク〜RAWリンク）
+            For idx As Integer = 12 To 22
+                dgvDetailRight.Rows.Add(_viewerHeaders(idx), vals(idx))
             Next
 
             SetDataActionButtons(row)
         End Sub
 
+        ''' <summary>
+        ''' Data・アクション・Buttonsについて対象の値を設定する（Excel台帳と連携）。
+        ''' </summary>
         Private Sub SetDataActionButtons(row As LedgerRow)
             Dim hasRow As Boolean = (row IsNot Nothing)
             Dim devFull As String = If(hasRow, ExcelLedgerService.JoinBaseAndRel(row.DevBaseFolder, row.RelativePath), "")
@@ -761,10 +866,12 @@ Namespace Forms
             Dim xUrl As String = If(hasRow, ResolveXUrl(row), "")
             Dim megaUrl As String = If(hasRow, If(row.MegaLink, "").Trim(), "")
             Dim gigaUrl As String = If(hasRow, If(row.GigaFileLink, "").Trim(), "")
+            Dim picolinUrl As String = If(hasRow, If(row.PicolinLink, "").Trim(), "")
 
             Dim hasXUrl As Boolean = IsSafeWebUrl(xUrl)
-            Dim hasMegaUrl As Boolean = IsSafeWebUrl(megaUrl)
-            Dim hasGigaUrl As Boolean = IsSafeWebUrl(gigaUrl)
+            Dim hasMegaUrl As Boolean = IsSafeWebUrl(ResolveFirstSafeWebUrl(megaUrl))
+            Dim hasGigaUrl As Boolean = IsSafeWebUrl(ResolveFirstSafeWebUrl(gigaUrl))
+            Dim hasPicolinUrl As Boolean = IsSafeWebUrl(ResolveFirstSafeWebUrl(picolinUrl))
             Dim hasAnyFolder As Boolean = (hasDev OrElse hasImp OrElse hasRaw)
 
             btnOpenDev.Enabled = hasDev
@@ -776,6 +883,8 @@ Namespace Forms
             btnCopyMega.Enabled = (hasRow AndAlso Not String.IsNullOrWhiteSpace(megaUrl))
             btnOpenGiga.Enabled = hasGigaUrl
             btnCopyGiga.Enabled = (hasRow AndAlso Not String.IsNullOrWhiteSpace(gigaUrl))
+            btnOpenPicolin.Enabled = hasPicolinUrl
+            btnCopyPicolin.Enabled = (hasRow AndAlso Not String.IsNullOrWhiteSpace(picolinUrl))
             btnLaunchEditor.Enabled = hasAnyFolder
             btnLaunchComposer.Enabled = hasAnyFolder
             btnLaunchWorkflow.Enabled = hasAnyFolder
@@ -788,11 +897,30 @@ Namespace Forms
             mnuOpenX.Enabled = hasXUrl
             mnuOpenMega.Enabled = hasMegaUrl
             mnuOpenGiga.Enabled = hasGigaUrl
+            mnuOpenPicolin.Enabled = hasPicolinUrl
             mnuLaunchEditor.Enabled = hasAnyFolder
             mnuLaunchComposer.Enabled = hasAnyFolder
             mnuLaunchWorkflow.Enabled = hasAnyFolder
         End Sub
 
+        ''' <summary>
+        ''' 複数行・スペース区切りで複数URLが入っている場合でも先頭の有効な http/https URL を抽出する。
+        ''' </summary>
+        Private Shared Function ResolveFirstSafeWebUrl(rawText As String) As String
+            If String.IsNullOrWhiteSpace(rawText) Then Return ""
+            Dim trimmed As String = rawText.Trim()
+            If IsSafeWebUrl(trimmed) Then Return trimmed
+            Dim parts As String() = trimmed.Split(New Char() {ControlChars.Cr, ControlChars.Lf, " "c, ControlChars.Tab, "　"c}, StringSplitOptions.RemoveEmptyEntries)
+            For Each p In parts
+                Dim cand As String = p.Trim()
+                If IsSafeWebUrl(cand) Then Return cand
+            Next
+            Return trimmed
+        End Function
+
+        ''' <summary>
+        ''' X（旧Twitter）・URLについて対象パスや設定値を解決する（写真情報.txt を操作）。
+        ''' </summary>
         Private Shared Function ResolveXUrl(row As LedgerRow) As String
             If row Is Nothing Then Return ""
             If Not String.IsNullOrWhiteSpace(row.XUrl) Then Return row.XUrl.Trim()
@@ -800,6 +928,9 @@ Namespace Forms
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 安全・Web・URLが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsSafeWebUrl(urlText As String) As Boolean
             If String.IsNullOrWhiteSpace(urlText) Then Return False
             Dim uriObj As Uri = Nothing
@@ -808,6 +939,9 @@ Namespace Forms
                    String.Equals(uriObj.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
         End Function
 
+        ''' <summary>
+        ''' Web・URLについて対象フォルダ・画面・外部ツールを開く（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub OpenWebUrl(urlText As String, label As String)
             If Not IsSafeWebUrl(urlText) Then
                 MessageBox.Show(Me, label & " が有効なURL（http/https）ではありません。", "URL確認", MessageBoxButtons.OK, MessageBoxIcon.Information)
@@ -821,6 +955,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' フォルダについて対象フォルダ・画面・外部ツールを開く（外部アプリまたはエクスプローラーを起動）。
+        ''' </summary>
         Private Sub OpenFolder(folderPath As String, label As String)
             If String.IsNullOrWhiteSpace(folderPath) OrElse Not Directory.Exists(folderPath) Then
                 MessageBox.Show(Me, label & " が見つかりません:" & Environment.NewLine & folderPath, "フォルダ未検出", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -834,6 +971,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 文字列・Feedbackについてデータまたはファイルをコピーする（クリップボード操作を行う）。
+        ''' </summary>
         Private Sub CopyTextWithFeedback(text As String, label As String)
             If String.IsNullOrEmpty(text) Then
                 lblStatus.Text = label & " は空のためコピーしませんでした。"
@@ -847,6 +987,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Preferred・フォルダについて対象パスや設定値を解決する（Excel台帳と連携）。
+        ''' </summary>
         Private Function ResolvePreferredFolder(row As LedgerRow) As String
             If row Is Nothing Then Return ""
             Dim devFull As String = ExcelLedgerService.JoinBaseAndRel(row.DevBaseFolder, row.RelativePath)
@@ -858,6 +1001,9 @@ Namespace Forms
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 撮影日・フォルダ・ワークフローについて対象パスや設定値を解決する。
+        ''' </summary>
         Private Function ResolveDateFolderForWorkflow(row As LedgerRow) As String
             Dim preferred As String = ResolvePreferredFolder(row)
             If String.IsNullOrWhiteSpace(preferred) Then Return ""
@@ -874,11 +1020,17 @@ Namespace Forms
         ' ====================================================================
         ' UI イベントハンドラ
         ' ====================================================================
+        ''' <summary>
+        ''' 検索（txtSearch）の入力テキスト変更時イベントを処理する。
+        ''' </summary>
         Private Sub FilterControl_Changed(sender As Object, e As EventArgs) Handles txtSearch.TextChanged, cmbYear.SelectedIndexChanged, cmbCategory.SelectedIndexChanged, cmbSent.SelectedIndexChanged, cmbLinkFilter.SelectedIndexChanged, dtpDateFrom.ValueChanged, dtpDateTo.ValueChanged
             If _suppressFilterEvents Then Return
             ApplyFilterAndRebuildTree()
         End Sub
 
+        ''' <summary>
+        ''' Clear・フィルタ（btnClearFilter）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnClearFilter_Click(sender As Object, e As EventArgs) Handles btnClearFilter.Click
             _suppressFilterEvents = True
             Try
@@ -895,6 +1047,9 @@ Namespace Forms
             ApplyFilterAndRebuildTree()
         End Sub
 
+        ''' <summary>
+        ''' Expand・全体（btnExpandAll）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnExpandAll_Click(sender As Object, e As EventArgs) Handles btnExpandAll.Click
             Dim cur As TreeDisplayRow = GetSelectedDisplayRow()
             _collapsedKeys.Clear()
@@ -903,6 +1058,9 @@ Namespace Forms
             lblStatus.Text = "すべてのツリーノードを展開しました。"
         End Sub
 
+        ''' <summary>
+        ''' Collapse・全体（btnCollapseAll）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCollapseAll_Click(sender As Object, e As EventArgs) Handles btnCollapseAll.Click
             If Not String.IsNullOrWhiteSpace(txtSearch.Text) Then
                 lblStatus.Text = "キーワード検索中はヒット行表示のため折りたたみを無効にしています。"
@@ -918,11 +1076,17 @@ Namespace Forms
             lblStatus.Text = "すべての複数日付・イベントノードを折りたたみました。"
         End Sub
 
+        ''' <summary>
+        ''' Reload（btnReload）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnReload_Click(sender As Object, e As EventArgs) Handles btnReload.Click
             Dim cur As TreeDisplayRow = GetSelectedDisplayRow()
             Await ReloadLedgerAsync(If(cur IsNot Nothing, cur.NodeKey, ""))
         End Sub
 
+        ''' <summary>
+        ''' Open・モデル（被写体）・管理（btnOpenModelManager）のクリック時イベントを処理する（ModelManagerForm を開く）。
+        ''' </summary>
         Private Async Sub btnOpenModelManager_Click(sender As Object, e As EventArgs) Handles btnOpenModelManager.Click
             Using dlg As New ModelManagerForm(_cfg)
                 dlg.ShowDialog(Me)
@@ -931,6 +1095,9 @@ Namespace Forms
             Await ReloadLedgerAsync(If(cur IsNot Nothing, cur.NodeKey, ""))
         End Sub
 
+        ''' <summary>
+        ''' Use・SQLite DB・モード（btnUseDbMode）のクリック時イベントを処理する。
+        ''' </summary>
         Private Async Sub btnUseDbMode_Click(sender As Object, e As EventArgs) Handles btnUseDbMode.Click
             If Not _useCustomExcel Then Return
             _useCustomExcel = False
@@ -939,6 +1106,9 @@ Namespace Forms
             Await ReloadLedgerAsync()
         End Sub
 
+        ''' <summary>
+        ''' Select・Excel台帳（btnSelectExcel）のクリック時イベントを処理する（OpenFileDialog を開く）。
+        ''' </summary>
         Private Async Sub btnSelectExcel_Click(sender As Object, e As EventArgs) Handles btnSelectExcel.Click
             Using dlg As New OpenFileDialog()
                 dlg.Title = "参照するExcel管理台帳 (.xlsx) を選択"
@@ -958,6 +1128,9 @@ Namespace Forms
             End Using
         End Sub
 
+        ''' <summary>
+        ''' Open・Excel台帳・外部アプリ（btnOpenExcelExternal）のクリック時イベントを処理する（外部アプリまたはエクスプローラーを起動・Excel台帳と連携）。
+        ''' </summary>
         Private Sub btnOpenExcelExternal_Click(sender As Object, e As EventArgs) Handles btnOpenExcelExternal.Click
             If String.IsNullOrWhiteSpace(_excelPath) OrElse Not File.Exists(_excelPath) Then
                 MessageBox.Show(Me, "Excel台帳ファイルが見つかりません。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -972,10 +1145,16 @@ Namespace Forms
             lblStatus.Text = "閲覧用Excelを開きました: " & Path.GetFileName(openTarget)
         End Sub
 
+        ''' <summary>
+        ''' 管理台帳（dgvLedger）の選択行変更時イベントを処理する。
+        ''' </summary>
         Private Sub dgvLedger_SelectionChanged(sender As Object, e As EventArgs) Handles dgvLedger.SelectionChanged
             UpdateDetailAndActions()
         End Sub
 
+        ''' <summary>
+        ''' 管理台帳（dgvLedger）のセルクリック時イベントを処理する。
+        ''' </summary>
         Private Sub dgvLedger_CellClick(sender As Object, e As DataGridViewCellEventArgs) Handles dgvLedger.CellClick
             If e.RowIndex < 0 OrElse e.ColumnIndex <> 0 Then Return
             Dim dr As TreeDisplayRow = TryCast(dgvLedger.Rows(e.RowIndex).Tag, TreeDisplayRow)
@@ -984,6 +1163,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 管理台帳（dgvLedger）のセルのダブルクリック時イベントを処理する。
+        ''' </summary>
         Private Sub dgvLedger_CellDoubleClick(sender As Object, e As DataGridViewCellEventArgs) Handles dgvLedger.CellDoubleClick
             If e.RowIndex < 0 Then Return
             Dim dr As TreeDisplayRow = TryCast(dgvLedger.Rows(e.RowIndex).Tag, TreeDisplayRow)
@@ -996,6 +1178,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' dgv・管理台帳・セル・Mouse・下へに関する処理を実行する。
+        ''' </summary>
         Private Sub dgvLedger_CellMouseDown(sender As Object, e As DataGridViewCellMouseEventArgs) Handles dgvLedger.CellMouseDown
             If e.Button = MouseButtons.Right AndAlso e.RowIndex >= 0 AndAlso e.ColumnIndex >= 0 Then
                 dgvLedger.ClearSelection()
@@ -1006,6 +1191,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 管理台帳（dgvLedger）のキー押下時イベントを処理する。
+        ''' </summary>
         Private Sub dgvLedger_KeyDown(sender As Object, e As KeyEventArgs) Handles dgvLedger.KeyDown
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing Then Return
@@ -1021,6 +1209,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' LedgerViewerForm 画面でのキーボードショートカット操作を処理する。
+        ''' </summary>
         Private Async Sub LedgerViewerForm_KeyDown(sender As Object, e As KeyEventArgs) Handles MyBase.KeyDown
             If e.KeyCode = Keys.F5 Then
                 e.Handled = True
@@ -1029,6 +1220,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' 詳細・左（dgvDetailLeft）のセルのダブルクリック時イベントを処理する。
+        ''' </summary>
         Private Sub DetailGrid_CellDoubleClick(sender As Object, e As DataGridViewCellEventArgs) Handles dgvDetailLeft.CellDoubleClick, dgvDetailRight.CellDoubleClick
             If e.RowIndex < 0 Then Return
             Dim grid As DataGridView = TryCast(sender, DataGridView)
@@ -1038,34 +1232,52 @@ Namespace Forms
             CopyTextWithFeedback(valText, keyName)
         End Sub
 
+        ''' <summary>
+        ''' Toggle・ツリーノード（mnuToggleNode）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub mnuToggleNode_Click(sender As Object, e As EventArgs) Handles mnuToggleNode.Click
             ToggleNode(GetSelectedDisplayRow())
         End Sub
 
+        ''' <summary>
+        ''' Open・現像後（btnOpenDev）のクリック時イベントを処理する（Excel台帳と連携）。
+        ''' </summary>
         Private Sub btnOpenDev_Click(sender As Object, e As EventArgs) Handles btnOpenDev.Click, mnuOpenDev.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
             OpenFolder(ExcelLedgerService.JoinBaseAndRel(dr.Data.DevBaseFolder, dr.Data.RelativePath), "現像後フォルダ")
         End Sub
 
+        ''' <summary>
+        ''' Open・取込元（btnOpenImport）のクリック時イベントを処理する（Excel台帳と連携）。
+        ''' </summary>
         Private Sub btnOpenImport_Click(sender As Object, e As EventArgs) Handles btnOpenImport.Click, mnuOpenImport.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
             OpenFolder(ExcelLedgerService.JoinBaseAndRel(dr.Data.ImportBaseFolder, dr.Data.RelativePath), "取込フォルダ")
         End Sub
 
+        ''' <summary>
+        ''' Open・RAW（btnOpenRaw）のクリック時イベントを処理する（Excel台帳と連携）。
+        ''' </summary>
         Private Sub btnOpenRaw_Click(sender As Object, e As EventArgs) Handles btnOpenRaw.Click, mnuOpenRaw.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
             OpenFolder(ExcelLedgerService.JoinBaseAndRel(dr.Data.RawBaseFolder, dr.Data.RelativePath), "RAWフォルダ")
         End Sub
 
+        ''' <summary>
+        ''' Open・X（旧Twitter）（btnOpenX）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenX_Click(sender As Object, e As EventArgs) Handles btnOpenX.Click, mnuOpenX.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
             OpenWebUrl(ResolveXUrl(dr.Data), "X_URL")
         End Sub
 
+        ''' <summary>
+        ''' Copy・X（旧Twitter）（btnCopyX）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCopyX_Click(sender As Object, e As EventArgs) Handles btnCopyX.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
@@ -1073,30 +1285,63 @@ Namespace Forms
             CopyTextWithFeedback(If(Not String.IsNullOrWhiteSpace(url), url, dr.Data.XAccount), "X情報")
         End Sub
 
+        ''' <summary>
+        ''' Open・MEGA（btnOpenMega）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenMega_Click(sender As Object, e As EventArgs) Handles btnOpenMega.Click, mnuOpenMega.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
-            OpenWebUrl(dr.Data.MegaLink, "MEGAリンク")
+            OpenWebUrl(ResolveFirstSafeWebUrl(dr.Data.MegaLink), "MEGAリンク")
         End Sub
 
+        ''' <summary>
+        ''' Copy・MEGA（btnCopyMega）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCopyMega_Click(sender As Object, e As EventArgs) Handles btnCopyMega.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
             CopyTextWithFeedback(dr.Data.MegaLink, "MEGAリンク")
         End Sub
 
+        ''' <summary>
+        ''' Open・ギガファイル便（btnOpenGiga）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenGiga_Click(sender As Object, e As EventArgs) Handles btnOpenGiga.Click, mnuOpenGiga.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
-            OpenWebUrl(dr.Data.GigaFileLink, "ギガファイル便リンク")
+            OpenWebUrl(ResolveFirstSafeWebUrl(dr.Data.GigaFileLink), "ギガファイル便リンク")
         End Sub
 
+        ''' <summary>
+        ''' Copy・ギガファイル便（btnCopyGiga）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCopyGiga_Click(sender As Object, e As EventArgs) Handles btnCopyGiga.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
             CopyTextWithFeedback(dr.Data.GigaFileLink, "ギガファイル便リンク")
         End Sub
 
+        ''' <summary>
+        ''' Open・Picolin（btnOpenPicolin）のクリック時イベントを処理する。
+        ''' </summary>
+        Private Sub btnOpenPicolin_Click(sender As Object, e As EventArgs) Handles btnOpenPicolin.Click, mnuOpenPicolin.Click
+            Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
+            If dr Is Nothing OrElse dr.Data Is Nothing Then Return
+            OpenWebUrl(ResolveFirstSafeWebUrl(dr.Data.PicolinLink), "Picolinリンク")
+        End Sub
+
+        ''' <summary>
+        ''' Copy・Picolin（btnCopyPicolin）のクリック時イベントを処理する。
+        ''' </summary>
+        Private Sub btnCopyPicolin_Click(sender As Object, e As EventArgs) Handles btnCopyPicolin.Click
+            Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
+            If dr Is Nothing OrElse dr.Data Is Nothing Then Return
+            CopyTextWithFeedback(dr.Data.PicolinLink, "Picolinリンク")
+        End Sub
+
+        ''' <summary>
+        ''' Launch・エディタ（btnLaunchEditor）のクリック時イベントを処理する（PhotoInfoEditorForm を開く）。
+        ''' </summary>
         Private Async Sub btnLaunchEditor_Click(sender As Object, e As EventArgs) Handles btnLaunchEditor.Click, mnuLaunchEditor.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
@@ -1113,6 +1358,9 @@ Namespace Forms
             Await ReloadLedgerAsync(dr.NodeKey)
         End Sub
 
+        ''' <summary>
+        ''' Launch・送付メッセージ作成（btnLaunchComposer）のクリック時イベントを処理する（MessageComposerForm を開く）。
+        ''' </summary>
         Private Async Sub btnLaunchComposer_Click(sender As Object, e As EventArgs) Handles btnLaunchComposer.Click, mnuLaunchComposer.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
@@ -1128,6 +1376,9 @@ Namespace Forms
             Await ReloadLedgerAsync(dr.NodeKey)
         End Sub
 
+        ''' <summary>
+        ''' Launch・ワークフロー（btnLaunchWorkflow）のクリック時イベントを処理する（DailyWorkflowForm を開く）。
+        ''' </summary>
         Private Async Sub btnLaunchWorkflow_Click(sender As Object, e As EventArgs) Handles btnLaunchWorkflow.Click, mnuLaunchWorkflow.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing OrElse dr.Data Is Nothing Then Return
@@ -1142,6 +1393,9 @@ Namespace Forms
             Await ReloadLedgerAsync(dr.NodeKey)
         End Sub
 
+        ''' <summary>
+        ''' Copyable・セル・文字列について対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetCopyableCellText(gridRow As DataGridViewRow, colIndex As Integer) As String
             If gridRow Is Nothing OrElse colIndex < 0 OrElse colIndex >= gridRow.Cells.Count Then Return ""
             Dim raw As String = If(gridRow.Cells(colIndex).Value, "").ToString()
@@ -1154,6 +1408,9 @@ Namespace Forms
             Return raw
         End Function
 
+        ''' <summary>
+        ''' Copy・セル（btnCopyCell）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnCopyCell_Click(sender As Object, e As EventArgs) Handles btnCopyCell.Click, mnuCopyCell.Click
             If dgvLedger.CurrentCell Is Nothing Then Return
             Dim val As String = GetCopyableCellText(dgvLedger.CurrentRow, dgvLedger.CurrentCell.ColumnIndex)
@@ -1161,28 +1418,34 @@ Namespace Forms
             CopyTextWithFeedback(val, colTitle)
         End Sub
 
+        ''' <summary>
+        ''' Copy・行（btnCopyRow）のクリック時イベントを処理する（Excel台帳と連携）。
+        ''' </summary>
         Private Sub btnCopyRow_Click(sender As Object, e As EventArgs) Handles btnCopyRow.Click, mnuCopyRow.Click
             Dim dr As TreeDisplayRow = GetSelectedDisplayRow()
             If dr Is Nothing Then Return
             Dim vals As String() = If(dr.Data IsNot Nothing, BuildRowValues22(dr.Data), dr.Cells)
             Dim sb As New StringBuilder()
-            sb.AppendLine(String.Join(ControlChars.Tab, ExcelLedgerService.Headers22))
+            sb.AppendLine(String.Join(ControlChars.Tab, _viewerHeaders))
             sb.Append(String.Join(ControlChars.Tab, vals.Select(Function(v) If(v, "").Replace(ControlChars.Cr, " ").Replace(ControlChars.Lf, " ").Replace(ControlChars.Tab, " "))))
-            CopyTextWithFeedback(sb.ToString(), "選択行（全22項目・TSV）")
+            CopyTextWithFeedback(sb.ToString(), "選択行（全23項目・TSV）")
         End Sub
 
+        ''' <summary>
+        ''' Copy・Filtered（btnCopyFiltered）のクリック時イベントを処理する（Excel台帳と連携）。
+        ''' </summary>
         Private Sub btnCopyFiltered_Click(sender As Object, e As EventArgs) Handles btnCopyFiltered.Click, mnuCopyAllVisible.Click
             If _filteredRows.Count = 0 Then
                 lblStatus.Text = "コピー対象の表示レコードがありません。"
                 Return
             End If
             Dim sb As New StringBuilder()
-            sb.AppendLine(String.Join(ControlChars.Tab, ExcelLedgerService.Headers22))
+            sb.AppendLine(String.Join(ControlChars.Tab, _viewerHeaders))
             For Each r In _filteredRows
                 Dim vals As String() = BuildRowValues22(r)
                 sb.AppendLine(String.Join(ControlChars.Tab, vals.Select(Function(v) If(v, "").Replace(ControlChars.Cr, " ").Replace(ControlChars.Lf, " ").Replace(ControlChars.Tab, " "))))
             Next
-            CopyTextWithFeedback(sb.ToString(), String.Format("表示中一覧（{0}件・全22項目TSV）", _filteredRows.Count))
+            CopyTextWithFeedback(sb.ToString(), String.Format("表示中一覧（{0}件・全23項目TSV）", _filteredRows.Count))
         End Sub
 
     End Class

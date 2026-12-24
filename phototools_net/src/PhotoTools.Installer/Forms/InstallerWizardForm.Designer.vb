@@ -1,4 +1,4 @@
-﻿Namespace Forms
+Namespace Forms
 
     <Global.Microsoft.VisualBasic.CompilerServices.DesignerGenerated()>
     Partial Public Class InstallerWizardForm
@@ -31,7 +31,6 @@
             Me.txtInstallDir = New System.Windows.Forms.TextBox()
             Me.btnBrowseDir = New System.Windows.Forms.Button()
             Me.chkUnlockDir = New System.Windows.Forms.CheckBox()
-            Me.chkCleanupLegacyPs = New System.Windows.Forms.CheckBox()
             Me.grpOptions = New System.Windows.Forms.GroupBox()
             Me.chkDesktopShortcut = New System.Windows.Forms.CheckBox()
             Me.chkStartMenuShortcut = New System.Windows.Forms.CheckBox()
@@ -70,7 +69,7 @@
             Me.lblHeaderTitle.ForeColor = System.Drawing.Color.White
             Me.lblHeaderTitle.Location = New System.Drawing.Point(18, 12)
             Me.lblHeaderTitle.Name = "lblHeaderTitle"
-            Me.lblHeaderTitle.Text = "PhotoTools (VB.NET版) セットアップ"
+            Me.lblHeaderTitle.Text = "PhotoTools セットアップ"
 
             ' lblModeBadge
             Me.lblModeBadge.AutoSize = True
@@ -124,7 +123,6 @@
             Me.grpLocation.Controls.Add(Me.txtInstallDir)
             Me.grpLocation.Controls.Add(Me.btnBrowseDir)
             Me.grpLocation.Controls.Add(Me.chkUnlockDir)
-            Me.grpLocation.Controls.Add(Me.chkCleanupLegacyPs)
 
             ' lblInstallDir
             Me.lblInstallDir.AutoSize = True
@@ -150,15 +148,6 @@
             Me.chkUnlockDir.Name = "chkUnlockDir"
             Me.chkUnlockDir.Text = "既導入フォルダを変更する（通常アップデートでは変更不要）"
             Me.chkUnlockDir.Visible = False
-
-            ' chkCleanupLegacyPs
-            Me.chkCleanupLegacyPs.AutoSize = True
-            Me.chkCleanupLegacyPs.Checked = True
-            Me.chkCleanupLegacyPs.ForeColor = System.Drawing.Color.FromArgb(180, 83, 9)
-            Me.chkCleanupLegacyPs.Location = New System.Drawing.Point(78, 78)
-            Me.chkCleanupLegacyPs.Name = "chkCleanupLegacyPs"
-            Me.chkCleanupLegacyPs.Text = "旧PowerShell版の不要ファイルを削除する（settings.ini・data等は保護）"
-            Me.chkCleanupLegacyPs.Visible = False
 
             ' grpOptions
             Me.grpOptions.BackColor = System.Drawing.Color.White
@@ -332,7 +321,6 @@
         Friend WithEvents txtInstallDir As System.Windows.Forms.TextBox
         Friend WithEvents btnBrowseDir As System.Windows.Forms.Button
         Friend WithEvents chkUnlockDir As System.Windows.Forms.CheckBox
-        Friend WithEvents chkCleanupLegacyPs As System.Windows.Forms.CheckBox
         Friend WithEvents grpOptions As System.Windows.Forms.GroupBox
         Friend WithEvents chkDesktopShortcut As System.Windows.Forms.CheckBox
         Friend WithEvents chkStartMenuShortcut As System.Windows.Forms.CheckBox

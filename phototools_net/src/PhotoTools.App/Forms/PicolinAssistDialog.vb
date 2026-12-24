@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 PicolinAssistDialog.vb
+'   Picolin でのデータ配布を補助する連携ダイアログ。Web画面とフォルダを同時展開し、クリップボードへコピーされた共有URL/PW/期限を自動取込・保存する。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -23,6 +27,9 @@ Namespace Forms
     Public Class PicolinAssistDialog
         Inherits Form
 
+        ''' <summary>
+        ''' 対象・項目（TargetItem）を表すクラス。
+        ''' </summary>
         Private Class TargetItem
             Public Property FolderPath As String = ""
             Public Property FolderName As String = ""
@@ -85,6 +92,9 @@ Namespace Forms
             End Get
         End Property
 
+        ''' <summary>
+        ''' PicolinAssistDialog のインスタンスを初期化する（引数: cfg、targetFolders）。
+        ''' </summary>
         Public Sub New(cfg As AppConfig, targetFolders As IEnumerable(Of String))
             _cfg = cfg
             BuildLayout()
@@ -104,8 +114,12 @@ Namespace Forms
             AddHandler _clipTimer.Tick, AddressOf ClipTimer_Tick
             AddHandler Me.Load, AddressOf Dialog_Load
             AddHandler Me.FormClosing, AddressOf Dialog_FormClosing
+            UiToolTipService.Attach(Me)
         End Sub
 
+        ''' <summary>
+        ''' レイアウトについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Sub BuildLayout()
             Me.Text = "Picolin 配布連携・URL自動取込"
             Me.Font = New Font("Yu Gothic UI", 9.0F, FontStyle.Regular, GraphicsUnit.Point)
@@ -315,6 +329,9 @@ Namespace Forms
             Me.Controls.Add(pnlHeader)
         End Sub
 
+        ''' <summary>
+        ''' 対象・項目について読み込み、画面または内部状態へ反映する（写真情報.txt を操作）。
+        ''' </summary>
         Private Function LoadTargetItem(folderPath As String) As TargetItem
             Dim pair As FolderPair = FolderPairService.ResolvePairedFolders(folderPath, _cfg)
             Dim readDir As String = folderPath
@@ -336,6 +353,9 @@ Namespace Forms
             }
         End Function
 
+        ''' <summary>
+        ''' PicolinAssistDialog 画面の読み込み時に UI 初期化・設定反映・初期データの表示を行う。
+        ''' </summary>
         Private Sub Dialog_Load(sender As Object, e As EventArgs)
             btnOpenComposer.Visible = ShowOpenComposerButton
             If Not ShowOpenComposerButton Then
@@ -349,6 +369,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' PicolinAssistDialog 画面を閉じる直前に未保存確認やバックグラウンド処理の停止を行う。
+        ''' </summary>
         Private Sub Dialog_FormClosing(sender As Object, e As FormClosingEventArgs)
             _clipTimer.Stop()
             _clipTimer.Dispose()
@@ -357,6 +380,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' クリップボード・文字列・安全についてデータを読み取る（クリップボード操作を行う）。
+        ''' </summary>
         Private Function ReadClipboardTextSafe() As String
             Try
                 If Clipboard.ContainsText() Then
@@ -367,6 +393,9 @@ Namespace Forms
             Return ""
         End Function
 
+        ''' <summary>
+        ''' 一覧・表示について表示内容や一覧を最新状態へ再描画・更新する。
+        ''' </summary>
         Private Sub RefreshListView(Optional selectFirstUncaptured As Boolean = False, Optional preserveIndex As Integer = -1)
             Dim prevUpdating As Boolean = _isUpdatingUi
             _isUpdatingUi = True
@@ -419,6 +448,9 @@ Namespace Forms
             LoadSelectedItemToEditor()
         End Sub
 
+        ''' <summary>
+        ''' モデル（被写体）・サマリーについて必要なデータ構造または文字列を組み立てる。
+        ''' </summary>
         Private Shared Function BuildModelSummary(doc As PhotoInfoDocument) As String
             If doc Is Nothing OrElse doc.Persons Is Nothing OrElse doc.Persons.Count = 0 Then Return ""
             Dim parts As New List(Of String)()
@@ -437,6 +469,9 @@ Namespace Forms
             Return String.Join(" / ", parts)
         End Function
 
+        ''' <summary>
+        ''' 選択中項目・項目について対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetSelectedItem() As TargetItem
             If lvTargets.SelectedItems.Count > 0 Then
                 Return TryCast(lvTargets.SelectedItems(0).Tag, TargetItem)
@@ -445,6 +480,9 @@ Namespace Forms
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' 選択中項目・インデックスについて対象の値または情報を取得する。
+        ''' </summary>
         Private Function GetSelectedIndex() As Integer
             If lvTargets.SelectedItems.Count > 0 Then
                 Return lvTargets.SelectedItems(0).Index
@@ -452,6 +490,9 @@ Namespace Forms
             Return If(_items.Count > 0, 0, -1)
         End Function
 
+        ''' <summary>
+        ''' 選択中項目・項目・エディタについて読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Private Sub LoadSelectedItemToEditor()
             Dim it As TargetItem = GetSelectedItem()
             If it Is Nothing Then
@@ -470,11 +511,17 @@ Namespace Forms
             btnSaveRow.Enabled = True
         End Sub
 
+        ''' <summary>
+        ''' Targets（lvTargets）の選択項目変更時イベントを処理する。
+        ''' </summary>
         Private Sub lvTargets_SelectedIndexChanged(sender As Object, e As EventArgs)
             If _isUpdatingUi Then Return
             LoadSelectedItemToEditor()
         End Sub
 
+        ''' <summary>
+        ''' 自動・Capture（chkAutoCapture）のチェック状態変更時イベントを処理する。
+        ''' </summary>
         Private Sub chkAutoCapture_CheckedChanged(sender As Object, e As EventArgs)
             If chkAutoCapture.Checked Then
                 _lastSeenClipboard = ReadClipboardTextSafe()
@@ -488,6 +535,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' バナーについて対象の値を設定する。
+        ''' </summary>
         Private Sub SetBanner(message As String, isSuccess As Boolean, Optional isMuted As Boolean = False)
             lblBanner.Text = message
             If isSuccess Then
@@ -502,6 +552,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Clip・タイマー（ClipTimer）のタイマー定期発火時イベントを処理する。
+        ''' </summary>
         Private Sub ClipTimer_Tick(sender As Object, e As EventArgs)
             If _isProcessingClip OrElse Not chkAutoCapture.Checked Then Return
             Dim clipText As String = ReadClipboardTextSafe()
@@ -520,6 +573,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Parsed・クリップボード・Saveについて設定や変更内容を反映・適用する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub ApplyParsedClipboardAndSave(parsed As PicolinClipboardParseResult, isAutoCapture As Boolean)
             Dim it As TargetItem = GetSelectedItem()
             If it Is Nothing Then Return
@@ -550,6 +606,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 次・Uncaptured・インデックスが条件に一致する項目を検索して取得する。
+        ''' </summary>
         Private Function FindNextUncapturedIndex(currentIndex As Integer) As Integer
             If _items.Count <= 1 Then Return -1
             For offset As Integer = 1 To _items.Count - 1
@@ -563,6 +622,9 @@ Namespace Forms
             Return -1
         End Function
 
+        ''' <summary>
+        ''' Open・Both（btnOpenBoth）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenBoth_Click(sender As Object, e As EventArgs)
             Try
                 Dim paths As List(Of String) = _items.Select(Function(x) x.FolderPath).ToList()
@@ -573,6 +635,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・Web・Only（btnOpenWebOnly）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenWebOnly_Click(sender As Object, e As EventArgs)
             Try
                 PicolinService.OpenPicolinInBrowser()
@@ -582,6 +647,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・フォルダ・Only（btnOpenFolderOnly）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenFolderOnly_Click(sender As Object, e As EventArgs)
             Dim it As TargetItem = GetSelectedItem()
             If it Is Nothing OrElse Not Directory.Exists(it.FolderPath) Then Return
@@ -592,6 +660,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' 貼り付け・Clip（btnPasteClip）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnPasteClip_Click(sender As Object, e As EventArgs)
             Dim clipText As String = ReadClipboardTextSafe()
             If String.IsNullOrWhiteSpace(clipText) Then
@@ -611,6 +682,9 @@ Namespace Forms
             End If
         End Sub
 
+        ''' <summary>
+        ''' Save・行（btnSaveRow）のクリック時イベントを処理する（エラー時はログ記録）。
+        ''' </summary>
         Private Sub btnSaveRow_Click(sender As Object, e As EventArgs)
             Dim it As TargetItem = GetSelectedItem()
             If it Is Nothing Then Return
@@ -634,6 +708,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・URL（btnOpenUrl）のクリック時イベントを処理する。
+        ''' </summary>
         Private Sub btnOpenUrl_Click(sender As Object, e As EventArgs)
             Dim raw As String = txtUrl.Text.Trim()
             If String.IsNullOrWhiteSpace(raw) Then
@@ -649,6 +726,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Copy・URL（btnCopyUrl）のクリック時イベントを処理する（クリップボード操作を行う）。
+        ''' </summary>
         Private Sub btnCopyUrl_Click(sender As Object, e As EventArgs)
             Dim u As String = txtUrl.Text.Trim()
             If String.IsNullOrWhiteSpace(u) Then Return
@@ -661,6 +741,9 @@ Namespace Forms
             End Try
         End Sub
 
+        ''' <summary>
+        ''' Open・送付メッセージ作成（btnOpenComposer）のクリック時イベントを処理する（MessageComposerForm を開く）。
+        ''' </summary>
         Private Sub btnOpenComposer_Click(sender As Object, e As EventArgs)
             Dim folders As List(Of String) = _items.Select(Function(x) x.FolderPath).ToList()
             If folders.Count = 0 Then Return

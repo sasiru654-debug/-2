@@ -1,5 +1,9 @@
 Option Strict On
 Option Explicit On
+' ============================================================================
+' 【ファイル概要】 SceneService.vb
+'   日付フォルダ単位の撮影シーン情報（区分・イベント/スタジオ名・個別シーン）と入力履歴の読込・保存・移行を行うサービス。
+' ============================================================================
 
 Imports System
 Imports System.Collections.Generic
@@ -14,6 +18,9 @@ Imports PhotoTools.Core.Models
 
 Namespace Services
 
+    ''' <summary>
+    ''' 撮影イベント・スタジオ名の入力履歴1件分。
+    ''' </summary>
     Public Class SceneHistoryEntry
         Public Property Category As String = "イベント"
         Public Property SceneName As String = ""
@@ -24,12 +31,18 @@ Namespace Services
         Public Property UpdatedAt As String = ""
     End Class
 
+    ''' <summary>
+    ''' 撮影シーン・履歴・候補一覧（SceneHistoryCandidates）を表すクラス。
+    ''' </summary>
     Public Class SceneHistoryCandidates
         Public Property Scenes As List(Of String) = New List(Of String)()
         Public Property Costumes As List(Of String) = New List(Of String)()
         Public Property Models As List(Of String) = New List(Of String)()
     End Class
 
+    ''' <summary>
+    ''' Same・Day・被写体（人物）・候補（SameDayPersonCandidate）を表すクラス。
+    ''' </summary>
     Public Class SameDayPersonCandidate
         Public Property ModelName As String = ""
         Public Property XAccount As String = ""
@@ -37,7 +50,13 @@ Namespace Services
         Public Property SourceLabel As String = ""
     End Class
 
+    ''' <summary>
+    ''' 日付フォルダ単位の撮影シーン情報（区分・イベント/スタジオ名・個別シーン）と入力履歴の読込・保存・移行を行うサービス。
+    ''' </summary>
     Public NotInheritable Class SceneService
+        ''' <summary>
+        ''' 静的ユーティリティクラス SceneService の外部インスタンス生成を防ぐプライベートコンストラクタ。
+        ''' </summary>
         Private Sub New()
         End Sub
 
@@ -79,6 +98,9 @@ Namespace Services
             Return s
         End Function
 
+        ''' <summary>
+        ''' Are・Same・Shoot・撮影日に関する処理を実行する。
+        ''' </summary>
         Public Shared Function AreSameShootDate(dateA As String, dateB As String) As Boolean
             Dim ka As String = NormalizeDateKey(dateA)
             Dim kb As String = NormalizeDateKey(dateB)
@@ -86,6 +108,9 @@ Namespace Services
             Return String.Equals(ka, kb, StringComparison.OrdinalIgnoreCase)
         End Function
 
+        ''' <summary>
+        ''' Same・Day・ドキュメントが条件を満たすかどうかを判定する。
+        ''' </summary>
         Private Shared Function IsSameDayDocument(doc As PhotoInfoDocument, dir As String, dateStr As String) As Boolean
             Dim targetKey As String = NormalizeDateKey(dateStr)
             If String.IsNullOrWhiteSpace(targetKey) Then Return True
@@ -133,26 +158,33 @@ Namespace Services
                 probe = p
             Next
 
-            If Not String.IsNullOrWhiteSpace(childOfDate) Then
-                candidates.Add(Path.Combine(childOfDate, SceneFileName))
-            End If
-            If Not String.IsNullOrWhiteSpace(dateFolder) Then
-                candidates.Add(Path.Combine(dateFolder, SceneFileName))
-            End If
-            If candidates.Count = 0 Then
-                candidates.Add(Path.Combine(curr, SceneFileName))
-            End If
+            Dim seenCand As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+            Dim addCandidate As Action(Of String) =
+                Sub(dirPath As String)
+                    If String.IsNullOrWhiteSpace(dirPath) Then Return
+                    Dim fp As String = Path.Combine(dirPath, SceneFileName)
+                    If seenCand.Add(fp) Then candidates.Add(fp)
+                End Sub
+
+            addCandidate(curr)
+            addCandidate(childOfDate)
+            addCandidate(dateFolder)
 
             For Each cand In candidates
                 If File.Exists(cand) Then
                     Dim parsed As SceneDocument = ReadFile(cand)
                     If String.IsNullOrWhiteSpace(result.EventName) AndAlso Not String.IsNullOrWhiteSpace(parsed.EventName) Then
-                        result.EventName = parsed.EventName
-                        result.Category = parsed.Category
+                        result.EventName = parsed.EventName.Trim()
+                        If String.IsNullOrWhiteSpace(result.Category) AndAlso Not String.IsNullOrWhiteSpace(parsed.Category) Then
+                            result.Category = parsed.Category.Trim()
+                        End If
                         result.SourceFilePath = cand
                     End If
+                    If String.IsNullOrWhiteSpace(result.Category) AndAlso Not String.IsNullOrWhiteSpace(parsed.Category) Then
+                        result.Category = parsed.Category.Trim()
+                    End If
                     If String.IsNullOrWhiteSpace(result.CostumeOrChar) AndAlso Not String.IsNullOrWhiteSpace(parsed.CostumeOrChar) Then
-                        result.CostumeOrChar = parsed.CostumeOrChar
+                        result.CostumeOrChar = parsed.CostumeOrChar.Trim()
                     End If
                 End If
             Next
@@ -160,6 +192,68 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' フォルダペア（現像後・対象・取込元・RAW および各日付ルート）全体から最初に有効な scene.txt を横断解決する。
+        ''' </summary>
+        Public Shared Function ResolveForFolderPair(pair As FolderPair, Optional fallbackFolder As String = "") As SceneDocument
+            Dim result As New SceneDocument()
+            Dim probeDirs As New List(Of String)()
+            Dim seenDirs As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+
+            Dim addProbeDir As Action(Of String) =
+                Sub(rawDir As String)
+                    If String.IsNullOrWhiteSpace(rawDir) Then Return
+                    Dim cleaned As String = rawDir.Trim().Trim(""""c).TrimEnd("\"c, "/"c)
+                    If Not String.IsNullOrWhiteSpace(cleaned) AndAlso seenDirs.Add(cleaned) Then
+                        probeDirs.Add(cleaned)
+                    End If
+                End Sub
+
+            addProbeDir(fallbackFolder)
+            If pair IsNot Nothing Then
+                addProbeDir(pair.DevFolder)
+                addProbeDir(pair.TargetFolder)
+                addProbeDir(pair.ImportFolder)
+                addProbeDir(pair.RawFolder)
+                If Not String.IsNullOrWhiteSpace(pair.DateFolderName) Then
+                    If Not String.IsNullOrWhiteSpace(pair.DevBaseRoot) Then
+                        addProbeDir(Path.Combine(pair.DevBaseRoot, pair.DateFolderName))
+                    End If
+                    If Not String.IsNullOrWhiteSpace(pair.ImportBaseRoot) Then
+                        addProbeDir(Path.Combine(pair.ImportBaseRoot, pair.DateFolderName))
+                    End If
+                    If Not String.IsNullOrWhiteSpace(pair.RawBaseRoot) Then
+                        addProbeDir(Path.Combine(pair.RawBaseRoot, pair.DateFolderName))
+                    End If
+                End If
+            End If
+
+            For Each probeDir In probeDirs
+                Dim sc As SceneDocument = ResolveForFolder(probeDir)
+                If sc Is Nothing Then Continue For
+                If String.IsNullOrWhiteSpace(result.EventName) AndAlso Not String.IsNullOrWhiteSpace(sc.EventName) Then
+                    result.EventName = sc.EventName.Trim()
+                    result.SourceFilePath = sc.SourceFilePath
+                End If
+                If String.IsNullOrWhiteSpace(result.Category) AndAlso Not String.IsNullOrWhiteSpace(sc.Category) Then
+                    result.Category = sc.Category.Trim()
+                End If
+                If String.IsNullOrWhiteSpace(result.CostumeOrChar) AndAlso Not String.IsNullOrWhiteSpace(sc.CostumeOrChar) Then
+                    result.CostumeOrChar = sc.CostumeOrChar.Trim()
+                End If
+                If Not String.IsNullOrWhiteSpace(result.EventName) AndAlso
+                   Not String.IsNullOrWhiteSpace(result.Category) AndAlso
+                   Not String.IsNullOrWhiteSpace(result.CostumeOrChar) Then
+                    Exit For
+                End If
+            Next
+
+            Return result
+        End Function
+
+        ''' <summary>
+        ''' ファイルについてデータを読み取る。
+        ''' </summary>
         Public Shared Function ReadFile(sceneFilePath As String) As SceneDocument
             Dim doc As New SceneDocument() With {.SourceFilePath = sceneFilePath}
             If Not File.Exists(sceneFilePath) Then Return doc
@@ -173,16 +267,19 @@ Namespace Services
                     Select Case tag
                         Case "【撮影区分】"
                             If Not String.IsNullOrWhiteSpace(val) Then doc.Category = val
-                        Case "【催事・場所名】", "【イベント名】", "【スタジオ名】", "【併せ名】", "【場所】"
-                            doc.EventName = val
+                        Case "【催事・場所名】", "【イベント・場所名】", "【イベント・場所】", "【イベント名】", "【催事名】", "【スタジオ名】", "【併せ名】", "【場所】", "【撮影場所】"
+                            If Not String.IsNullOrWhiteSpace(val) Then doc.EventName = val
                         Case "【衣装・キャラクター】", "【衣装・キャラ】", "【衣装】", "【キャラ名】"
-                            doc.CostumeOrChar = val
+                            If Not String.IsNullOrWhiteSpace(val) Then doc.CostumeOrChar = val
                     End Select
                 End If
             Next
             Return doc
         End Function
 
+        ''' <summary>
+        ''' ファイルについてデータを書き出す。
+        ''' </summary>
         Public Shared Sub WriteFile(targetFolder As String, doc As SceneDocument)
             If String.IsNullOrWhiteSpace(targetFolder) OrElse doc Is Nothing Then Return
             Dim sb As New StringBuilder()
@@ -195,7 +292,7 @@ Namespace Services
         End Sub
 
         ''' <summary>
-        ''' PS版・VB.NET版共通の scene_history.json（オブジェクト配列 / 文字列配列の両形式対応）を読み込む
+        ''' scene_history.json（オブジェクト配列 / 文字列配列の両形式対応）を読み込む
         ''' </summary>
         Public Shared Function LoadHistoryEntries(historyPath As String) As List(Of SceneHistoryEntry)
             Dim result As New List(Of SceneHistoryEntry)()
@@ -249,6 +346,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' 履歴・候補一覧について読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Public Shared Function LoadHistoryCandidates(historyPath As String) As SceneHistoryCandidates
             Dim cands As New SceneHistoryCandidates()
             Dim entries As List(Of SceneHistoryEntry) = LoadHistoryEntries(historyPath)
@@ -266,16 +366,22 @@ Namespace Services
             Return cands
         End Function
 
+        ''' <summary>
+        ''' 履歴について読み込み、画面または内部状態へ反映する。
+        ''' </summary>
         Public Shared Function LoadHistory(historyPath As String) As List(Of String)
             Return LoadHistoryCandidates(historyPath).Scenes
         End Function
 
+        ''' <summary>
+        ''' 履歴について項目を追加する。
+        ''' </summary>
         Public Shared Sub AddHistory(historyPath As String, eventName As String)
             UpsertSceneHistoryEntry(historyPath, "イベント", eventName, "", "", "")
         End Sub
 
         ''' <summary>
-        ''' PS版互換のスキーマを保持したまま scene_history.json を更新（既存衣装・モデル候補を破壊しない）
+        ''' 既存スキーマを保持したまま scene_history.json を更新（既存衣装・モデル候補を破壊しない）
         ''' </summary>
         Public Shared Sub UpsertSceneHistoryEntry(historyPath As String, category As String, sceneName As String, modelName As String, costumeOrChar As String, shootDate As String)
             If String.IsNullOrWhiteSpace(historyPath) Then Return
@@ -955,6 +1061,9 @@ Namespace Services
             Return result
         End Function
 
+        ''' <summary>
+        ''' JSON・Strについて対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetJsonStr(el As JsonElement, defaultVal As String, ParamArray keys As String()) As String
             For Each k In keys
                 Dim prop As JsonElement
@@ -966,6 +1075,9 @@ Namespace Services
             Return defaultVal
         End Function
 
+        ''' <summary>
+        ''' JSON・整数について対象の値または情報を取得する。
+        ''' </summary>
         Private Shared Function GetJsonInt(el As JsonElement, defaultVal As Integer, ParamArray keys As String()) As Integer
             For Each k In keys
                 Dim prop As JsonElement
@@ -983,6 +1095,9 @@ Namespace Services
         End Function
     End Class
 
+    ''' <summary>
+    ''' Related・モデル（被写体）・フォルダ（RelatedModelFolder）を表すクラス。
+    ''' </summary>
     Public Class RelatedModelFolder
         Public Property FolderPath As String = ""
         Public Property RelativeLabel As String = ""
